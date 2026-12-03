@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# tools/rdpcost: a 4-player co-op match on E4M5 drawn every tick, for the RDP capture.
+# Inputs: the oracle's campaign session of E4M5 (fixtures/input/camp-e4m5.txt) for every player.
+scene rc-e4m5-4
+start boot
+map e4m5
+ticks 620
+seed 0
+game blood play input input/camp-e4m5.txt
+input 1 input/camp-e4m5.txt
+input 2 input/camp-e4m5.txt
+input 3 input/camp-e4m5.txt
+match coop 4 skill 2 monsters 1 weapons 0 items 0 respawn 0 ff 1 keys 0
+render every-tick
+hash every 0
+observe pools

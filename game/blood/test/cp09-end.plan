@@ -1,0 +1,452 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (CP09 played to its exit: the pilot plan of cp09-end.route); see game/blood/LICENSE.
+# blood-trace --data DATA --pilot game/blood/test/cp09-end.plan prints the pad events of
+# cp09-end.route (forked lookahead trials, deterministic; 5.5 minutes on the build host under load).
+# CP09 is Cryptic Passage's last level (no EndingA): its normal exit ends the episode.
+# session 2 god: skill 2, god mode with every weapon, full ammunition and armour from map start.
+# Keys 1, 2, 5 and 6 work the four switches of hall 543; keys 3 and 4 (dropped by the Cerberi)
+# open the two doors before the exit switch.
+map cp09
+ticks 13650
+session 2 god
+# the slide 964..967 carries the player from the start for 160 ticks; a running jump west into 960
+wait 160
+face 75690 32853
+pad 0 0 80 2
+pad 49152 0 80 3
+pad 0 0 80 20
+# the door at the west end of 961 (pushed), then west over the open ground 968 to 356 and 361
+goto 72704 32512 128
+face 72000 32512
+use
+wait 20
+goto 69504 32512
+goto 65040 32940
+goto 59060 36190
+goto 55810 36190
+goto 51520 33200
+goto 50220 29820
+goto 48660 29430
+goto 46970 31250
+goto 40600 34240
+goto 35500 31000
+goto 35800 24600
+goto 35840 20224
+goto 35840 19800 128
+# the door north of 361 (pushed), north over the ledge 949 and east through 371, 369 and 392
+face 35840 19000
+use
+wait 25
+goto 35800 18300 128
+goto 36720 17500 128
+goto 36720 15900 128
+wait 20
+face 40200 14300
+goto 39000 14300
+goto 40448 14780 128
+goto 41200 14300
+goto 45300 14100
+goto 45300 11900 128
+wait 20
+# back west through 369 to 948 and the door north of 405 (pushed), then north through 408 and 11 to 12
+face 41000 10560
+goto 41000 10560
+goto 37800 10560
+goto 35840 9600 128
+goto 35840 8700 128
+face 35840 7000
+use
+wait 25
+goto 35840 8192
+goto 35840 4480
+goto 35840 1000
+goto 35840 -4000
+goto 35840 -9500
+# through the gatehouse (12, 33..40), the door 66, the hall (76, 71) east to the spiral stair (91..111)
+goto 35840 -13312
+goto 35840 -14900 128
+face 35840 -16000
+use
+wait 20
+goto 35840 -16384
+goto 35840 -18176
+goto 37888 -19712
+goto 39264 -20256
+goto 41504 -19808
+face 42500 -19808
+# down the spiral stair, turning right at full rate along its outer wall, to 127 (floor 77824)
+pad 0 80 60 135
+goto 41184 -20700 128
+face 41184 -22000
+use
+wait 20
+goto 41184 -21504
+goto 41184 -27904 128
+# the sliding block 287: pushed (channel 100) it slides south and opens its north half
+goto 40300 -27500 128
+face 39500 -27500
+use
+wait 35
+goto 39400 -27400 128
+goto 39168 -27904 128
+# the hall 303, north through 294 and 313 into the gallery 314, west and south to the room 318
+goto 37376 -28928
+goto 38272 -30720 128
+goto 38272 -31600 128
+goto 34048 -31600
+goto 34048 -27264
+goto 31744 -25344
+goto 31758 -24700 128
+face 31758 -24000
+use
+wait 5
+# back the same way; the block has slid back: pushed again from the west
+goto 31744 -25344
+goto 34048 -27264
+goto 34048 -31600
+goto 38272 -31600
+goto 38272 -30720 128
+goto 37376 -28928
+goto 39168 -27904 128
+goto 39450 -27400 128
+face 40500 -27400
+use
+wait 35
+goto 40400 -27400 128
+# south along 278 through the door 354 (open now) into 280 and 123
+goto 41184 -28500
+goto 41184 -33408
+# north through 280 and 123 to 148, down into the hall 498 (floor 114688), round the north end of
+# its stair block (133..149) to the passage 189 in its south wall, then west through 199 and 205
+goto 41184 -34500 128
+face 41184 -36000
+# 148 is 8192 above 123: a running jump
+pad 0 0 80 4
+pad 49152 0 80 3
+pad 0 0 80 8
+goto 40960 -36200 128
+goto 39040 -37037
+goto 36537 -37037
+goto 36352 -33408
+goto 36352 -33152 128
+goto 33536 -31616
+goto 33024 -30976 128
+# west along the gallery (207, 208, 209, 221..225) and up the stair 837..852 to the room 984
+run 24448 -30976
+goto 22784 -32128 128
+run 22784 -34176
+goto 21632 -35200 128
+run 18048 -35200
+goto 17536 -35712 128
+goto 17152 -35776 128
+goto 13504 -42496
+goto 13504 -42880 128
+# the switch 465 on the east wall of 985 (channel 107, once): opens the door 454 to the key 1 cellars
+goto 16100 -44160 450
+face 17000 -44160
+use
+wait 3
+# back north to 984 and down the stair 852..837 to the gallery
+goto 13504 -42600 128
+goto 17152 -35776 128
+goto 18048 -35200 128
+run 21632 -35200
+goto 22784 -34176 128
+run 22784 -32128
+goto 23936 -30976 128
+run 28400 -30976
+# onto the ledge 214 on the pool's north side and a running jump south over the pool 217 to 220
+goto 29184 -31300 128
+face 29184 -34300
+pad 0 0 80 8
+pad 49152 0 80 3
+pad 0 0 80 12
+# through the door 454 (opened by 465) into the cellars 452..466 and the crypt 483 to the altar 502:
+# the skull key (key 1)
+goto 29184 -34250 128
+goto 29184 -34700 128
+goto 28288 -38016
+goto 27392 -39040 128
+goto 24320 -39040
+goto 24192 -39400 128
+goto 24192 -42240
+goto 23296 -42700 128
+run 23296 -48896
+goto 23296 -51400 128
+# back north out of the cellars and a running jump north over the pool to the ledge 214
+run 23296 -42700
+goto 24192 -42240 128
+goto 24192 -39400 128
+goto 24320 -39040 128
+goto 27392 -39040
+goto 28288 -38016 128
+goto 29184 -35300 128
+face 29184 -30000
+pad 0 0 80 6
+pad 49152 0 80 3
+pad 0 0 80 14
+# east back through 207, 205, 199 and 191 into the hall 498, up its stair block (139..134, 133, 144,
+# 145) to 148, down into 123 and north through the door 354 along 278
+goto 33024 -30976 128
+goto 33536 -30976 128
+goto 35072 -33152 128
+goto 35072 -33600 128
+goto 36400 -37000
+goto 37888 -36800 128
+face 37888 -35000
+goto 37888 -35000 128
+goto 38656 -34432 128
+goto 38784 -35200 128
+goto 39680 -35328 128
+goto 40600 -35300 128
+goto 41184 -33408
+run 41184 -22000
+goto 41184 -21700 128
+face 41184 -20000
+use
+wait 15
+goto 41056 -19520 128
+# up the spiral stair (91..111) to the hall 114
+goto 41056 -18700 200
+face 41056 -17000
+pad 0 -80 60 200
+# west along the hall (114, 902, 90, 71), round the grille sprite 1032 at its west end into 68
+goto 37900 -19712 300
+goto 34100 -18500 150
+goto 33350 -18880 200
+goto 32900 -19712 200
+goto 31300 -19712 150
+face 30000 -19712
+use
+wait 30
+goto 30400 -19712 150
+goto 29312 -19000 200
+# up the stair 322..580 and east up 581..585 into the gallery 586
+goto 29312 -15800 200
+goto 30208 -14720 200
+run 50800 -14720 400
+goto 51712 -15500 150
+face 51712 -17000
+use
+wait 30
+goto 51712 -17400 200
+# south through 570..574, 589..595, west to 609, 611, south 612..627, 625, 608
+run 51712 -27000 400
+goto 51264 -27800 200
+goto 51712 -28160 200
+goto 48512 -29184 250
+goto 47296 -32256 250
+run 47360 -37632 300
+goto 48256 -45312 250
+goto 48600 -46336 200
+# east up the stair 921..913 to 826, the sliding door 645
+run 53632 -46336 300
+goto 54784 -47500 150
+face 54784 -49000
+use
+wait 25
+goto 54784 -50432 200
+goto 54784 -51584 200
+goto 54784 -52500 200
+# key 2 taken on entering 660 (6928); back north to the sliding door 645
+goto 54784 -51584 200
+goto 54784 -48800 200
+face 54784 -47000
+use
+wait 20
+goto 54784 -47500 150
+goto 53632 -46336 200
+# down the stair 913..921 west, north 608..612, 611, 609, 595
+run 48600 -46336 300
+goto 48256 -45312 200
+run 47360 -37632 300
+goto 47296 -32256 250
+goto 48512 -29184 250
+goto 51712 -28160 200
+goto 51264 -27800 200
+run 51712 -17400 300
+goto 51712 -16500 150
+face 51712 -15000
+use
+wait 25
+goto 51712 -15400 150
+# west along the gallery 586, down 585..581 and the stair 580..322 to 320
+run 32768 -14720 400
+goto 30208 -14720 200
+goto 29312 -15616 200
+goto 29312 -18688 200
+# south through 321, 505 and 888 to the key-2 door 882
+goto 29312 -23552 250
+goto 29312 -25600 200
+# the door 882 (pushed), then south through 883 onto the teleport 889 (pad events: the pilot's goto
+# there, cut at 8044 where the teleport takes the player)
+face 29312 -27000
+use
+wait 30
+pad 0 8 80 32
+pad 0 0 0 8
+pad 0 -79 0 5
+pad 0 8 80 24
+pad 0 0 0 3
+# north from the teleport 891 through 506..515, the bend 517..518, the stair 523..530 into the hall 538
+run -49408 41500 400
+goto -49000 40000 250
+goto -46336 38528 250
+goto -44032 36096 250
+goto -44032 34000 250
+goto -44544 31488 250
+# south through 537, 542, 897, 924 and 922 to 923
+run -47500 22500 400
+goto -48000 19968 250
+goto -48896 15104 250
+goto -51200 12288 250
+goto -53800 11008 200
+# the door 926 (pushed), then west through 927..931: key 5 (8792)
+face -56000 11008
+use
+wait 20
+run -61500 11008 300
+goto -63744 11008 100
+# back east through the door 926 (open since 8711) and 923, 922, 924, 896 into the switch hall 543
+run -55000 11008 400
+goto -53800 11008 250
+goto -51200 11600 250
+goto -51200 12160 150
+goto -49000 14080 250
+run -39168 14080 400
+# east through 933, 932, the door 935 (pushed), 936, 937 and 942 to 941
+goto -37000 14592 250
+face -35000 14592
+use
+wait 20
+goto -35000 14592 200
+goto -30720 14592 250
+# the three stone gargoyles of 940 (1017..1019) come out and block the doorways 938 and 939:
+# the tesla cannon
+arm 8
+fight 1017 1500 30
+fight 1018 1500 30
+fight 1019 1500 30
+# east through 941, 938 into 940: key 6
+goto -30720 14592 250
+goto -30464 13300 150
+goto -29952 12800 150
+goto -29200 13300 200
+goto -26880 14592 150
+# back west through 938, 941, 942, 937..935, 932, 933 into the switch hall 543
+goto -29200 13300 200
+goto -29952 12800 150
+goto -30464 13300 150
+goto -30720 14592 250
+goto -35000 14592 200
+goto -37000 14592 250
+goto -39168 14080 250
+# the flesh gargoyles 1184, 1185 and the cultist 928 of 543 knock the player about: killed first
+fight 1184 800 30
+fight 1185 800 30
+fight 928 800 30
+# the four key switches on the north wall of 543 (sprites 732, 733, 507, 506: keys 6, 5, 2, 1;
+# channels 123, 122, 121, 120), each used from 300 units south of it with the player at rest: each
+# opens one of the thin doors 815..818 across the passage 544 to 545
+goto -40574 12000 250
+goto -40574 11000 200
+wait 40
+face -40574 10404
+use
+wait 5
+goto -41594 12000 250
+goto -41594 11000 200
+wait 40
+face -41594 10404
+use
+wait 5
+goto -46458 12000 250
+goto -46458 11000 200
+wait 40
+face -46458 10404
+use
+wait 5
+goto -47501 12000 250
+goto -47501 11000 200
+wait 40
+face -47501 10404
+use
+wait 5
+# north through 544, the four open doors 815..818 and 545, over the round hall 704 and the bridge 705
+# to the platform 706 and into the well 703 at its centre: its floor links (markers 673, 690) to the
+# ceiling of 800, by the coffin
+goto -44032 11000 200
+wait 20
+face -44032 9000
+goto -44032 9600 150
+goto -44032 7600 200
+goto -44032 4000 200
+goto -44032 512 200
+wait 60
+# the platform 711, then a running jump north over the rim 727 and the gap to the coffin capsule 722
+goto -87552 33800 200
+wait 30
+face -87552 26000
+pad 0 0 80 20
+pad 49152 0 80 3
+pad 0 0 80 20
+wait 20
+# the switch on the capsule's north wall (wall 5092, channel 205): the capsule 722..728, 791, 792, 822
+# slides north to its off markers (busy 200) over the chasm to the castle's foot, 729
+face -87552 26400
+use
+wait 560
+wait 30
+# a jump north over the capsule's rim 728 onto 729
+face -87552 -8000
+pad 49152 0 80 3
+pad 0 0 80 20
+# north off the capsule into 729, up the stair 735..742, west and up 743..754, 788 and through 790, 789
+# into the round hall 736 (entering sends channel 88: the Cerberi's doors 784 and 787 open)
+goto -87552 -5000 250
+goto -87552 -7680 200
+goto -87552 -10752 200
+goto -89088 -11520 200
+goto -90624 -11520 200
+goto -91392 -12288 200
+goto -91392 -14336 200
+goto -90624 -15104 200
+goto -89088 -15104 200
+goto -87552 -16384 200
+goto -87552 -17300 200
+# the two Cerberi come out of 787 and 784: each killed twice (the two-headed form, then, after its
+# change, the one-headed form, which drops the key: 685 key 4, 686 key 3)
+fight 685 2000 30
+wait 90
+fight 685 2000 30
+fight 686 2000 30
+wait 90
+fight 686 2000 30
+# the keys where the one-headed forms died, on the floor of the pit (761: key 3, 762: key 4)
+goto -89085 -29093 150
+goto -82829 -29658 150
+# out of the pit by the ramp 775, 763, then east and north round the ring 736 to the doors 796..799
+goto -87552 -23000 250
+goto -87552 -21500 200
+goto -87552 -18900 200
+goto -81577 -19625 300
+goto -79102 -25600 300
+goto -81577 -31575 300
+goto -87552 -34050 250
+goto -87552 -34500 150
+wait 20
+# the key 3 door 799 and the key 4 door 798 (pushed), then the exit switch 746 in 795: the normal exit
+face -87552 -36000
+use
+wait 70
+goto -87552 -34750 100
+wait 10
+face -87552 -36000
+use
+wait 70
+goto -87552 -35600 150
+goto -87552 -36500 100
+wait 20
+face -87552 -37120
+use
+wait 60

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# M6 mirrors (docs/design/render.md 3): the wall mirror 1781 of e2m6 from the
+# oracle's posed camera of docs/specs/oracle-fixtures.md section 15.
+scene m6-mirror-e2m6
+start boot
+map e2m6
+ticks 40
+seed 1
+observe pools
+observe m1-poses
+observe m1-frame
+at 0 pose -21584 -14592 -52912 67108864 6553600 85 shot mirror

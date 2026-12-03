@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# The stranded RSP wakeup check (plat/n64/rsp-race.c) on the cart, ares at 4 MiB:
+#   B64_SCENE_TEST_SOURCES=plat/n64/rsp-race.c B64_PACK=<pack with e1m1> \
+#     test/run/scene.sh --ares test/scenes/rsp-race.route
+# Without the source the line is absent and the scene fails (its negative
+# control); with libdragon's rspq_wait in place of b64_gpu_rsp_wait the first
+# stranded trial ends in "RSP FATAL rspq_syncpoint_wait". Stock ares only: the
+# hardware-likeness lane (B64_ARES_HW=1, the interpreter) never opens the
+# window (stranded=0 measured), so the scene fails there by design.
+scene rsp-race
+start boot
+map e1m1
+ticks 4
+seed 1
+observe log "^rsp-race: trials=32768 stranded=[1-9][0-9]* kicks=[1-9][0-9]* status=[0-9a-f]{8} pc=[0-9a-f]{3}$"

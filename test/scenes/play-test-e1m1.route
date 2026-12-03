@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT
+# The play loop with the engine's synthetic test game (B64_TEST=1
+# B64_GAME=test) on e1m1, its pad scripted: every tick the game's camera,
+# the world with its sprite pass, its 2D layer (weapon tile, crosshair, mini
+# HUD panel and digits, a turned translucent tile). test/run/trace.sh
+# compares the host's and the cart's state hashes; the last frame is the
+# picture to judge by eye.
+scene play-test-e1m1
+start boot
+map e1m1
+maps e1m2
+ticks 240
+seed 0
+game test play
+render every-tick
+# stick forward, then turn right while walking, C-left strafe, A and B press
+# (jump and use: A alone's input before they were split, so the trace stays),
+# release
+at 0 pad 0 0 0
+at 30 pad 0 0 80
+at 90 pad 0 60 60
+at 140 pad 2 0 0
+at 170 pad 49152 0 40
+at 172 pad 0 -80 0
+at 220 pad 0 0 0
+at 60 shot walking
+at 120 shot turning
+observe pools
+observe trace

@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (CP01 by blood-trace --pilot game/blood/test/cp01-water.plan, pad events only); see game/blood/LICENSE.
+# Under water on the cart (blood-view.md 4.2; view.cpp viewDrawScreen, UpdateDacs): CP01 from its start off the dock
+# into the water, under water from tick 48 (medium water: base palette 1); one picture above the water at tick 44.
+# Run: TRACE_PACK_ARGS="--sound --ui" ARES_TIMEOUT=1800 test/run/trace.sh --ares game/blood/test/cp01-water.route
+scene cp01-water
+start boot
+map cp01
+ticks 230
+seed 0
+session 2
+game blood play
+observe pools
+observe trace
+at 0 pad 0 80 80
+at 3 pad 0 80 0
+at 14 pad 0 79 0
+at 26 pad 0 0 80
+at 32 pad 0 -80 80
+at 44 pad 0 0 0
+at 52 pad 0 79 0
+at 60 pad 0 0 80
+at 225 pad 0 0 0
+at 44 shot above
+at 48 shot under-48
+at 52 shot under-52
+at 60 shot under-60
+at 80 shot under-80
+at 120 shot under-120
+at 170 shot under-170
+at 225 shot under-225

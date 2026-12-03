@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# M4: 16 overlapping effects on 8 voices, then 4 distant ones (driver
+# engine/snd/scene-burst.c, linked by test/run/m4.sh): the voice rule steals
+# 8 and refuses the 4 quieter; no stream underrun.
+scene m4-burst
+start boot
+ticks 300
+seed 1
+observe pools
+observe m4-pool
+observe m4-driver burst
+observe m4-expect
+observe m4-voices underruns=0 dangling=0 unknown=0 peak=8
+observe m4-out ai_underruns=0
+observe m4-io tick_peak<=24576
+observe m4-cost
+at 0 pad 0 0 0

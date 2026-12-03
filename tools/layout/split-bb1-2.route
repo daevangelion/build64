@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# tools/layout (SplitPerf): a 2-player BloodBath match on BB1 (fixtures/mp/bb1-dm2
+# inputs), drawn as play: split frames in halves for the window anneal.
+scene split-bb1-2
+start boot
+map bb1
+ticks 400
+seed 0
+game blood play input mp/bb1-dm2/input-p0.txt
+input 1 mp/bb1-dm2/input-p1.txt
+match bloodbath 2 skill 2 monsters 0 weapons 2 items 1 respawn 0 ff 1 keys 0
+hash every 0
+observe pools

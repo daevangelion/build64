@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Two-player split screen (docs/architecture.md D23) with the engine's
+# synthetic test game (B64_TEST=1 B64_GAME=test) on e1m1: a co-op match of
+# two, pads 1 and 2 scripted by port, both views every frame (top and
+# bottom, 320x120 each: b64_render_views), each with the game's 2D layer in
+# its own 2D space and the messages. test/run/trace.sh compares the host's
+# and the cart's state hashes (the second walker is in the hash in a match);
+# the pictures are judged by eye.
+scene mp2-test-e1m1
+start boot
+map e1m1
+ticks 150
+seed 0
+game test play
+render every-tick
+match coop 2
+at 0 pad 0 0 0
+at 0 pad 0 0 0 port 1
+at 20 pad 0 0 80
+at 30 pad 0 -60 60 port 1
+at 90 pad 0 40 0
+at 100 pad 1024 0 0 port 1
+at 101 pad 0 0 0 port 1
+at 60 shot walking
+at 140 shot turning
+observe pools
+observe trace

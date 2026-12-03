@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# The whole-campaign cart (M6, docs/formats/n64-pack.md section 5): Blood's
+# front end from the title over the campaign pack (every episode, Plasma
+# Pak, Cryptic Passage), new games from the game's level table. No pad
+# events: on a console or an interactive emulator it keeps running on the
+# pad (test/run/pad-smoke.sh plays it so); under the test harness it ends
+# after its ticks with a picture.
+# The shipping ROM: make rom B64_GAME=blood B64_TEST=0 ROUTE_PAD=4096
+#   B64_PACK=<campaign or shareware pack> SCENE=test/scenes/cart-blood.route
+# (ROUTE_PAD is B64_ROUTE_EMBED, include/b64/route.h: the most of a route
+# an image embeds; the menu and play scenes link to the same layout).
+scene cart-blood
+start boot
+map e1m1
+ticks 120
+seed 0
+game blood front
+observe pools
+at 100 shot title

@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: MIT
+# Local multiplayer through the front end (docs/architecture.md D23, M7's
+# menu routes), four pads connected: MULTIPLAYER from the main menu; a
+# co-op match of two on E1M1 (the screen's defaults), walked by pads 1-2,
+# paused by player 2 whose pad then runs the pause menu, quit to the
+# title; the screen again keeps its settings, four players, co-op of four
+# walked and fired by pads 1-4, paused by player 4 (pad 1's A then does
+# nothing), resumed and quit by player 4; teams of four on BloodBath's
+# first map, quit by player 2; every quit gives the menus back to pad 1.
+# Pictures per step. Generated (each press: down 2 ticks, 8 ticks apart).
+# Host: B64_GAME=blood B64_PACK=<campaign pack> test/run/scene.sh
+# test/scenes/mp-menu-coop.route; cart: add --ares -j 1, ARES_TIMEOUT=9000.
+scene mp-menu-coop
+start boot
+map e1m1
+ticks 975
+seed 0
+game blood front
+pads 15
+observe pools
+observe log '(?s)^play: match mode=1 players=2 episode=0 level=0 .*^ui: player 2 paused.*^ui: quit to title.*^play: match mode=1 players=4 episode=0 level=0 .*^ui: player 4 paused.*^ui: resume game.*^ui: player 4 paused.*^ui: quit to title.*^play: match mode=3 players=4 .*^ui: player 2 paused.*^ui: quit to title'
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x0400 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x0400 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x0400 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x8000 0 0
+at 54 pad 0x0000 0 0
+at 63 shot mp-coop2
+at 65 pad 0x0800 0 0
+at 67 pad 0x0000 0 0
+at 76 shot mp-coop2-start-row
+at 78 pad 0x8000 0 0
+at 80 pad 0x0000 0 0
+at 89 shot join-2
+at 91 pad 0x8000 0 0
+at 93 pad 0x0000 0 0
+at 129 pad 0x0000 0 60
+at 129 pad 0x0000 40 60 port 1
+at 189 shot coop2-walk
+at 221 pad 0x0000 0 0
+at 221 pad 0x0000 0 0 port 1
+at 231 pad 0x1000 0 0 port 1
+at 233 pad 0x0000 0 0 port 1
+at 262 shot coop2-pause-p2
+at 264 pad 0x0400 0 0 port 1
+at 266 pad 0x0000 0 0 port 1
+at 272 pad 0x0400 0 0 port 1
+at 274 pad 0x0000 0 0 port 1
+at 283 shot coop2-pause-quit-row
+at 285 pad 0x8000 0 0 port 1
+at 287 pad 0x0000 0 0 port 1
+at 306 shot title-after-coop2
+at 308 pad 0x1000 0 0
+at 310 pad 0x0000 0 0
+at 316 pad 0x0400 0 0
+at 318 pad 0x0000 0 0
+at 324 pad 0x0400 0 0
+at 326 pad 0x0000 0 0
+at 332 pad 0x0400 0 0
+at 334 pad 0x0000 0 0
+at 340 pad 0x8000 0 0
+at 342 pad 0x0000 0 0
+at 348 pad 0x0400 0 0
+at 350 pad 0x0000 0 0
+at 356 pad 0x0100 0 0
+at 358 pad 0x0000 0 0
+at 364 pad 0x0100 0 0
+at 366 pad 0x0000 0 0
+at 375 shot mp-coop4
+at 377 pad 0x0800 0 0
+at 379 pad 0x0000 0 0
+at 385 pad 0x0800 0 0
+at 387 pad 0x0000 0 0
+at 393 pad 0x8000 0 0
+at 395 pad 0x0000 0 0
+at 404 shot join-4
+at 406 pad 0x8000 0 0
+at 408 pad 0x0000 0 0
+at 444 pad 0x0000 0 60
+at 444 pad 0x0000 40 60 port 1
+at 444 pad 0x0000 -40 60 port 2
+at 444 pad 0x0000 0 -60 port 3
+at 504 shot coop4-walk
+at 506 pad 0x2000 0 0 port 2
+at 526 shot coop4-fire-p3
+at 528 pad 0x0000 0 0
+at 528 pad 0x0000 0 0 port 1
+at 528 pad 0x0000 0 0 port 2
+at 528 pad 0x0000 0 0 port 3
+at 538 pad 0x1000 0 0 port 3
+at 540 pad 0x0000 0 0 port 3
+at 569 shot coop4-pause-p4
+at 571 pad 0x8000 0 0
+at 573 pad 0x0000 0 0
+at 592 shot coop4-pause-p1-a-ignored
+at 594 pad 0x8000 0 0 port 3
+at 596 pad 0x0000 0 0 port 3
+at 622 shot coop4-resumed
+at 624 pad 0x1000 0 0 port 3
+at 626 pad 0x0000 0 0 port 3
+at 652 pad 0x0400 0 0 port 3
+at 654 pad 0x0000 0 0 port 3
+at 660 pad 0x0400 0 0 port 3
+at 662 pad 0x0000 0 0 port 3
+at 668 pad 0x8000 0 0 port 3
+at 670 pad 0x0000 0 0 port 3
+at 689 shot title-after-coop4
+at 691 pad 0x1000 0 0
+at 693 pad 0x0000 0 0
+at 699 pad 0x0400 0 0
+at 701 pad 0x0000 0 0
+at 707 pad 0x0400 0 0
+at 709 pad 0x0000 0 0
+at 715 pad 0x0400 0 0
+at 717 pad 0x0000 0 0
+at 723 pad 0x8000 0 0
+at 725 pad 0x0000 0 0
+at 731 pad 0x0100 0 0
+at 733 pad 0x0000 0 0
+at 739 pad 0x0100 0 0
+at 741 pad 0x0000 0 0
+at 750 shot mp-teams4
+at 752 pad 0x0800 0 0
+at 754 pad 0x0000 0 0
+at 760 pad 0x8000 0 0
+at 762 pad 0x0000 0 0
+at 771 shot join-teams4
+at 773 pad 0x8000 0 0
+at 775 pad 0x0000 0 0
+at 811 pad 0x0000 0 60
+at 811 pad 0x0000 40 60 port 1
+at 811 pad 0x0000 -40 60 port 2
+at 811 pad 0x0000 0 -60 port 3
+at 871 shot teams4-walk
+at 873 pad 0x0000 0 0
+at 873 pad 0x0000 0 0 port 1
+at 873 pad 0x0000 0 0 port 2
+at 873 pad 0x0000 0 0 port 3
+at 883 pad 0x1000 0 0 port 1
+at 885 pad 0x0000 0 0 port 1
+at 914 shot teams4-pause-p2
+at 916 pad 0x0400 0 0 port 1
+at 918 pad 0x0000 0 0 port 1
+at 924 pad 0x0400 0 0 port 1
+at 926 pad 0x0000 0 0 port 1
+at 932 pad 0x8000 0 0 port 1
+at 934 pad 0x0000 0 0 port 1
+at 953 shot title-end

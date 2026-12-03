@@ -1,0 +1,149 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle, third patch (applied after 0001 and 0002 by test/oracle/build.sh,
+patch -p1): sessions built to fill the game's tables. `give` acts on every player;
+`apmode 1` makes the autopilot close in on the nearest opponent with explosive
+weapons; the first sprite insertion that finds the pool empty and the first
+extension-record request that finds the table full are recorded (FULL.txt, event
+log) with the sprite involved. Game behaviour is not changed; single-player results
+are unchanged. The added code is build64's own work under GPL-2.0-only; the context
+lines are NBlood's (GPL-2.0, see its source/blood/gpl-2.0.txt).
+
+--- a/source/blood/src/oracle.cpp
++++ b/source/blood/src/oracle.cpp
+@@ -654,8 +654,51 @@
+     gAp.count = 0;
+ }
+ 
++static int gApMode;  // 0 wander and attack; 1 close in on the nearest opponent with explosives
++
++static void ApTickClose(OINPUT *in, const PLAYER *pl)
++{
++    const spritetype *ps = pl->pSprite;
++    int const t = gFrame;
++    memset(in, 0, sizeof(*in));
++    int best = -1, bestd = 0x7fffffff;
++    for (int q = connecthead; q >= 0; q = connectpoint2[q])
++    {
++        const PLAYER *o = &gPlayer[q];
++        if (o == pl || o->pXSprite->health <= 0) continue;
++        int const d = klabs(o->pSprite->x - ps->x) + klabs(o->pSprite->y - ps->y);
++        if (d < bestd) { bestd = d; best = q; }
++    }
++    if (best >= 0)
++    {
++        const spritetype *os = gPlayer[best].pSprite;
++        int const want = getangle(os->x - ps->x, os->y - ps->y);
++        int const diff = ((want - fix16_to_int(pl->q16ang) + 1024) & 2047) - 1024;
++        in->turn = clamp(diff, -64, 64) << 16;
++        in->forward = bestd > 1536 ? 2048 : 0;
++    }
++    else
++        in->turn = 32 << 16;
++    if (t % 20 == 0)
++    {
++        // barely moved in 20 ticks: jump and strafe for a while
++        if (klabs(ps->x - gAp.lastx) + klabs(ps->y - gAp.lasty) < 128) { gAp.jump = 3; gAp.strafe = (APR() & 1) ? 2048 : -2048; }
++        else gAp.strafe = 0;
++        gAp.lastx = ps->x; gAp.lasty = ps->y;
++    }
++    in->strafe = gAp.strafe;
++    if (gAp.jump) { in->jump = 1; gAp.jump--; }
++    // throw: held 40 ticks, released 8 (thrown weapons fire on release)
++    in->fire = (t % 48) < 40;
++    if (t % 16 == 0) in->use = 1;
++    // explosives: TNT (a second request moves on to proximity and remote charges), napalm
++    static const int kExplosive[4] = { 6, 6, 5, 6 };
++    if (t % 150 == 75) in->weapon = kExplosive[APR() & 3];
++}
++
+ static void ApTick(OINPUT *in, const PLAYER *pl)
+ {
++    if (gApMode == 1) { ApTickClose(in, pl); return; }
+     const spritetype *ps = pl->pSprite;
+     int const t = gFrame;
+     memset(in, 0, sizeof(*in));
+@@ -766,8 +809,14 @@
+ 
+ static void Give(void)
+ {
+-    SetWeapons(true);  // the game's own cheat: every weapon, full ammunition
+-    SetArmor(true);
++    PLAYER *const me = gMe;
++    for (int p = connecthead; p >= 0; p = connectpoint2[p])
++    {
++        gMe = &gPlayer[p];  // the cheats act on gMe
++        SetWeapons(true);  // the game's own cheat: every weapon, full ammunition
++        SetArmor(true);
++    }
++    gMe = me;
+ }
+ 
+ // A failed game assertion ends the process with exit(0) from inside the game;
+@@ -910,6 +959,30 @@
+     fclose(f);
+ }
+ 
++// ---------------------------------------------------------------- full tables
++// The first time a sprite insertion finds the pool empty and the first time the extension-record
++// table has no free record: FULL.txt in the output directory and an event-log line, with the
++// tick being processed (ticks done + 1).
++static int gFullSeen[2];
++void OracleTableFull(int table, int nSprite, int nStat)
++{
++    if (gFullSeen[table]) return;
++    gFullSeen[table] = 1;
++    char line[256];
++    if (table)
++    {
++        const spritetype *s = &sprite[nSprite];
++        snprintf(line, sizeof(line), "x %d xsprite sprite %d type %d statnum %d picnum %d owner %d xsprites %d\n",
++                 gFrame + 1, nSprite, s->type, s->statnum, s->picnum, s->owner, XSpritesInUse());
++    }
++    else
++        snprintf(line, sizeof(line), "x %d pool statnum %d\n", gFrame + 1, nStat);
++    FILE *f = OpenOut("FULL", ".txt", "a");
++    fputs(line, f);
++    fclose(f);
++    if (gMpLog) { fputs(line, gMpLog); fflush(gMpLog); }
++}
++
+ // ---------------------------------------------------------------- game frames and messages
+ static FILE *gMsgLog;
+ void OracleMessage(const char *msg)
+@@ -1709,6 +1782,10 @@
+             gMpScript[pl] = gScript; gMpLen[pl] = gScriptLen; gMpPos[pl] = 0;
+             gScript = s0; gScriptLen = l0; gScriptPos = p0;
+         }
++        else if (!strcmp(cmd, "apmode"))
++        {
++            if (sscanf(p, "%d", &gApMode) != 1 || gApMode < 0 || gApMode > 1) OFAIL("line %d", lineno);
++        }
+         else if (!strcmp(cmd, "autopilotmp"))
+         {
+             unsigned s;
+--- a/source/blood/src/oracle.h
++++ b/source/blood/src/oracle.h
+@@ -33,3 +33,4 @@
+ void OracleMain(void);
+ 
+ void OracleMessage(const char *msg);
++void OracleTableFull(int table, int nSprite, int nStat);
+--- a/source/blood/src/db.cpp
++++ b/source/blood/src/db.cpp
+@@ -337,6 +337,7 @@
+     if (nSprite < 0)
+     {
+         gOracleSpriteFull++;
++        OracleTableFull(0, -1, nStat);
+         return nSprite;
+     }
+     RemoveSpriteStat(nSprite);
+@@ -453,6 +454,7 @@
+     nextXSprite[0] = nextXSprite[nXSprite];
+     if (nXSprite == 0)
+     {
++        OracleTableFull(1, nSprite, -1);
+         ThrowError("Out of free XSprites");
+     }
+     memset(&xsprite[nXSprite], 0, sizeof(XSPRITE));

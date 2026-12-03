@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# Local match (docs/architecture.md D23): the oracle's multiplayer session bb1-dm2
+# (fixtures/mp/bb1-dm2, docs/specs/oracle-fixtures.md 17) as an engine trace
+# scene: 2 players on their input runs, 3,000 ticks. The game's host
+# harness (blood-trace --mp-session bb1-dm2 --game-hashes FILE) gives the
+# reference hashes; test/run/trace.sh --ares compares host and cart.
+scene mp-bb1-dm2
+start boot
+map bb1
+ticks 3000
+seed 0
+game blood play input mp/bb1-dm2/input-p0.txt
+input 1 mp/bb1-dm2/input-p1.txt
+match bloodbath 2 skill 2 monsters 0 weapons 2 items 1 respawn 0 ff 1 keys 0
+observe trace

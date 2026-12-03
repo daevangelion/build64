@@ -1,0 +1,1679 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle exporters for NBlood 497385d64b97f4fd13b6efb3929df0f2ab3adc87.
+Adds a headless job interpreter (source/blood/src/oracle.cpp) and the hooks it
+needs. Applied in the vault by test/oracle/build.sh (patch -p1). The added
+files are build64's own work under GPL-2.0-only; the context lines are
+NBlood's (GPL-2.0, see its source/blood/gpl-2.0.txt).
+
+--- a/GNUmakefile
++++ b/GNUmakefile
+@@ -810,4 +810,5 @@
+ 	warp.cpp \
+ 	weapon.cpp \
++	oracle.cpp \
+ 
+ ifeq ($(NOONE_EXTENSIONS),1)
+--- a/source/build/src/timer.cpp
++++ b/source/build/src/timer.cpp
+@@ -39,4 +39,5 @@
+ uint64_t   clockLastSampleTime;
+ static int clockTicksPerSecond;
++bool g_oracleHeadless;  // build64 oracle: totalclock is set by the caller, frames are not presented
+ 
+ static void(*usertimercallback)(void);
+@@ -122,5 +123,5 @@
+ ATTRIBUTE((flatten)) void timerUpdateClock(void)
+ {
+-    if (!clockTicksPerSecond) return;
++    if (!clockTicksPerSecond || g_oracleHeadless) return;
+ 
+     auto time = timerGetNanoTicks();
+--- a/source/build/src/sdlayer.cpp
++++ b/source/build/src/sdlayer.cpp
+@@ -2185,4 +2185,6 @@
+ 
+     if (offscreenrendering) return;
++    extern bool g_oracleHeadless;
++    if (g_oracleHeadless) return;  // build64 oracle: the frame stays in the software buffer
+ 
+     if (lockcount)
+--- a/source/blood/src/blood.cpp
++++ b/source/blood/src/blood.cpp
+@@ -67,4 +67,5 @@
+ #include "triggers.h"
+ #include "view.h"
++#include "oracle.h"
+ #include "warp.h"
+ #include "weapon.h"
+@@ -1683,4 +1684,5 @@
+ #endif
+     CONFIG_ReadSetup();
++    OracleEarlyInit();
+     if (bCustomName)
+         strcpy(szPlayerName, gPName);
+@@ -1876,4 +1878,6 @@
+     }
+     UpdateNetworkMenus();
++    if (gOracleActive)
++        OracleMain();
+     if (!gDemo.at0 && gDemo.nDemosFound > 0 && gGameOptions.nGameType == kGameTypeSinglePlayer && !bNoDemo)
+         gDemo.SetupPlayback(NULL);
+--- a/source/blood/src/db.cpp
++++ b/source/blood/src/db.cpp
+@@ -35,4 +35,5 @@
+ #include "globals.h"
+ #include "db.h"
++#include "oracle.h"
+ #include "iob.h"
+ #include "eventq.h"
+@@ -319,5 +320,5 @@
+         headspritestat[i] = -1;
+     }
+-    int const nMaxSprites = VanillaMode() ? 4096 : kMaxSprites;
++    int const nMaxSprites = gOracleSpritePool ? gOracleSpritePool : VanillaMode() ? 4096 : kMaxSprites;
+     for (short i = 0; i < nMaxSprites; i++)
+     {
+@@ -336,4 +337,5 @@
+     if (nSprite < 0)
+     {
++        gOracleSpriteFull++;
+         return nSprite;
+     }
+--- a/source/blood/src/levels.cpp
++++ b/source/blood/src/levels.cpp
+@@ -41,4 +41,5 @@
+ #include "sfx.h"
+ #include "view.h"
++#include "oracle.h"
+ #include "eventq.h"
+ 
+@@ -384,4 +385,9 @@
+ void levelEndLevel(int nExitType)
+ {
++    if (gOracleNoExit)  // build64 oracle: long sessions stay on their map
++    {
++        gOracleExits++;
++        return;
++    }
+     int nEndingA, nEndingB;
+     EPISODEINFO *pEpisodeInfo = &gEpisodeInfo[gGameOptions.nEpisode];
+--- a/source/blood/src/eventq.cpp
++++ b/source/blood/src/eventq.cpp
+@@ -676,4 +676,9 @@
+ static EventQLoadSave *myLoadSave;
+ 
++int OracleEventCount(void)  // build64 oracle: entries waiting in the event queue
++{
++    return eventQ.PQueue ? (int)eventQ.PQueue->Size() : 0;
++}
++
+ void EventQLoadSaveConstruct(void)
+ {
+--- a/source/blood/src/view.cpp
++++ b/source/blood/src/view.cpp
+@@ -58,4 +58,5 @@
+ #include "trig.h"
+ #include "view.h"
++#include "oracle.h"
+ #include "warp.h"
+ #include "weapon.h"
+@@ -3655,4 +3656,11 @@
+             CalcPosition(gView->pSprite, (int*)&cX, (int*)&cY, (int*)&cZ, &nSectnum, fix16_to_int(cA), q16horiz);
+         }
++        if (gOraclePose.active)
++        {
++            cX = gOraclePose.x; cY = gOraclePose.y; cZ = gOraclePose.z;
++            cA = gOraclePose.q16ang;
++            q16horiz = gOraclePose.q16horiz - fix16_from_int(defaultHoriz);
++            nSectnum = gOraclePose.sect;
++        }
+         const char bLink = CheckLink((int*)&cX, (int*)&cY, (int*)&cZ, &nSectnum);
+         int nTilt = gViewInterpolate ? interpolateang(gScreenTiltO, gScreenTilt, gInterpolate) : gScreenTilt;
+@@ -3860,4 +3868,13 @@
+ #endif
+         yax_preparedrawrooms();
++        if (gOraclePose.active)
++        {
++            gOraclePose.ux = cX; gOraclePose.uy = cY; gOraclePose.uz = cZ;
++            gOraclePose.uq16ang = cA;
++            gOraclePose.uq16horiz = q16horiz + fix16_from_int(defaultHoriz) + deliriumPitchI;
++            gOraclePose.usect = nSectnum;
++            gOraclePose.uviewingrange = viewingrange; gOraclePose.uyxaspect = yxaspect;
++            gOraclePose.uvisibility = g_visibility;
++        }
+         renderDrawRoomsQ16(cX, cY, cZ, cA, q16horiz + fix16_from_int(defaultHoriz) + deliriumPitchI, nSectnum);
+         UpdateGotSectorSectorFX();
+@@ -3928,4 +3945,9 @@
+             newaspect_enable = 0;
+         renderSetAspect(viewingRange, yxAspect);
++        if (gOraclePose.active)
++        {
++            UpdateDacs(0, true);  // world only: no weapon, HUD, text or tint
++            return;
++        }
+ #if 0
+         int nClipDist = gView->pSprite->clipdist<<2;
+--- /dev/null
++++ b/source/blood/src/oracle.h
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle exporters for NBlood (not part of NBlood).
++// Applied in the vault by build64's test/oracle/build.sh.
++#pragma once
++
++#include "compat.h"
++#include "fix16.h"
++
++struct ORACLEPOSE
++{
++    int active;            // 1: viewDrawScreen draws this pose, no HUD, no weapon
++    int x, y, z;
++    fix16_t q16ang;
++    fix16_t q16horiz;      // absolute Build horiz (16.16)
++    int sect;
++    // filled by viewDrawScreen: what was passed to the renderer
++    int ux, uy, uz;
++    fix16_t uq16ang, uq16horiz;
++    int usect;
++    int uviewingrange, uyxaspect, uvisibility;
++};
++
++extern int gOracleActive;
++extern ORACLEPOSE gOraclePose;
++extern int gOracleSpritePool;
++extern int gOracleSpriteFull;
++extern int gOracleNoExit;
++extern int gOracleExits;
++
++int OracleEventCount(void);  // defined in eventq.cpp
++
++void OracleEarlyInit(void);
++void OracleMain(void);
+--- /dev/null
++++ b/source/blood/src/oracle.cpp
+@@ -0,0 +1,1484 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle exporters for NBlood (not part of NBlood).
++// Applied in the vault by build64's test/oracle/build.sh.
++//
++// Runs a job file (environment variable B64_ORACLE_JOB) instead of the
++// interactive main loop: loads a map, advances the simulation tick by tick
++// from a text input script, and writes world snapshots, recorded engine API
++// calls, state traces and posed pictures. No wall clock, no sound device.
++//
++// Layouts are documented in build64's docs/specs/oracle-fixtures.md.
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <math.h>
++
++#include "build.h"
++#include "compat.h"
++#include "baselayer.h"
++#include "clip.h"
++#include "palette.h"
++#include "pragmas.h"
++#include "mmulti.h"
++
++#include "common_game.h"
++#include "blood.h"
++#include "config.h"
++#include "controls.h"
++#include "db.h"
++#include "gamemenu.h"
++#include "gameutil.h"
++#include "globals.h"
++#include "levels.h"
++#include "menu.h"
++#include "network.h"
++#include "player.h"
++#include "screen.h"
++#include "sound.h"
++#include "view.h"
++
++#include "oracle.h"
++
++void StartLevel(GAMEOPTIONS *pOpt);
++void ProcessFrame(void);
++extern bool bQuickStart, bNoDemo;
++extern bool g_oracleHeadless;
++extern bool gInfiniteAmmo;
++void SetWeapons(bool stat);
++void SetArmor(bool stat);
++void playerSetGodMode(PLAYER *pPlayer, char bGodMode);
++
++int gOracleActive;
++ORACLEPOSE gOraclePose;
++// Number of sprite slots the game's sprite lists are built over (see the hook
++// in db.cpp); 0 outside oracle runs. Indices at or above it are never used.
++int gOracleSpritePool;
++int gOracleSpriteFull;  // InsertSprite calls that found the pool empty (db.cpp hook)
++int gOracleNoExit;      // 1: a level exit is counted and ignored (levels.cpp hook)
++int gOracleExits;
++
++static const char *gJobPath;
++static char gOutDir[BMAX_PATH] = ".";
++static int gSkillSel = 2;
++static int gVanillaSel = 0;
++static int gMapLoaded;
++
++#define OFAIL(...) do { fprintf(stderr, "oracle: " __VA_ARGS__); fprintf(stderr, "\n"); fflush(stderr); exit(3); } while (0)
++
++// ---------------------------------------------------------------- output
++
++static void W8(FILE *f, int v) { fputc(v & 255, f); }
++static void W16(FILE *f, int v) { W8(f, v); W8(f, v >> 8); }
++static void W32(FILE *f, int32_t v) { W16(f, v); W16(f, v >> 16); }
++static void W64(FILE *f, uint64_t v) { W32(f, (int32_t)(uint32_t)v); W32(f, (int32_t)(uint32_t)(v >> 32)); }
++
++static FILE *OpenOut(const char *name, const char *ext, const char *mode)
++{
++    char path[BMAX_PATH * 2];
++    snprintf(path, sizeof(path), "%s/%s%s", gOutDir, name, ext);
++    FILE *f = fopen(path, mode);
++    if (!f) OFAIL("cannot write %s", path);
++    return f;
++}
++
++// A byte buffer used to build blocks that are both written and hashed.
++struct OBUF { uint8_t *p; int n, cap; };
++static void BReset(OBUF *b) { b->n = 0; }
++static void B8(OBUF *b, int v)
++{
++    if (b->n == b->cap) { b->cap = b->cap ? b->cap * 2 : 4096; b->p = (uint8_t *)realloc(b->p, b->cap); if (!b->p) OFAIL("out of memory"); }
++    b->p[b->n++] = (uint8_t)v;
++}
++static void B16(OBUF *b, int v) { B8(b, v); B8(b, v >> 8); }
++static void B32(OBUF *b, int32_t v) { B16(b, v); B16(b, v >> 16); }
++
++static uint64_t Fnv(uint64_t h, const uint8_t *p, int n)
++{
++    for (int i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ULL; }
++    return h;
++}
++#define FNV_INIT 14695981039346656037ULL
++
++// ---------------------------------------------------------------- records
++
++static void PutSector(OBUF *b, int i)
++{
++    const sectortype *s = &sector[i];
++    B16(b, s->wallptr); B16(b, s->wallnum);
++    B32(b, s->ceilingz); B32(b, s->floorz);
++    B16(b, s->ceilingstat); B16(b, s->floorstat);
++    B16(b, s->ceilingpicnum); B16(b, s->ceilingheinum);
++    B8(b, s->ceilingshade); B8(b, s->ceilingpal); B8(b, s->ceilingxpanning); B8(b, s->ceilingypanning);
++    B16(b, s->floorpicnum); B16(b, s->floorheinum);
++    B8(b, s->floorshade); B8(b, s->floorpal); B8(b, s->floorxpanning); B8(b, s->floorypanning);
++    B8(b, s->visibility); B8(b, s->fogpal);
++    B16(b, s->lotag); B16(b, s->hitag); B16(b, s->extra);
++}
++
++static void PutWall(OBUF *b, int i)
++{
++    const walltype *w = &wall[i];
++    B32(b, w->x); B32(b, w->y);
++    B16(b, w->point2); B16(b, w->nextwall); B16(b, w->nextsector);
++    B16(b, w->cstat); B16(b, w->picnum); B16(b, w->overpicnum);
++    B8(b, w->shade); B8(b, w->pal); B8(b, w->xrepeat); B8(b, w->yrepeat); B8(b, w->xpanning); B8(b, w->ypanning);
++    B16(b, w->lotag); B16(b, w->hitag); B16(b, w->extra);
++}
++
++static void PutSprite(OBUF *b, int i)
++{
++    const spritetype *s = &sprite[i];
++    B32(b, s->x); B32(b, s->y); B32(b, s->z);
++    B16(b, s->cstat); B16(b, s->picnum);
++    B8(b, s->shade); B8(b, s->pal); B8(b, s->clipdist); B8(b, s->blend);
++    B8(b, s->xrepeat); B8(b, s->yrepeat); B8(b, s->xoffset); B8(b, s->yoffset);
++    B16(b, s->sectnum); B16(b, s->statnum);
++    B16(b, s->ang); B16(b, s->owner);
++    B16(b, s->xvel); B16(b, s->yvel); B16(b, s->zvel);
++    B16(b, s->lotag); B16(b, s->hitag); B16(b, s->extra);
++}
++
++static int SpriteLive(int i) { return i < gOracleSpritePool && sprite[i].statnum >= 0 && sprite[i].statnum < MAXSTATUS; }
++
++// 64-byte trace block of one sprite
++static void PutTraceSprite(OBUF *b, int i)
++{
++    B32(b, i);
++    PutSprite(b, i);
++    B32(b, xvel[i]); B32(b, yvel[i]); B32(b, zvel[i]);
++    int const x = sprite[i].extra;
++    B32(b, (x > 0 && x < kMaxXSprites) ? (int)xsprite[x].health : -1);
++}
++
++static uint64_t WorldHash(void)
++{
++    static OBUF b;
++    BReset(&b);
++    for (int i = 0; i < numsectors; i++) PutSector(&b, i);
++    for (int i = 0; i < numwalls; i++) PutWall(&b, i);
++    for (int i = 0; i < MAXSPRITES; i++) PutSprite(&b, i);
++    uint64_t h = Fnv(FNV_INIT, b.p, b.n);
++    h = Fnv(h, (const uint8_t *)headspritesect, sizeof(headspritesect));
++    h = Fnv(h, (const uint8_t *)headspritestat, sizeof(headspritestat));
++    h = Fnv(h, (const uint8_t *)prevspritesect, sizeof(prevspritesect));
++    h = Fnv(h, (const uint8_t *)nextspritesect, sizeof(nextspritesect));
++    h = Fnv(h, (const uint8_t *)prevspritestat, sizeof(prevspritestat));
++    h = Fnv(h, (const uint8_t *)nextspritestat, sizeof(nextspritestat));
++    return h;
++}
++
++// ---------------------------------------------------------------- snapshot
++
++static void DoSnapshot(const char *name)
++{
++    static OBUF b;
++    BReset(&b);
++    int nlive = 0, ntiles = 0;
++    int const pool = gOracleSpritePool;
++    for (int i = 0; i < pool; i++) nlive += SpriteLive(i);
++    for (int i = 0; i < MAXTILES; i++) if (tilesiz[i].x > 0 || tilesiz[i].y > 0) ntiles = i + 1;
++
++    B8(&b, 'B'); B8(&b, '6'); B8(&b, '4'); B8(&b, 'S');
++    B32(&b, 1);
++    B32(&b, gFrame);
++    B32(&b, numsectors); B32(&b, numwalls); B32(&b, nlive);
++    B32(&b, MAXSECTORS); B32(&b, MAXWALLS); B32(&b, pool); B32(&b, MAXSTATUS);
++    B32(&b, ntiles);
++    B32(&b, randomseed);
++    B32(&b, (int32_t)wrandomseed);
++    B32(&b, (int32_t)totalclock);
++    B32(&b, hitscangoal.x); B32(&b, hitscangoal.y);
++    B32(&b, clipmoveboxtracenum);
++    B32(&b, enginecompatibilitymode);
++    B32(&b, 0); B32(&b, 0);  // reserved; header is 80 bytes
++
++    for (int i = 0; i < numsectors; i++) PutSector(&b, i);
++    for (int i = 0; i < numwalls; i++) PutWall(&b, i);
++    for (int i = 0; i < pool; i++) PutSprite(&b, i);
++    for (int i = 0; i <= MAXSECTORS; i++) B16(&b, headspritesect[i]);
++    for (int i = 0; i <= MAXSTATUS; i++) B16(&b, headspritestat[i]);
++    for (int i = 0; i < pool; i++) B16(&b, prevspritesect[i]);
++    for (int i = 0; i < pool; i++) B16(&b, nextspritesect[i]);
++    for (int i = 0; i < pool; i++) B16(&b, prevspritestat[i]);
++    for (int i = 0; i < pool; i++) B16(&b, nextspritestat[i]);
++    for (int i = 0; i < ntiles; i++)
++    {
++        B16(&b, tilesiz[i].x); B16(&b, tilesiz[i].y);
++        B8(&b, picanm[i].xofs); B8(&b, picanm[i].yofs);
++        B8(&b, picanm[i].num); B8(&b, picanm[i].sf);
++    }
++    FILE *f = OpenOut(name, ".snap", "wb");
++    fwrite(b.p, 1, b.n, f);
++    fclose(f);
++}
++
++// ---------------------------------------------------------------- info
++
++static void DoInfo(const char *name)
++{
++    FILE *f = OpenOut(name, ".info", "w");
++    int nlive = 0, slopes = 0, sky = 0, masked = 0, oneway = 0, twosided = 0;
++    int x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
++    for (int i = 0; i < MAXSPRITES; i++) nlive += SpriteLive(i);
++    for (int i = 0; i < numsectors; i++)
++    {
++        const sectortype *s = &sector[i];
++        if (((s->floorstat & 2) && s->floorheinum) || ((s->ceilingstat & 2) && s->ceilingheinum)) slopes++;
++        if ((s->ceilingstat & 1) || (s->floorstat & 1)) sky++;
++    }
++    for (int i = 0; i < numwalls; i++)
++    {
++        const walltype *w = &wall[i];
++        if (w->nextsector >= 0) twosided++;
++        if (w->nextsector >= 0 && (w->cstat & 16)) masked++;
++        if (w->nextsector >= 0 && (w->cstat & 32)) oneway++;
++        x0 = min(x0, w->x); x1 = max(x1, w->x); y0 = min(y0, w->y); y1 = max(y1, w->y);
++    }
++    fprintf(f, "tick %d\n", gFrame);
++    fprintf(f, "numsectors %d\nnumwalls %d\nnumsprites %d\n", numsectors, numwalls, nlive);
++    fprintf(f, "sloped_sectors %d\nparallax_sectors %d\n", slopes, sky);
++    fprintf(f, "twosided_walls %d\nmasked_walls %d\noneway_walls %d\n", twosided, masked, oneway);
++    fprintf(f, "bounds %d %d %d %d\n", x0, y0, x1, y1);
++    if (gMe && gMe->pSprite)
++        fprintf(f, "start %d %d %d %d %d\n", gMe->pSprite->x, gMe->pSprite->y, gMe->zView, gMe->pSprite->ang, gMe->pSprite->sectnum);
++    fprintf(f, "map_crc %u\n", gGameOptions.uMapCRC);
++    fprintf(f, "wrand_state %u\nkrand_state %d\n", wrandomseed, randomseed);
++    fprintf(f, "skill %d\nvanilla %d\n", gGameOptions.nDifficulty, (int)VanillaMode());
++    fprintf(f, "autoaim %d\nweaponswitch %d\n", gAutoAim, gWeaponSwitch);
++    fprintf(f, "compat %d\n", enginecompatibilitymode);
++    fprintf(f, "spritepool %d\n", gOracleSpritePool);
++    fprintf(f, "limits %d %d %d %d\n", MAXSECTORS, MAXWALLS, MAXSPRITES, MAXSTATUS);
++    // dirty-side aid for choosing camera poses; never copied into a fixture
++    fprintf(f, "underwater_sectors");
++    for (int i = 0; i < numsectors; i++)
++        if (sector[i].extra > 0 && xsector[sector[i].extra].Underwater) fprintf(f, " %d", i);
++    fprintf(f, "\n");
++    fclose(f);
++}
++
++static void DoLevels(const char *name)
++{
++    FILE *f = OpenOut(name, ".levels", "w");
++    for (int e = 0; e < kMaxEpisodes; e++)
++        for (int l = 0; l < gEpisodeInfo[e].nLevels; l++)
++            fprintf(f, "%d %d %s\n", e, l, gEpisodeInfo[e].levelsInfo[l].Filename);
++    fclose(f);
++}
++
++// ---------------------------------------------------------------- input script
++
++struct OINPUT { int forward, strafe, turn, look, jump, crouch, fire, altfire, use, weapon, run; };
++static OINPUT *gScript;
++static int gScriptLen, gScriptPos;
++
++static void LoadInput(const char *path)
++{
++    FILE *f = fopen(path, "r");
++    if (!f) OFAIL("cannot read input %s", path);
++    free(gScript); gScript = NULL; gScriptLen = 0; gScriptPos = 0;
++    int cap = 0;
++    char line[512];
++    while (fgets(line, sizeof(line), f))
++    {
++        char *p = line;
++        while (*p == ' ' || *p == '\t') p++;
++        if (*p == '#' || *p == '\n' || *p == '\r' || *p == 0) continue;
++        int n; OINPUT in;
++        if (sscanf(p, "%d %d %d %d %d %d %d %d %d %d %d %d", &n, &in.forward, &in.strafe, &in.turn, &in.look,
++                   &in.jump, &in.crouch, &in.fire, &in.altfire, &in.use, &in.weapon, &in.run) != 12 || n < 1)
++            OFAIL("bad input line: %s", line);
++        while (n--)
++        {
++            if (gScriptLen == cap) { cap = cap ? cap * 2 : 1024; gScript = (OINPUT *)realloc(gScript, cap * sizeof(OINPUT)); }
++            gScript[gScriptLen++] = in;
++        }
++    }
++    fclose(f);
++}
++
++// ---------------------------------------------------------------- trace
++
++#define TRACE_PLAYER_FIELDS 48
++#define TRACE_SPRITE_BYTES 64
++
++static FILE *gTrace;
++static int gTraceRecords;
++static uint8_t (*gPrevSpr)[TRACE_SPRITE_BYTES];
++static uint8_t *gPrevLive;
++static int32_t (*gPrevSect)[4];
++static int32_t (*gPrevWall)[2];
++
++static void PutPlayer(OBUF *b)
++{
++    const PLAYER *p = gMe;
++    const spritetype *s = p->pSprite;
++    int const n0 = b->n;
++    B32(b, s->x); B32(b, s->y); B32(b, s->z);
++    B32(b, p->q16ang);
++    B32(b, s->sectnum);
++    B32(b, xvel[p->nSprite]); B32(b, yvel[p->nSprite]); B32(b, zvel[p->nSprite]);
++    B32(b, p->zView); B32(b, p->zViewVel); B32(b, p->zWeapon); B32(b, p->zWeaponVel);
++    B32(b, p->q16look); B32(b, p->q16horiz); B32(b, p->q16slopehoriz);
++    B32(b, p->posture);
++    B32(b, (int)p->pXSprite->health);
++    B32(b, p->curWeapon); B32(b, p->nextWeapon);
++    B32(b, p->weaponState); B32(b, p->weaponTimer); B32(b, p->weaponQav); B32(b, p->weaponAmmo);
++    for (int i = 0; i < 12; i++) B32(b, p->ammoCount[i]);
++    int mask = 0;
++    for (int i = 0; i < kWeaponMax; i++) if (p->hasWeapon[i]) mask |= 1 << i;
++    B32(b, mask);
++    for (int i = 0; i < 3; i++) B32(b, p->armor[i]);
++    B32(b, p->isUnderwater);
++    B32(b, p->cantJump);
++    B32(b, p->nSprite);
++    B32(b, p->throwPower);
++    B32(b, p->fuseTime);
++    B32(b, p->qavCallback);
++    B32(b, p->bobPhase);
++    B32(b, p->swayPhase);
++    B32(b, p->isRunning);
++    if (b->n - n0 != TRACE_PLAYER_FIELDS * 4) OFAIL("player block size %d", b->n - n0);
++}
++
++static void TraceRecord(const OINPUT *in)
++{
++    static OBUF pl, full, one;
++    static const OINPUT zero = {};
++    if (!in) in = &zero;
++    FILE *f = gTrace;
++
++    W32(f, gFrame);
++    W32(f, in->forward); W32(f, in->strafe); W32(f, in->turn); W32(f, in->look);
++    W32(f, in->jump); W32(f, in->crouch); W32(f, in->fire); W32(f, in->altfire);
++    W32(f, in->use); W32(f, in->weapon); W32(f, in->run);
++
++    BReset(&pl);
++    PutPlayer(&pl);
++    B32(&pl, (int32_t)wrandomseed);
++    B32(&pl, randomseed);
++    fwrite(pl.p, 1, pl.n, f);
++
++    // canonical full state for the hash
++    BReset(&full);
++    B32(&full, gFrame);
++    for (int i = 0; i < pl.n; i++) B8(&full, pl.p[i]);
++    int nlive = 0;
++    for (int i = 0; i < MAXSPRITES; i++) nlive += SpriteLive(i);
++    B32(&full, nlive);
++
++    static OBUF chg, rem, sec, wal;
++    BReset(&chg); BReset(&rem); BReset(&sec); BReset(&wal);
++    int nchg = 0, nrem = 0, nsec = 0, nwal = 0;
++    for (int i = 0; i < MAXSPRITES; i++)
++    {
++        if (SpriteLive(i))
++        {
++            BReset(&one);
++            PutTraceSprite(&one, i);
++            for (int k = 0; k < one.n; k++) B8(&full, one.p[k]);
++            if (!gPrevLive[i] || memcmp(gPrevSpr[i], one.p, TRACE_SPRITE_BYTES))
++            {
++                for (int k = 0; k < one.n; k++) B8(&chg, one.p[k]);
++                memcpy(gPrevSpr[i], one.p, TRACE_SPRITE_BYTES);
++                nchg++;
++            }
++            gPrevLive[i] = 1;
++        }
++        else if (gPrevLive[i])
++        {
++            B32(&rem, i);
++            gPrevLive[i] = 0;
++            nrem++;
++        }
++    }
++    for (int i = 0; i < numsectors; i++)
++    {
++        const sectortype *s = &sector[i];
++        int32_t const v[4] = { s->ceilingz, s->floorz, s->ceilingheinum, s->floorheinum };
++        B32(&full, v[0]); B32(&full, v[1]); B16(&full, v[2]); B16(&full, v[3]);
++        if (gTraceRecords == 0 || memcmp(gPrevSect[i], v, sizeof(v)))
++        {
++            B32(&sec, i); B32(&sec, v[0]); B32(&sec, v[1]); B16(&sec, v[2]); B16(&sec, v[3]);
++            memcpy(gPrevSect[i], v, sizeof(v));
++            nsec++;
++        }
++    }
++    for (int i = 0; i < numwalls; i++)
++    {
++        int32_t const v[2] = { wall[i].x, wall[i].y };
++        B32(&full, v[0]); B32(&full, v[1]);
++        if (gTraceRecords == 0 || memcmp(gPrevWall[i], v, sizeof(v)))
++        {
++            B32(&wal, i); B32(&wal, v[0]); B32(&wal, v[1]);
++            memcpy(gPrevWall[i], v, sizeof(v));
++            nwal++;
++        }
++    }
++    W32(f, nlive);
++    W32(f, nchg); fwrite(chg.p, 1, chg.n, f);
++    W32(f, nrem); fwrite(rem.p, 1, rem.n, f);
++    W32(f, nsec); fwrite(sec.p, 1, sec.n, f);
++    W32(f, nwal); fwrite(wal.p, 1, wal.n, f);
++    W64(f, Fnv(FNV_INIT, full.p, full.n));
++    gTraceRecords++;
++}
++
++static void TraceOpen(const char *name)
++{
++    if (gTrace) OFAIL("trace already open");
++    gTrace = OpenOut(name, ".trace", "wb");
++    if (!gPrevSpr)
++    {
++        gPrevSpr = (uint8_t (*)[TRACE_SPRITE_BYTES])calloc(MAXSPRITES, TRACE_SPRITE_BYTES);
++        gPrevLive = (uint8_t *)calloc(MAXSPRITES, 1);
++        gPrevSect = (int32_t (*)[4])calloc(MAXSECTORS, sizeof(int32_t[4]));
++        gPrevWall = (int32_t (*)[2])calloc(MAXWALLS, sizeof(int32_t[2]));
++    }
++    memset(gPrevLive, 0, MAXSPRITES);
++    gTraceRecords = 0;
++    FILE *f = gTrace;
++    fwrite("B64T", 1, 4, f);
++    W32(f, 1);
++    W32(f, numsectors); W32(f, numwalls);
++    W32(f, TRACE_PLAYER_FIELDS); W32(f, TRACE_SPRITE_BYTES);
++    W32(f, 0);  // record count, patched on close
++    W32(f, 0);
++    TraceRecord(NULL);
++}
++
++static void TraceClose(void)
++{
++    if (!gTrace) return;
++    fseek(gTrace, 24, SEEK_SET);
++    W32(gTrace, gTraceRecords);
++    fclose(gTrace);
++    gTrace = NULL;
++}
++
++// ---------------------------------------------------------------- simulation
++
++static void SyncClock(void)
++{
++    totalclock = gFrameClock;
++    gNetFifoClock = gFrameClock;
++}
++
++// ---------------------------------------------------------------- peaks
++// Sampled at map start and after every tick, from map start on.
++
++static struct
++{
++    int ticks;
++    int live, live_tick, xspr, xspr_tick, events, events_tick;
++    int stat[MAXSTATUS], stat_tick[MAXSTATUS];
++    int full_first_tick, full_purge;  // first tick with an empty pool; sprites on the purge list after it
++    int full_ticks;                   // ticks in which the pool was found empty
++} gPk;
++
++static void PeaksReset(void)
++{
++    memset(&gPk, 0, sizeof(gPk));
++    gPk.full_first_tick = -1;
++    gPk.full_purge = -1;
++    gOracleSpriteFull = 0;
++    gOracleExits = 0;
++}
++
++static void PeaksUpdate(int full_before)
++{
++    static int count[MAXSTATUS];
++    memset(count, 0, sizeof(count));
++    int live = 0, xspr = 0;
++    for (int i = 0; i < gOracleSpritePool; i++)
++        if (SpriteLive(i))
++        {
++            live++;
++            count[sprite[i].statnum]++;
++            if (sprite[i].extra > 0) xspr++;
++        }
++    int const ev = OracleEventCount();
++    if (live > gPk.live) { gPk.live = live; gPk.live_tick = gFrame; }
++    if (xspr > gPk.xspr) { gPk.xspr = xspr; gPk.xspr_tick = gFrame; }
++    if (ev > gPk.events) { gPk.events = ev; gPk.events_tick = gFrame; }
++    for (int n = 0; n < MAXSTATUS; n++)
++        if (count[n] > gPk.stat[n]) { gPk.stat[n] = count[n]; gPk.stat_tick[n] = gFrame; }
++    if (gOracleSpriteFull != full_before)
++    {
++        gPk.full_ticks++;
++        if (gPk.full_first_tick < 0)
++        {
++            gPk.full_first_tick = gFrame;
++            gPk.full_purge = count[kStatPurge];
++        }
++    }
++    gPk.ticks = gFrame;
++}
++
++static void DoPeaks(const char *name)
++{
++    FILE *f = OpenOut(name, ".peaks", "w");
++    fprintf(f, "ticks %d\npool %d\n", gPk.ticks, gOracleSpritePool);
++    fprintf(f, "live_peak %d\nlive_peak_tick %d\n", gPk.live, gPk.live_tick);
++    fprintf(f, "xsprite_peak %d\nxsprite_peak_tick %d\n", gPk.xspr, gPk.xspr_tick);
++    fprintf(f, "event_peak %d\nevent_peak_tick %d\n", gPk.events, gPk.events_tick);
++    fprintf(f, "pool_empty_calls %d\npool_empty_ticks %d\npool_empty_first_tick %d\n", gOracleSpriteFull, gPk.full_ticks, gPk.full_first_tick);
++    fprintf(f, "purge_list_at_first_empty %d\n", gPk.full_purge);
++    fprintf(f, "level_exits_ignored %d\n", gOracleExits);
++    for (int n = 0; n < MAXSTATUS; n++)
++        if (gPk.stat[n]) fprintf(f, "stat %d %d %d\n", n, gPk.stat[n], gPk.stat_tick[n]);
++    fclose(f);
++}
++
++static void DoTick(void)
++{
++    static const OINPUT zero = {};
++    const OINPUT *in = gScriptPos < gScriptLen ? &gScript[gScriptPos++] : &zero;
++    GINPUT g = {};
++    g.forward = in->forward;
++    g.strafe = in->strafe;
++    g.q16turn = in->turn;
++    g.q16mlook = in->look;
++    g.buttonFlags.jump = in->jump != 0;
++    g.buttonFlags.crouch = in->crouch != 0;
++    g.buttonFlags.shoot = in->fire != 0;
++    g.buttonFlags.shoot2 = in->altfire != 0;
++    g.keyFlags.action = in->use != 0;
++    g.newWeapon = in->weapon;
++    g.syncFlags.run = in->run != 0;
++    gFifoInput[gNetFifoHead[myconnectindex] & 255][myconnectindex] = g;
++    gNetFifoHead[myconnectindex]++;
++    SyncClock();
++    int const frame = gFrame;
++    int const full = gOracleSpriteFull;
++    ProcessFrame();
++    if (gFrame != frame + 1) OFAIL("tick %d did not advance (paused, menu or level end)", frame);
++    SyncClock();
++    PeaksUpdate(full);
++    if (gTrace) TraceRecord(in);
++}
++
++// ---------------------------------------------------------------- autopilot
++// Generates input from the game state with a private generator, appends it to
++// an input script (so the run is replayable from the script alone) and runs it.
++
++static struct
++{
++    uint32_t s;
++    int turnleft, strafe, lastx, lasty, jump, crouch;
++    FILE *f;
++    OINPUT last;
++    int count;
++} gAp;
++
++static uint32_t APR(void) { gAp.s ^= gAp.s << 13; gAp.s ^= gAp.s >> 17; gAp.s ^= gAp.s << 5; return gAp.s; }
++static int APRange(int lo, int hi) { return lo + (int)(APR() % (uint32_t)(hi - lo + 1)); }
++
++static void ApFlush(void)
++{
++    const OINPUT *a = &gAp.last;
++    if (gAp.count)
++        fprintf(gAp.f, "%d %d %d %d %d %d %d %d %d %d %d %d\n", gAp.count, a->forward, a->strafe, a->turn, a->look,
++                a->jump, a->crouch, a->fire, a->altfire, a->use, a->weapon, a->run);
++    gAp.count = 0;
++}
++
++static void ApTick(OINPUT *in)
++{
++    const spritetype *ps = gMe->pSprite;
++    int const t = gFrame;
++    memset(in, 0, sizeof(*in));
++    if (t % 20 == 0)
++    {
++        // barely moved in 20 ticks: turn away and jump
++        if (klabs(ps->x - gAp.lastx) + klabs(ps->y - gAp.lasty) < 128 && !gAp.turnleft)
++        {
++            gAp.turnleft = APRange(256, 1024) * ((APR() & 1) ? 1 : -1);
++            gAp.jump = 3;
++        }
++        gAp.lastx = ps->x; gAp.lasty = ps->y;
++    }
++    if (!gAp.turnleft && APR() % 90 == 0) gAp.turnleft = APRange(-512, 512);
++    if (gAp.turnleft)
++    {
++        int const step = clamp(gAp.turnleft, -64, 64);
++        in->turn = step << 16;
++        gAp.turnleft -= step;
++    }
++    in->forward = klabs(gAp.turnleft) > 256 ? 1024 : 2048;
++    if (t % 60 == 0) { int const r = APR() & 3; gAp.strafe = r == 1 ? 2048 : r == 2 ? -2048 : 0; }
++    in->strafe = gAp.strafe;
++    if (!gAp.jump && APR() % 200 == 0) gAp.jump = 3;
++    if (gAp.jump) { in->jump = 1; gAp.jump--; }
++    else if (!gAp.crouch && APR() % 400 == 0) gAp.crouch = 20;
++    if (gAp.crouch) { in->crouch = 1; gAp.crouch--; }
++    // attack all the time, released for 8 ticks in 64 (thrown weapons fire on release);
++    // every third 10-second block uses the alternate attack
++    int const press = (t & 63) < 56;
++    if ((t / 300) % 3 == 2) in->altfire = press; else in->fire = press;
++    if (t % 16 == 0) in->use = 1;
++    if (t % 300 == 150) in->weapon = APRange(1, 12);
++}
++
++static void DoAutopilot(int n, uint32_t seed, const char *path)
++{
++    gAp.s = (seed ^ (uint32_t)gFrame * 2654435761u) | 1;
++    for (int i = 0; i < 8; i++) APR();
++    gAp.f = fopen(path, "a");
++    if (!gAp.f) OFAIL("cannot append to %s", path);
++    gAp.count = 0;
++    while (n--)
++    {
++        OINPUT in;
++        ApTick(&in);
++        if (gAp.count && memcmp(&in, &gAp.last, sizeof(in))) ApFlush();
++        gAp.last = in;
++        gAp.count++;
++        free(gScript);
++        gScript = &gAp.last;  // DoTick consumes exactly this record
++        gScriptLen = 1; gScriptPos = 0;
++        DoTick();
++        gScript = NULL; gScriptLen = gScriptPos = 0;
++    }
++    ApFlush();
++    fclose(gAp.f);
++    gAp.f = NULL;
++}
++
++static void Give(void)
++{
++    SetWeapons(true);  // the game's own cheat: every weapon, full ammunition
++    SetArmor(true);
++}
++
++// A failed game assertion ends the process with exit(0) from inside the game;
++// leave a marker so the driver does not mistake it for a finished job.
++static void OracleAtExit(void)
++{
++    FILE *f = OpenOut("ABORTED", ".txt", "w");
++    fprintf(f, "process exited inside the game at tick %d\n", gFrame);
++    fclose(f);
++    if (gMapLoaded) DoPeaks("ABORTED");
++    TraceClose();
++}
++
++static void StartMap(const char *name)
++{
++    gVanilla = gVanillaSel;
++    gSkill = gSkillSel;
++    gGameOptions.nDifficulty = gGameOptions.nDifficultyQuantity = gGameOptions.nDifficultyHealth = gSkillSel;
++    gViewInterpolate = 0;
++    gViewSize = 0;
++    gFov = 90;
++    gCenterHoriz = 0;
++    gSlopeTilting = 0;
++    gAimReticle = 0;
++    gShowMapTitle = 0;
++    gLevelStats = 0;
++    gPowerupDuration = 0;
++    gShowFps = 0;
++    gMessageState = 0;
++    gDetail = 4;
++    gGamma = 0;
++    r_usenewaspect = 0;  // classic framing: 90 degrees across a 4:3 screen at every size
++
++    int ep = -1, lv = -1;
++    for (int e = 0; e < kMaxEpisodes && ep < 0; e++)
++        for (int l = 0; l < gEpisodeInfo[e].nLevels; l++)
++            if (!Bstrcasecmp(gEpisodeInfo[e].levelsInfo[l].Filename, name)) { ep = e; lv = l; break; }
++    if (ep >= 0)
++        levelSetupOptions(ep, lv);
++    else
++        levelAddUserMap(name);
++    // no cut scenes
++    gEpisodeInfo[gGameOptions.nEpisode].cutsceneASmkPath[0] = 0;
++    gEpisodeInfo[gGameOptions.nEpisode].levelsInfo[gGameOptions.nLevel].cutVideo[0] = 0;
++
++    gQuitGame = 0;
++    PeaksReset();
++    StartLevel(&gGameOptions);
++    if (gQuitGame) OFAIL("map %s did not load", name);
++    if (gGameMenuMgr.m_bActive) gGameMenuMgr.Deactivate();
++    gViewMode = 3;
++    gViewPos = VIEWPOS_0;
++    SyncClock();
++    gMapLoaded = 1;
++    PeaksUpdate(0);
++}
++
++// ---------------------------------------------------------------- pictures
++
++static void SetMode(int w, int h)
++{
++    int const f = (w < 640 || h < 400) ? 2 : 1;
++    if (xdim == w && ydim == h) return;
++    gUpscaleFactor = f;
++    scrSetGameMode(0, w * f, h * f, 8);
++    if (xdim != w || ydim != h) OFAIL("video mode %dx%d not available (got %dx%d)", w, h, xdim, ydim);
++    viewResizeView(0);
++}
++
++static void DoPic(const char *name, int w, int h)
++{
++    SetMode(w, h);
++    viewResizeView(0);
++    gOraclePose.active = 1;
++    SyncClock();
++    // three passes: mirrors and stacked sectors use what the previous frame saw
++    for (int pass = 0; pass < 3; pass++)
++    {
++        videoClearScreen(0);
++        viewDrawScreen();
++    }
++    gOraclePose.active = 0;
++
++    FILE *f = OpenOut(name, ".pix", "wb");
++    videoBeginDrawing();
++    for (int y = 0; y < ydim; y++)
++        fwrite((const uint8_t *)frameplace + ylookup[y], 1, xdim, f);
++    videoEndDrawing();
++    fclose(f);
++
++    f = OpenOut(name, ".rgb", "wb");
++    for (int i = 0; i < 256; i++) { W8(f, curpalette[i].r); W8(f, curpalette[i].g); W8(f, curpalette[i].b); }
++    fclose(f);
++
++    const ORACLEPOSE *p = &gOraclePose;
++    f = OpenOut(name, ".pose", "w");
++    fprintf(f, "tick %d\nwidth %d\nheight %d\n", gFrame, xdim, ydim);
++    fprintf(f, "x %d\ny %d\nz %d\nang_q16 %d\nhoriz_q16 %d\nsect %d\n", p->ux, p->uy, p->uz, p->uq16ang, p->uq16horiz, p->usect);
++    fprintf(f, "req_x %d\nreq_y %d\nreq_z %d\nreq_ang_q16 %d\nreq_horiz_q16 %d\nreq_sect %d\n", p->x, p->y, p->z, p->q16ang, p->q16horiz, p->sect);
++    fprintf(f, "viewingrange %d\nyxaspect %d\nvisibility %d\n", p->uviewingrange, p->uyxaspect, p->uvisibility);
++    fclose(f);
++}
++
++// ---------------------------------------------------------------- probes
++
++static uint32_t prs = 1;
++static uint32_t PR(void) { prs ^= prs << 13; prs ^= prs >> 17; prs ^= prs << 5; return prs; }
++static int PRange(int lo, int hi) { return lo + (int)(PR() % (uint32_t)(hi - lo + 1)); }
++// signed value of random magnitude: up to `bits` significant bits
++static int PBits(int bits) { int v = (int)(PR() >> (32 - bits)); return (PR() & 1) ? -v : v; }
++
++struct OPT { int x, y, z, sect, ang, vx, vy, vz, clipdist, spr; };
++
++static int nLive, nSloped, nTagWalls;
++static short *liveList, *slopedList, *tagWalls;
++static int bx0, by0, bx1, by1;
++
++static void ProbeSetup(void)
++{
++    if (!liveList)
++    {
++        liveList = (short *)malloc(MAXSPRITES * sizeof(short));
++        slopedList = (short *)malloc(MAXSECTORS * sizeof(short));
++        tagWalls = (short *)malloc(MAXWALLS * sizeof(short));
++    }
++    nLive = nSloped = nTagWalls = 0;
++    for (int i = 0; i < MAXSPRITES; i++)
++        if (SpriteLive(i) && sprite[i].sectnum >= 0 && sprite[i].sectnum < numsectors) liveList[nLive++] = i;
++    for (int i = 0; i < numsectors; i++)
++    {
++        const sectortype *s = &sector[i];
++        if (((s->floorstat & 2) && s->floorheinum) || ((s->ceilingstat & 2) && s->ceilingheinum)) slopedList[nSloped++] = i;
++    }
++    bx0 = by0 = INT32_MAX; bx1 = by1 = INT32_MIN;
++    for (int i = 0; i < numwalls; i++)
++    {
++        bx0 = min(bx0, wall[i].x); bx1 = max(bx1, wall[i].x);
++        by0 = min(by0, wall[i].y); by1 = max(by1, wall[i].y);
++        if (wall[i].lotag || wall[i].hitag) tagWalls[nTagWalls++] = i;
++    }
++}
++
++static int RandSect(void) { return (int)(PR() % (uint32_t)numsectors); }
++
++static int NeighbourOf(int s)
++{
++    if (s < 0 || s >= numsectors) return RandSect();
++    int const w = sector[s].wallptr + (int)(PR() % (uint32_t)sector[s].wallnum);
++    return wall[w].nextsector >= 0 ? wall[w].nextsector : s;
++}
++
++static int SectZ(int s)
++{
++    int const cz = sector[s].ceilingz, fz = sector[s].floorz;
++    switch (PR() & 3)
++    {
++    case 0: return fz - PRange(0, 16384);
++    case 1: return cz + PRange(0, 16384);
++    case 2: return cz <= fz ? PRange(cz - 8192, fz + 8192) : PRange(fz - 8192, cz + 8192);
++    default: return (cz >> 1) + (fz >> 1);
++    }
++}
++
++static void RandVel(OPT *p)
++{
++    int const ang = PR() & 2047;
++    int const mag = PRange(0, 1 << PRange(10, 23));
++    p->vx = mulscale14(mag, sintable[(ang + 512) & 2047]);
++    p->vy = mulscale14(mag, sintable[ang]);
++    p->vz = PBits(PRange(1, 20));
++}
++
++// a point d units from wall w, on the side of the wall's own sector
++static void WallPt(OPT *p, int w, int d, int facing)
++{
++    const walltype *a = &wall[w], *b = &wall[a->point2];
++    int const t = PRange(0, 16);
++    int const mx = a->x + (int)(((int64_t)(b->x - a->x) * t) / 16);
++    int const my = a->y + (int)(((int64_t)(b->y - a->y) * t) / 16);
++    double const dx = b->x - a->x, dy = b->y - a->y;
++    double const len = sqrt(dx * dx + dy * dy);
++    int const nx = len > 0 ? (int)(-dy * d / len) : 0, ny = len > 0 ? (int)(dx * d / len) : 0;
++    p->sect = sectorofwall(w);
++    if (p->sect < 0) p->sect = RandSect();
++    p->x = mx + nx; p->y = my + ny;
++    if (inside(p->x, p->y, p->sect) != 1) { p->x = mx - nx; p->y = my - ny; }
++    p->z = SectZ(p->sect);
++    p->ang = facing ? (getangle(mx - p->x, my - p->y) + PRange(-96, 96)) & 2047 : (int)(PR() & 2047);
++}
++
++static void GenPt(OPT *p)
++{
++    static const uint8_t dists[8] = { 16, 32, 48, 64, 80, 96, 128, 20 };
++    memset(p, 0, sizeof(*p));
++    p->spr = -1;
++    int cls = PR() % 10;
++    if (!nLive && cls < 5) cls += 5;
++    if (cls < 5)
++    {
++        // a live sprite, exactly or with a variation
++        int const i = liveList[PR() % (uint32_t)nLive];
++        const spritetype *s = &sprite[i];
++        p->spr = i; p->x = s->x; p->y = s->y; p->z = s->z; p->sect = s->sectnum; p->ang = s->ang & 2047;
++        p->vx = xvel[i]; p->vy = yvel[i]; p->vz = zvel[i];
++        p->clipdist = s->clipdist;
++        if (cls >= 2)
++        {
++            int const j = 1 << PRange(0, 9);
++            p->x += PRange(-j, j); p->y += PRange(-j, j); p->z += PRange(-4096, 4096);
++            if (PR() & 3)
++            {
++                int16_t s = p->sect;
++                updatesector(p->x, p->y, &s);
++                if (s >= 0) p->sect = s;
++            }
++        }
++        if (cls == 4) p->ang = PR() & 2047;
++    }
++    else if (cls < 7)
++    {
++        int const d = cls == 5 ? PRange(0, 1 << PRange(0, 10)) : PRange(0, 8);
++        WallPt(p, (int)(PR() % (uint32_t)numwalls), d, PR() & 1);
++    }
++    else if (cls < 9)
++    {
++        // inside or close to a sector: mean of three of its points
++        int const s = (nSloped && (PR() & 1)) ? slopedList[PR() % (uint32_t)nSloped] : RandSect();
++        int64_t x = 0, y = 0;
++        for (int k = 0; k < 3; k++)
++        {
++            int const w = sector[s].wallptr + (int)(PR() % (uint32_t)sector[s].wallnum);
++            x += wall[w].x; y += wall[w].y;
++        }
++        p->x = (int)(x / 3); p->y = (int)(y / 3);
++        p->sect = s;
++        p->z = SectZ(s);
++        p->ang = PR() & 2047;
++    }
++    else
++    {
++        // anywhere in the map's bounding box
++        p->x = PRange(bx0 - 1024, bx1 + 1024);
++        p->y = PRange(by0 - 1024, by1 + 1024);
++        p->sect = RandSect();
++        p->z = SectZ(p->sect);
++        p->ang = PR() & 2047;
++    }
++    if (!p->clipdist) p->clipdist = dists[PR() & 7];
++    if ((p->vx | p->vy) == 0 && (PR() & 3)) RandVel(p);
++}
++
++// a point that is inside its sector (a few tries), for calls that need a valid start
++static void GenIn(OPT *p)
++{
++    for (int k = 0; k < 8; k++)
++    {
++        GenPt(p);
++        if (inside(p->x, p->y, p->sect) == 1) return;
++    }
++}
++
++static void GenMostlyIn(OPT *p)
++{
++    if (PR() % 8) GenIn(p); else GenPt(p);
++}
++
++// another live sprite in the same sector as p or next to it, or -1
++static int SpriteNear(const OPT *p)
++{
++    int const s = (PR() & 1) ? p->sect : NeighbourOf(p->sect);
++    int n = 0, pick = -1;
++    for (int i = headspritesect[s]; i >= 0; i = nextspritesect[i])
++        if (!(PR() % (uint32_t)++n)) pick = i;
++    return pick;
++}
++
++static uint32_t RandClip(void)
++{
++    int const r = PR() % 20;
++    return r < 13 ? CLIPMASK0 : r < 18 ? CLIPMASK1 : r < 19 ? 0x10000040u : 0u;
++}
++
++struct PROBE { FILE *f; int nin, nout, count; };
++
++// Every output a probed function receives through a pointer is preset to this
++// value before the call, so an output the function does not write is
++// recognisable in the record instead of carrying an earlier call's value.
++#define PROBE_UNSET INT32_MIN
++
++static PROBE ProbeOpen(const char *tag, const char *fn, int id, int nin, int nout)
++{
++    char name[BMAX_PATH];
++    snprintf(name, sizeof(name), "%s.%s", tag, fn);
++    PROBE p = { OpenOut(name, ".probe", "wb"), nin, nout, 0 };
++    fwrite("B64P", 1, 4, p.f);
++    W32(p.f, 1); W32(p.f, id); W32(p.f, gFrame);
++    W32(p.f, numsectors); W32(p.f, numwalls);
++    W32(p.f, nin); W32(p.f, nout);
++    W32(p.f, 0);  // record count, patched on close
++    W32(p.f, 0);
++    return p;
++}
++
++static void ProbeRec(PROBE *p, const int32_t *in, const int32_t *out)
++{
++    for (int i = 0; i < p->nin; i++) W32(p->f, in[i]);
++    for (int i = 0; i < p->nout; i++) W32(p->f, out[i]);
++    p->count++;
++}
++
++static void ProbeClose(PROBE *p)
++{
++    fseek(p->f, 32, SEEK_SET);
++    W32(p->f, p->count);
++    fclose(p->f);
++}
++
++static void DoProbes(const char *tag, int n, uint32_t seed)
++{
++    if (n < 1) OFAIL("probe count");
++    prs = seed ? seed : 1;
++    for (int i = 0; i < 8; i++) PR();
++    ProbeSetup();
++
++    uint64_t const h0 = WorldHash();
++    int32_t const saveK = randomseed;
++    uint32_t const saveW = wrandomseed;
++    vec2_t const saveGoal = hitscangoal;
++    int const saveTrace = clipmoveboxtracenum;
++
++    int32_t in[16], out[16];
++    OPT p, q;
++    PROBE pr;
++
++    pr = ProbeOpen(tag, "inside", 1, 3, 1);
++    for (int i = 0; i < n; i++)
++    {
++        GenPt(&p);
++        int const r = PR() & 7;
++        int const s = r < 4 ? p.sect : r < 6 ? NeighbourOf(p.sect) : r < 7 ? RandSect() : -1;
++        in[0] = p.x; in[1] = p.y; in[2] = s;
++        out[0] = inside(p.x, p.y, s);
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    for (int v = 0; v < 2; v++)
++    {
++        pr = ProbeOpen(tag, v ? "updatesectorz" : "updatesector", 2 + v, 3 + v, 1);
++        for (int i = 0; i < n; i++)
++        {
++            GenPt(&p);
++            int const r = PR() & 7;
++            int16_t s = r < 5 ? p.sect : r < 6 ? NeighbourOf(p.sect) : r < 7 ? RandSect() : -1;
++            in[0] = p.x; in[1] = p.y;
++            if (v) { in[2] = p.z; in[3] = s; updatesectorz(p.x, p.y, p.z, &s); }
++            else { in[2] = s; updatesector(p.x, p.y, &s); }
++            out[0] = s;
++            ProbeRec(&pr, in, out);
++        }
++        ProbeClose(&pr);
++    }
++
++    for (int v = 0; v < 3; v++)
++    {
++        static const char *const names[3] = { "getzsofslope", "getceilzofslope", "getflorzofslope" };
++        pr = ProbeOpen(tag, names[v], 4 + v, 3, v ? 1 : 2);
++        for (int i = 0; i < n; i++)
++        {
++            GenPt(&p);
++            int const s = (PR() & 7) ? p.sect : NeighbourOf(p.sect);
++            in[0] = s; in[1] = p.x; in[2] = p.y;
++            out[0] = out[1] = PROBE_UNSET;
++            if (v == 0) getzsofslope(s, p.x, p.y, &out[0], &out[1]);
++            else if (v == 1) out[0] = getceilzofslope(s, p.x, p.y);
++            else out[0] = getflorzofslope(s, p.x, p.y);
++            ProbeRec(&pr, in, out);
++        }
++        ProbeClose(&pr);
++    }
++
++    pr = ProbeOpen(tag, "nextsectorneighborz", 7, 4, 1);
++    for (int i = 0; i < n; i++)
++    {
++        int const s = (PR() & 1) ? RandSect() : (GenPt(&p), p.sect);
++        int const o = (PR() & 1) ? s : NeighbourOf(s);
++        int refz = (PR() & 1) ? sector[o].floorz : sector[o].ceilingz;
++        switch (PR() & 3) { case 0: break; case 1: refz += PRange(-1, 1); break; case 2: refz += PRange(-4096, 4096); break; default: refz += PBits(PRange(1, 20)); }
++        in[0] = s; in[1] = refz; in[2] = (PR() & 1) ? 1 : -1; in[3] = (PR() & 1) ? 1 : -1;
++        out[0] = nextsectorneighborz(s, refz, in[2], in[3]);
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "getzrange", 8, 6, 4);
++    for (int i = 0; i < n; i++)
++    {
++        GenMostlyIn(&p);
++        if (!(PR() % 50)) p.sect = -1;
++        vec3_t const pos = { p.x, p.y, p.z };
++        in[0] = p.x; in[1] = p.y; in[2] = p.z; in[3] = p.sect;
++        in[4] = (PR() & 7) ? p.clipdist << 2 : PRange(0, 512);
++        in[5] = (int32_t)RandClip();
++        out[0] = out[1] = out[2] = out[3] = PROBE_UNSET;
++        getzrange(&pos, p.sect, &out[0], &out[1], &out[2], &out[3], in[4], (uint32_t)in[5]);
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "clipmove", 9, 11, 5);
++    for (int i = 0; i < n; i++)
++    {
++        GenMostlyIn(&p);
++        // a quarter of the calls start close to a wall and head for it; a
++        // tenth head for a sprite in the same or the next sector
++        int aim = -1;
++        int const kind = PR() % 20;
++        if (kind < 5)
++        {
++            int const cd = p.clipdist;
++            memset(&p, 0, sizeof(p));
++            WallPt(&p, (int)(PR() % (uint32_t)numwalls), PRange(0, 600), 1);
++            p.clipdist = cd;
++            aim = p.ang;
++        }
++        else if (kind < 7)
++        {
++            int const t = SpriteNear(&p);
++            if (t >= 0 && (sprite[t].x != p.x || sprite[t].y != p.y))
++                aim = (getangle(sprite[t].x - p.x, sprite[t].y - p.y) + PRange(-48, 48)) & 2047;
++        }
++        if (!(PR() % 50)) p.sect = -1;
++        vec3_t pos = { p.x, p.y, p.z };
++        int16_t s = p.sect;
++        // the game passes (velocity >> 12) << 14; a third of the calls use a
++        // random direction with a length of 1 to 2048 units instead
++        int xv = (p.vx >> 12) << 14, yv = (p.vy >> 12) << 14;
++        int const how = PR() % 30;
++        if (aim >= 0 || how < 10 || (how < 29 && (xv | yv) == 0))
++        {
++            int const len = 1 << PRange(aim >= 0 ? 4 : 0, 11);
++            int const ang = aim >= 0 ? aim : (PR() & 1) ? p.ang : (int)(PR() & 2047);
++            xv = len * sintable[(ang + 512) & 2047]; yv = len * sintable[ang & 2047];
++        }
++        else if (how == 29) xv = yv = 0;
++        in[0] = p.x; in[1] = p.y; in[2] = p.z; in[3] = s; in[4] = xv; in[5] = yv;
++        in[6] = (PR() & 7) ? p.clipdist << 2 : PRange(0, 512);
++        in[7] = PRange(0, 1 << PRange(4, 14));
++        in[8] = PRange(0, 1 << PRange(4, 13));
++        in[9] = (int32_t)RandClip();
++        in[10] = (PR() % 5) < 3 ? 3 : 1;
++        clipmoveboxtracenum = in[10];
++        out[4] = clipmove(&pos, &s, xv, yv, in[6], in[7], in[8], (uint32_t)in[9]);
++        out[0] = pos.x; out[1] = pos.y; out[2] = pos.z; out[3] = s;
++        ProbeRec(&pr, in, out);
++    }
++    clipmoveboxtracenum = saveTrace;
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "pushmove", 10, 8, 5);
++    for (int i = 0; i < n; i++)
++    {
++        GenMostlyIn(&p);
++        if (!(PR() % 50)) p.sect = -1;
++        vec3_t pos = { p.x, p.y, p.z };
++        int16_t s = p.sect;
++        in[0] = p.x; in[1] = p.y; in[2] = p.z; in[3] = s;
++        in[4] = (PR() & 7) ? p.clipdist << 2 : PRange(0, 512);
++        in[5] = PRange(0, 1 << PRange(4, 14));
++        in[6] = PRange(0, 1 << PRange(4, 13));
++        in[7] = (int32_t)RandClip();
++        out[4] = pushmove(&pos, &s, in[4], in[5], in[6], (uint32_t)in[7]);
++        out[0] = pos.x; out[1] = pos.y; out[2] = pos.z; out[3] = s;
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "hitscan", 11, 10, 7);
++    for (int i = 0; i < n; i++)
++    {
++        GenMostlyIn(&p);
++        if (!(PR() % 50)) p.sect = -1;
++        if (PR() & 1) p.z -= PRange(0, 14000);
++        int vx, vy, vz;
++        int const mode = PR() % 10;
++        if (mode < 4 && nLive)
++        {
++            int tgt = (PR() & 1) && p.sect >= 0 ? SpriteNear(&p) : -1;
++            if (tgt < 0) tgt = liveList[PR() % (uint32_t)nLive];
++            const spritetype *t = &sprite[tgt];
++            vx = t->x - p.x; vy = t->y - p.y; vz = t->z - p.z;
++            if (PR() & 1) vz -= PRange(0, 12000);
++            if (!(PR() & 3)) { vx += PRange(-64, 64); vy += PRange(-64, 64); }
++            // keep vx*vx+vy*vy inside 32 bits, as the game's own vectors are
++            while (klabs(vx) > 32767 || klabs(vy) > 32767) { vx >>= 1; vy >>= 1; vz >>= 1; }
++        }
++        else if (mode < 8)
++        {
++            vx = sintable[(p.ang + 512) & 2047]; vy = sintable[p.ang & 2047];
++            vz = (PR() & 3) ? PBits(PRange(1, 18)) : 0;
++        }
++        else
++        {
++            vx = PRange(-64, 64); vy = PRange(-64, 64); vz = PRange(-1024, 1024);
++        }
++        if ((vx | vy) == 0) vx = 1;
++        vec2_t goal = { (1 << 29) - 1, (1 << 29) - 1 };
++        if (!(PR() % 6))
++        {
++            int const r = PRange(64, 4096);
++            goal.x = p.x + mulscale14(vx, r); goal.y = p.y + mulscale14(vy, r);
++        }
++        vec3_t const pos = { p.x, p.y, p.z };
++        hitdata_t hit;
++        hit.x = hit.y = hit.z = PROBE_UNSET;
++        hit.sect = hit.wall = hit.sprite = INT16_MIN;
++        in[0] = p.x; in[1] = p.y; in[2] = p.z; in[3] = p.sect; in[4] = vx; in[5] = vy; in[6] = vz;
++        in[7] = (int32_t)RandClip(); in[8] = goal.x; in[9] = goal.y;
++        hitscangoal = goal;
++        out[0] = hitscan(&pos, p.sect, vx, vy, vz, &hit, (uint32_t)in[7]);
++        out[1] = hit.sect; out[2] = hit.wall; out[3] = hit.sprite;
++        out[4] = hit.x; out[5] = hit.y; out[6] = hit.z;
++        ProbeRec(&pr, in, out);
++    }
++    hitscangoal = saveGoal;
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "cansee", 12, 8, 1);
++    for (int i = 0; i < n; i++)
++    {
++        GenMostlyIn(&p);
++        int const mode = PR() % 10;
++        int const tgt = mode < 3 ? SpriteNear(&p) : -1;
++        if (tgt >= 0)
++        {
++            q.x = sprite[tgt].x; q.y = sprite[tgt].y; q.z = sprite[tgt].z; q.sect = sprite[tgt].sectnum;
++        }
++        else if (mode < 5 && nLive)
++        {
++            int const j = liveList[PR() % (uint32_t)nLive];
++            q.x = sprite[j].x; q.y = sprite[j].y; q.z = sprite[j].z; q.sect = sprite[j].sectnum;
++        }
++        else if (mode < 8)
++            GenPt(&q);
++        else
++        {
++            q = p;
++            q.x += PRange(-2048, 2048); q.y += PRange(-2048, 2048); q.z += PRange(-8192, 8192);
++            if (PR() & 1) { int16_t s = q.sect; updatesector(q.x, q.y, &s); if (s >= 0) q.sect = s; }
++        }
++        if (PR() & 1) p.z -= PRange(0, 14000);
++        if (PR() & 1) q.z -= PRange(0, 14000);
++        in[0] = p.x; in[1] = p.y; in[2] = p.z; in[3] = p.sect;
++        in[4] = q.x; in[5] = q.y; in[6] = q.z; in[7] = q.sect;
++        out[0] = cansee(p.x, p.y, p.z, p.sect, q.x, q.y, q.z, q.sect);
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "neartag", 13, 7, 4);
++    for (int i = 0; i < n; i++)
++    {
++        // a fifth of the calls stand in front of a wall that carries a tag
++        if (nTagWalls && !(PR() % 5))
++        {
++            memset(&p, 0, sizeof(p));
++            WallPt(&p, tagWalls[PR() % (uint32_t)nTagWalls], PRange(8, 1024), 1);
++        }
++        else GenMostlyIn(&p);
++        if (!(PR() % 50)) p.sect = -1;
++        if (PR() & 1) p.z -= PRange(0, 14000);
++        int const r = PR() & 3;
++        int16_t ns = INT16_MIN, nw = INT16_MIN, nsp = INT16_MIN;
++        out[3] = PROBE_UNSET;
++        in[0] = p.x; in[1] = p.y; in[2] = p.z; in[3] = p.sect; in[4] = p.ang;
++        in[5] = r == 0 ? 1024 : r == 1 ? 2048 : r == 2 ? 4096 : PRange(16, 8192);
++        in[6] = (PR() % 20) ? PRange(1, 3) : 0;
++        neartag(p.x, p.y, p.z, p.sect, p.ang, &ns, &nw, &nsp, &out[3], in[5], in[6], NULL);
++        out[0] = ns; out[1] = nw; out[2] = nsp;
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "ksqrt", 14, 1, 1);
++    for (int i = 0; i < n; i++)
++    {
++        uint32_t v;
++        switch (PR() % 6)
++        {
++        case 0: v = PR() & 4095; break;
++        case 1: v = PR() & 65535; break;
++        case 2: v = (1u << (PR() & 31)) + (uint32_t)PRange(-1, 1); break;
++        case 3: GenPt(&p); GenPt(&q); v = (uint32_t)(p.x - q.x) * (uint32_t)(p.x - q.x) + (uint32_t)(p.y - q.y) * (uint32_t)(p.y - q.y); break;
++        case 4: v = PR() >> (PR() & 31); break;
++        default: v = (uint32_t)i; break;
++        }
++        in[0] = (int32_t)v;
++        out[0] = ksqrt(v);
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "getangle", 15, 2, 1);
++    for (int i = 0; i < n; i++)
++    {
++        int dx, dy;
++        switch (PR() % 7)
++        {
++        case 0: dx = PRange(-16, 16); dy = PRange(-16, 16); break;
++        case 1: dx = (PR() & 1) ? 0 : PBits(PRange(1, 20)); dy = dx ? 0 : PBits(PRange(1, 20)); break;
++        case 2: dx = PBits(PRange(1, 20)); dy = (PR() & 1) ? dx : -dx; break;
++        case 3: dx = PBits(PRange(1, 24)); dy = PBits(PRange(1, 24)); break;
++        default: GenPt(&p); GenPt(&q); dx = q.x - p.x; dy = q.y - p.y; break;
++        }
++        in[0] = dx; in[1] = dy;
++        out[0] = getangle(dx, dy);
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "rotatepoint", 16, 5, 2);
++    for (int i = 0; i < n; i++)
++    {
++        GenPt(&p); GenPt(&q);
++        vec2_t const pivot = { p.x, p.y };
++        vec2_t pt = { q.x, q.y };
++        if (PR() & 1) { pt.x = p.x + PBits(PRange(1, 14)); pt.y = p.y + PBits(PRange(1, 14)); }
++        vec2_t res = { PROBE_UNSET, PROBE_UNSET };
++        in[0] = pivot.x; in[1] = pivot.y; in[2] = pt.x; in[3] = pt.y;
++        in[4] = (PR() & 3) ? (int)(PR() & 2047) : PRange(-8192, 8192);
++        rotatepoint(pivot, pt, in[4], &res);
++        out[0] = res.x; out[1] = res.y;
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    // random generators: first half is one chain from the snapshot's state,
++    // second half independent seeds
++    pr = ProbeOpen(tag, "krand", 17, 1, 2);
++    for (int i = 0; i < n; i++)
++    {
++        if (i >= n / 2) randomseed = (int32_t)PR();
++        in[0] = randomseed;
++        out[0] = krand();
++        out[1] = randomseed;
++        ProbeRec(&pr, in, out);
++    }
++    randomseed = saveK;
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "wrand", 18, 1, 2);
++    for (int i = 0; i < n; i++)
++    {
++        if (i >= n / 2) wrandomseed = PR();
++        in[0] = (int32_t)wrandomseed;
++        out[0] = wrand();
++        out[1] = (int32_t)wrandomseed;
++        ProbeRec(&pr, in, out);
++    }
++    wrandomseed = saveW;
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "mulscale", 19, 3, 1);
++    for (int i = 0; i < n; i++)
++    {
++        int const s = PRange(1, 32);
++        int wa = PRange(1, 31), wb = PRange(1, 31);
++        if (PR() % 10 < 7) { wb = PRange(1, min(31, max(1, 31 + s - wa))); }
++        in[0] = PBits(wa); in[1] = PBits(wb); in[2] = s;
++        out[0] = mulscale(in[0], in[1], s);
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "divscale", 20, 3, 1);
++    for (int i = 0; i < n; i++)
++    {
++        int const s = PRange(1, 32);
++        int const wb = PRange(1, 31);
++        int wa = PRange(1, 31);
++        if (PR() % 10 < 7) wa = PRange(1, min(31, max(1, wb + 29 - s)));
++        in[0] = PBits(wa); in[1] = PBits(wb); in[2] = s;
++        if (in[1] == 0) in[1] = 1;
++        out[0] = divscale(in[0], in[1], s);
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "scale", 21, 3, 1);
++    for (int i = 0; i < n; i++)
++    {
++        int const wa = PRange(1, 31), wb = PRange(1, 31);
++        int wc = PRange(1, 31);
++        if (PR() % 10 < 7) wc = PRange(min(31, max(1, wa + wb - 30)), 31);
++        in[0] = PBits(wa); in[1] = PBits(wb); in[2] = PBits(wc);
++        if (in[2] == 0) in[2] = 1;
++        out[0] = scale(in[0], in[1], in[2]);
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    pr = ProbeOpen(tag, "dmulscale", 22, 5, 1);
++    for (int i = 0; i < n; i++)
++    {
++        int const s = PRange(1, 32);
++        int const wa = PRange(1, 31), wc = PRange(1, 31);
++        int wb = PRange(1, 31), wd = PRange(1, 31);
++        if (PR() % 10 < 7) { wb = PRange(1, min(31, max(1, 30 + s - wa))); wd = PRange(1, min(31, max(1, 30 + s - wc))); }
++        in[0] = PBits(wa); in[1] = PBits(wb); in[2] = PBits(wc); in[3] = PBits(wd); in[4] = s;
++        out[0] = dmulscale(in[0], in[1], in[2], in[3], s);
++        ProbeRec(&pr, in, out);
++    }
++    ProbeClose(&pr);
++
++    if (WorldHash() != h0) OFAIL("probes changed the world tables");
++    if (randomseed != saveK || wrandomseed != saveW) OFAIL("probes changed a random generator");
++}
++
++// ---------------------------------------------------------------- job
++
++void OracleEarlyInit(void)
++{
++    gJobPath = getenv("B64_ORACLE_JOB");
++    if (!gJobPath || !gJobPath[0]) return;
++    gOracleActive = 1;
++    g_oracleHeadless = true;
++    gOracleSpritePool = 2048;  // build64 decision D16 (the cart runs 2048); 4096 is the 1.21 value
++    SoundToggle = 0;
++    MusicToggle = 0;
++    CDAudioToggle = 0;
++    bQuickStart = 1;
++    bNoDemo = 1;
++    gSetup.fullscreen = 0;
++    gSetup.xdim = 640;
++    gSetup.ydim = 400;
++    gSetup.bpp = 8;
++    gUpscaleFactor = 1;
++}
++
++void OracleMain(void)
++{
++    FILE *job = fopen(gJobPath, "r");
++    if (!job) OFAIL("cannot read job %s", gJobPath);
++    atexit(OracleAtExit);
++    char line[1024], cmd[64], a[512];
++    int lineno = 0;
++    while (fgets(line, sizeof(line), job))
++    {
++        lineno++;
++        char *p = line;
++        while (*p == ' ' || *p == '\t') p++;
++        if (*p == '#' || *p == '\n' || *p == '\r' || *p == 0) continue;
++        int used = 0;
++        if (sscanf(p, "%63s%n", cmd, &used) != 1) continue;
++        p += used;
++        a[0] = 0;
++        int n1 = 0, n2 = 0;
++        if (!strcmp(cmd, "vanilla")) { if (sscanf(p, "%d", &gVanillaSel) != 1) OFAIL("line %d", lineno); }
++        else if (!strcmp(cmd, "spritepool"))
++        {
++            if (gMapLoaded || sscanf(p, "%d", &n1) != 1 || n1 < 64 || n1 > MAXSPRITES) OFAIL("line %d: spritepool", lineno);
++            gOracleSpritePool = n1;
++        }
++        else if (!strcmp(cmd, "skill")) { if (sscanf(p, "%d", &gSkillSel) != 1 || gSkillSel < 0 || gSkillSel > 4) OFAIL("line %d", lineno); }
++        else if (!strcmp(cmd, "out")) { if (sscanf(p, "%511s", gOutDir) != 1) OFAIL("line %d", lineno); }
++        else if (!strcmp(cmd, "levels")) { if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno); DoLevels(a); }
++        else if (!strcmp(cmd, "map")) { if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno); StartMap(a); }
++        else if (!gMapLoaded) OFAIL("line %d: %s before map", lineno, cmd);
++        else if (!strcmp(cmd, "seed")) { unsigned s; if (sscanf(p, "%u", &s) != 1) OFAIL("line %d", lineno); wsrand(s); }
++        else if (!strcmp(cmd, "god")) { if (!gMe->godMode) playerSetGodMode(gMe, 1); }
++        else if (!strcmp(cmd, "give")) Give();
++        else if (!strcmp(cmd, "noexit")) gOracleNoExit = 1;
++        else if (!strcmp(cmd, "peaks")) { if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno); DoPeaks(a); }
++        else if (!strcmp(cmd, "autopilot"))
++        {
++            unsigned s;
++            if (sscanf(p, "%d %u %511s", &n1, &s, a) != 3 || n1 < 0) OFAIL("line %d", lineno);
++            DoAutopilot(n1, s, a);
++        }
++        else if (!strcmp(cmd, "input")) { if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno); LoadInput(a); }
++        else if (!strcmp(cmd, "run")) { if (sscanf(p, "%d", &n1) != 1 || n1 < 0) OFAIL("line %d", lineno); while (n1--) DoTick(); }
++        else if (!strcmp(cmd, "trace")) { if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno); TraceOpen(a); }
++        else if (!strcmp(cmd, "endtrace")) TraceClose();
++        else if (!strcmp(cmd, "snapshot")) { if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno); DoSnapshot(a); }
++        else if (!strcmp(cmd, "info")) { if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno); DoInfo(a); }
++        else if (!strcmp(cmd, "probe"))
++        {
++            unsigned s;
++            if (sscanf(p, "%511s %d %u", a, &n1, &s) != 3) OFAIL("line %d", lineno);
++            DoProbes(a, n1, s);
++        }
++        else if (!strcmp(cmd, "pic"))
++        {
++            ORACLEPOSE *o = &gOraclePose;
++            int ang, horiz;
++            char zs[32];
++            if (sscanf(p, "%511s %d %d %d %d %31s %d %d %d", a, &n1, &n2, &o->x, &o->y, zs, &ang, &horiz, &o->sect) != 9) OFAIL("line %d", lineno);
++            o->q16ang = fix16_from_int(ang & 2047);
++            o->q16horiz = fix16_from_int(horiz);
++            int const zrel = zs[0] == 'f' || zs[0] == 'c';
++            o->z = atoi(zs + zrel);
++            if (o->sect < 0)
++            {
++                int16_t s = gMe->pSprite->sectnum;
++                if (!zrel) updatesectorz(o->x, o->y, o->z, &s);
++                if (zrel || s < 0) updatesector(o->x, o->y, &s);
++                if (s < 0) OFAIL("line %d: pose is in no sector", lineno);
++                o->sect = s;
++            }
++            else if (o->sect >= numsectors) OFAIL("line %d: sector", lineno);
++            // z may be given as f<n>: n above the floor at (x,y), or c<n>: n below the ceiling
++            if (zs[0] == 'f') o->z = getflorzofslope(o->sect, o->x, o->y) - o->z;
++            else if (zs[0] == 'c') o->z = getceilzofslope(o->sect, o->x, o->y) + o->z;
++            DoPic(a, n1, n2);
++        }
++        else if (!strcmp(cmd, "picplayer"))
++        {
++            ORACLEPOSE *o = &gOraclePose;
++            if (sscanf(p, "%511s %d %d", a, &n1, &n2) != 3) OFAIL("line %d", lineno);
++            o->x = gMe->pSprite->x; o->y = gMe->pSprite->y; o->z = gMe->zView;
++            o->q16ang = gMe->q16ang & 0x7ffffff;
++            o->q16horiz = fix16_from_int(90) + gMe->q16horiz;
++            o->sect = gMe->pSprite->sectnum;
++            DoPic(a, n1, n2);
++        }
++        else OFAIL("line %d: unknown command %s", lineno, cmd);
++    }
++    fclose(job);
++    TraceClose();
++    fflush(NULL);
++    // leave without the interactive shutdown path (it writes configuration)
++    _Exit(0);
++}

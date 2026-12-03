@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (the shareware E1M1 played to its exit: the pilot plan of e1m1-sw-complete.route); see game/blood/LICENSE.
+# The shareware E1M1 (map version 6.03, an earlier revision of the retail map: the same sectors and
+# walls, 11 sprites fewer) with e1m1-complete.plan's steps, changed where its play differs: the skull
+# key picked up where cultist 544 falls, cultist 401 fought from sector 122, the rats 219/221/222
+# fought, the drop from sector 79 taken wherever it lands, zombie 381 left alone.
+# blood-trace --data SHAREWARE --pilot game/blood/test/e1m1-sw-complete.plan prints the pad events of
+# e1m1-sw-complete.route (546 events; forked lookahead trials, deterministic).
+map e1m1
+maps e1m2
+ticks 5290
+# the coffin rises; jump out, open the curved secret door 26, the TNT box in sector 149, door 4, past the buried zombie 200, sectors 13-16 and 5 down to the graveyard gate 37/38
+wait 121
+pad 49154 0 0 3
+pad 2 0 0 27
+goto -2600 30200
+goto -1200 30000 128
+face 0 29000
+use
+wait 50
+goto 256 28672 64
+goto -1000 34500
+goto -1280 37000
+goto -1280 39000 128
+face -1280 39800
+use
+wait 20
+goto -1280 40800
+goto -6100 43300
+goto -6000 44800
+goto -4500 47800
+goto -500 48500
+goto 2500 48000
+goto 3700 46800
+face 4103 46074
+use
+wait 30
+goto 10752 41088 64
+# flare gun; cultist 544 (skull key) killed by the lookahead fight
+goto 13500 44500
+goto 15400 45000
+goto 16300 47300 128
+fight 544 600
+goto 15154 46129 64
+# TNT: graveyard zombies 232, 226, 227
+weapon 6
+fight 232 400
+fight 226 400
+fight 227 400
+# life essence, TNT bundles 230/231, through the fence gap to the skull doors 50/51, sectors 55, 56
+goto 17526 47116 48
+goto 19600 41000
+goto 19328 38272 64
+goto 19712 38656 64
+goto 15600 43500 128
+goto 13100 43500 128
+goto 10750 37200 128
+face 10750 36000
+use
+wait 30
+goto 10750 34000 128
+goto 10750 31600 128
+# zombies 396, 395 in sector 54; cultists 401 (life essence) and 399 (ledge 58), 397 (ledge 123)
+fight 396 400
+fight 395 400
+goto 10750 31600 128
+goto 7800 28400 128
+fight 401 400
+goto 7900 27200 128
+fight 399 400
+fight 397 500
+# door 125, stairs 41-39, ramp 42, the TNT box on ledge 123
+goto 13300 22800 128
+goto 14600 21600 128
+face 15500 21600
+use
+wait 40
+goto 15600 20600 128
+goto 17100 20600 128
+goto 17650 20600 128
+goto 18150 20600 128
+goto 18150 23500 128
+goto 16400 23600 128
+goto 15616 28416 64
+# sectors 42, 61, 62: the closet zombies 213, 212; the spiral 71-75 down to sector 66
+goto 17600 23550 128
+goto 19400 23550 128
+goto 20480 25000 128
+fight 213 400
+fight 212 400
+goto 20480 25000 128
+goto 20493 26286 128
+goto 20654 27064 128
+goto 21011 27759 128
+goto 21538 28336 128
+goto 22000 29400 128
+# TNT bundles 485/536, hall 59: zombie 217; door 63
+goto 23700 31700 128
+goto 23936 32000 64
+goto 23936 31488 64
+goto 18500 35300 128
+goto 15500 35500 128
+fight 217 400
+goto 7424 35000 96
+goto 7424 34450 64
+wait 10
+face 7424 33000
+use
+wait 40
+goto 7424 33000 128
+# cultist 546 (dagger key) and the rats of sector 82; the key; up into 79, the life seed in 88
+fight 546 500
+fight 219 300
+fight 221 300
+fight 222 300
+wait 20
+goto 12481 30388 48
+goto 13500 32700 96
+wait 8
+face 16000 32700
+pad 49152 0 80 2
+pad 0 0 80 10
+goto 17000 32700 128
+goto 18176 32768 64
+# back through 85, 87, 59 to sector 120: zombie 224; 121, ledge 58, the dagger door 94
+goto 16000 32800 128
+goto 14600 32800 900
+goto 13300 32300 128
+goto 11000 32300 128
+goto 9000 32300 128
+goto 7424 32300 128
+goto 7424 35000 128
+goto 5500 35300 128
+goto 3600 35000 128
+fight 224 400
+wait 20
+goto 3600 29000 128
+goto 3800 27400 128
+goto 4800 25000 128
+goto 5120 21000 96
+wait 10
+face 5120 19000
+use
+wait 40
+goto 5120 18500 128
+# sectors 109, 118, 119, 116 into the exit room 111: cultists 404, 403, zombie 381; the exit switch 537
+goto 6500 16800 128
+goto 8500 15700 128
+goto 8800 14900 128
+fight 404 400
+fight 403 400
+wait 20
+goto 8300 14000 128
+goto 6400 13200 200
+goto 5704 13892 380
+use
+wait 104

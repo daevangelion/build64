@@ -1,0 +1,10 @@
+# build64 oracle camera poses (dirty side). One pose per line:
+# name x y z ang horiz sect   (z: absolute, or f<n> = n above the floor, c<n> = n below the ceiling;
+#                             ang in Build units, 2048 = full circle; horiz 90 = level; sect -1 = find)
+# E2M7, world at tick 0 (sloped caves, lava, water above and below the surface)
+slope-mound 6066 -24499 f14000 1395 90 36
+slope-cave 10240 -33280 f14000 1280 90 50
+lava-slope 12424 -872 f14000 933 90 9
+water 62016 7536 f14000 1735 90 51
+underwater 106495 39082 f14000 854 90 67
+slope-ceiling 8064 -36352 f14000 804 90 47

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# M1 gate: the oracle's posed cameras on cp09 (test/run/m1-routes.py from the
+# pose records of docs/specs/oracle-fixtures.md section 6). Each pose is held
+# 40 ticks; its picture is taken on the last.
+scene m1-cp09
+start boot
+map cp09
+ticks 240
+seed 1
+observe pools
+observe m1-poses
+observe m1-frame
+at 0 pose 33197 34345 -5808 133496832 5898240 6 shot courtyard
+at 40 pose 59740 39993 -21492 67305472 5898240 2 shot slope-grass
+at 80 pose 25983 9279 -11209 67436544 5898240 866 shot slope-mound
+at 120 pose -39951 24775 269648 40239104 5898240 536 shot torches
+at 160 pose 37120 -13456 -26288 76349440 5898240 40 shot window
+at 200 pose 99276 -37300 -6832 42860544 5898240 436 shot underwater

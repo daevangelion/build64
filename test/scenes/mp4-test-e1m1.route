@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+# Four-player split screen (docs/architecture.md D23) with the engine's
+# synthetic test game (B64_TEST=1 B64_GAME=test) on e1m1: a BloodBath match
+# of four, pads 1-4 scripted by port, all views every frame in quarters
+# (160x120, the full view at half scale, reach 8,192 with fog), each with
+# the game's 2D layer in its quarter; player 3's view under water (its own
+# base palette), player 4's under a red tint (only its quarter).
+# test/run/trace.sh compares the host's and the cart's state hashes.
+scene mp4-test-e1m1
+start boot
+map e1m1
+ticks 150
+seed 0
+game test play
+render every-tick
+match bloodbath 4 frags 20
+at 0 pad 0 0 0
+at 0 pad 0 0 0 port 1
+at 0 pad 0 0 0 port 2
+at 0 pad 0 0 0 port 3
+at 20 pad 0 0 80
+at 25 pad 0 50 50 port 1
+at 30 pad 0 -50 70 port 2
+at 35 pad 0 0 -60 port 3
+at 90 pad 0 40 0
+at 95 pad 0 0 0 port 2
+at 60 shot walking
+at 140 shot turning
+observe pools
+observe trace

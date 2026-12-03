@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT
+# M4 in gameplay: game/blood (B64_GAME=blood) plays e1m1 from scripted pad
+# input for 15 s, walking, turning and firing (its own music, weapon and
+# ambient sounds), with the per-tick state hash of every play scene (about
+# 130 ms a tick on the cart, longer than the output queue). No stream or
+# output underrun; mixer cost and pool peak are recorded (test/run/m4.sh).
+scene m4-play
+start boot
+map e1m1
+ticks 450
+seed 0
+game blood play
+hash every 0
+render every-tick
+observe pools
+observe m4-pool
+observe m4-voices underruns=0
+observe m4-music underruns=0
+observe m4-out ai_underruns=0
+observe m4-io tick_peak<=24576
+observe m4-cost
+at 0 pad 0 0 0
+at 30 pad 0 0 60
+at 90 pad 0x2000 0 60
+at 150 pad 0x2000 40 40
+at 210 pad 0 -40 60
+at 270 pad 0x2000 0 0
+at 330 pad 0x0010 30 50
+at 390 pad 0 0 0

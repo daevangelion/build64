@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# engine/world unit checks inside the engine build, host and cart at 4 MiB.
+# Synthetic worlds and specification vectors only: no game content.
+#   B64_SCENE_TEST_SOURCES=engine/world/test/selftest.c \
+#     test/run/scene.sh --host|--ares engine/world/test/world-selftest.route
+# Without the scene-test source the log line is absent and the scene fails.
+# The number of checks is that of the shipping build; the test build stops
+# on inputs outside a function's domain and leaves those checks out.
+scene world-selftest
+start boot
+ticks 2
+seed 1
+observe log "^world-unit: checks=[0-9]+ failed=0 controls=3/3$"

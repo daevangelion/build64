@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (E2M8 played to its exit by blood-trace --pilot, pad events only); see game/blood/LICENSE.
+# E2M8, episode 2's last level, from its start to its normal exit: the episode's end (docs/controls.md pad;
+# session 2 god: skill 2, god mode, every weapon, full ammunition and armour from map start; sprite pool 2048).
+# Legs (tick): tesla cannon 154; east into the cave, sector 58, 335; spiders 159/183/184 474-513;
+# north through 36, 34 and 0 up the ramp into Shial's room, sector 52, 921; Shial 74 killed 1315;
+# the switch sends the normal exit: episode end at tick 1675, then E2M8 starts again as a new game.
+# Plan: game/blood/test/e2m8-end.plan (blood-trace --pilot).
+# Run: HOST_TIMEOUT=600 ARES_TIMEOUT=2400 TRACE_PACK_ARGS=--sound test/run/trace.sh --ares game/blood/test/e2m8-end.route
+# Host: blood-trace --route game/blood/test/e2m8-end.route --expect episode-end
+scene e2m8-end
+start boot
+map e2m8
+ticks 1710
+seed 0
+session 2 god
+game blood play
+observe pools
+observe trace
+at 0 pad 256 0 0
+at 2 pad 0 0 0
+at 62 pad 256 0 0
+at 63 pad 0 0 0
+at 69 pad 256 0 0
+at 70 pad 0 0 0
+at 82 pad 256 0 0
+at 83 pad 0 0 0
+at 94 pad 256 0 0
+at 95 pad 0 0 0
+at 108 pad 256 0 0
+at 109 pad 0 0 0
+at 122 pad 256 0 0
+at 123 pad 0 0 0
+at 141 pad 256 0 0
+at 142 pad 0 0 0
+at 154 pad 0 78 0
+at 165 pad 0 0 80
+at 194 pad 0 67 80
+at 215 pad 0 -80 0
+at 231 pad 0 -32 80
+at 249 pad 0 0 80
+at 271 pad 0 -47 80
+at 294 pad 0 29 80
+at 335 pad 0 80 0
+at 359 pad 0 0 0
+at 368 pad 0 63 0
+at 369 pad 0 0 0
+at 386 pad 0 63 0
+at 387 pad 0 0 0
+at 395 pad 0 0 80
+at 399 pad 0 70 80
+at 400 pad 0 0 80
+at 404 pad 0 65 80
+at 405 pad 0 0 80
+at 407 pad 0 77 0
+at 408 pad 0 0 0
+at 409 pad 0 78 0
+at 410 pad 0 0 0
+at 411 pad 0 80 0
+at 413 pad 0 77 0
+at 414 pad 0 75 0
+at 415 pad 0 80 0
+at 444 pad 0 -80 0
+at 455 pad 0 0 -80
+at 456 pad 0 80 -80
+at 461 pad 0 80 0
+at 467 pad 0 0 0
+at 468 pad 0 -80 0
+at 474 pad 2 -80 0
+at 486 pad 0 -80 -80
+at 492 pad 0 -80 0
+at 507 pad 0 0 0
+at 510 pad 0 80 0
+at 523 pad 0 0 0
+at 537 pad 0 63 0
+at 538 pad 0 0 0
+at 562 pad 0 62 0
+at 563 pad 0 0 0
+at 589 pad 0 60 0
+at 590 pad 0 0 0
+at 610 pad 0 60 0
+at 611 pad 0 0 0
+at 626 pad 0 60 0
+at 627 pad 0 0 0
+at 642 pad 0 60 0
+at 643 pad 0 0 0
+at 667 pad 0 44 80
+at 721 pad 0 -78 0
+at 744 pad 0 -8 80
+at 763 pad 0 0 80
+at 784 pad 0 -75 0
+at 797 pad 0 0 80
+at 813 pad 0 -61 80
+at 837 pad 0 77 0
+at 854 pad 0 77 80
+at 867 pad 0 -80 80
+at 882 pad 0 0 0
+at 890 pad 0 -79 0
+at 915 pad 0 0 80
+at 921 pad 0 79 0
+at 943 pad 0 0 80
+at 956 pad 0 -80 80
+at 972 pad 0 0 0
+at 980 pad 0 -77 0
+at 1000 pad 0 -32 80
+at 1009 pad 8192 80 0
+at 1030 pad 8192 72 0
+at 1034 pad 8192 0 0
+at 1048 pad 8192 61 0
+at 1049 pad 8192 0 0
+at 1120 pad 8192 40 0
+at 1122 pad 8192 78 0
+at 1154 pad 8192 79 0
+at 1165 pad 8192 0 0
+at 1173 pad 8192 -65 0
+at 1174 pad 8192 0 0
+at 1175 pad 8192 -41 0
+at 1177 pad 8192 -77 0
+at 1202 pad 8192 64 0
+at 1204 pad 8192 41 0
+at 1206 pad 8192 51 0
+at 1208 pad 8192 60 0
+at 1210 pad 8192 69 0
+at 1212 pad 8192 67 0
+at 1214 pad 8192 59 0
+at 1216 pad 8192 46 0
+at 1218 pad 8192 50 0
+at 1220 pad 8192 54 0
+at 1222 pad 8192 55 0
+at 1224 pad 8192 51 0
+at 1226 pad 8192 48 0
+at 1228 pad 8192 80 0
+at 1229 pad 8192 0 0
+at 1231 pad 8192 75 0
+at 1232 pad 8192 0 0
+at 1237 pad 8192 75 0
+at 1238 pad 8192 0 0
+at 1239 pad 8192 67 0
+at 1240 pad 8192 0 0
+at 1241 pad 8192 40 0
+at 1243 pad 8192 45 0
+at 1245 pad 8192 44 0
+at 1247 pad 8192 0 0
+at 1252 pad 8192 -49 0
+at 1254 pad 8192 0 0
+at 1315 pad 0 0 0

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# Engine path of the M2 trace: the engine's synthetic test game (B64_TEST=1
+# B64_GAME=test) on e1m1 with the oracle's walk input; the state hash after
+# map start and after each of 600 ticks. The test game exits to e1m2 after
+# tick 200 and restarts e1m2 100 ticks later: its second map start swaps code
+# units by closure ({a, b} then {b, c}) and keeps calling b through a
+# resident pointer.
+# test/run/trace.sh compares host and cart.
+scene trace-test-e1m1
+start boot
+map e1m1
+maps e1m2
+ticks 600
+seed 0
+game test input input/e1m1-walk.txt
+observe pools
+observe trace

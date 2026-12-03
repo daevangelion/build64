@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (E1M1 from its start by blood-trace --pilot game/blood/test/e1m1-weapons1.plan, pad events only); see game/blood/LICENSE.
+# Weapons 1 to 6 on the cart (blood-view.md 5.4; qav.cpp, weapon.cpp WeaponDraw): pitchfork, flare gun, sawed-off,
+# tommy gun, napalm launcher, TNT, each armed, idle, firing (Z, 2 pictures) and alt-firing (R, 2 pictures);
+# session 2 god: every weapon, full ammunition and armour (the mini HUD: ammunition, 200 on each armour gauge).
+# On the cart, flare-fire, shotgun-fire, tommy-alt and napalm-fire lack a layer the host draws (flash, gun body,
+# launcher): an engine defect (reported to M6Lead, 2026-11-19).
+# Run: TRACE_PACK_ARGS="--sound --ui" ARES_TIMEOUT=1800 test/run/trace.sh --ares game/blood/test/e1m1-weapons1.route
+scene e1m1-weapons1
+start boot
+map e1m1
+ticks 660
+seed 0
+session 2 god
+game blood play
+observe pools
+observe trace
+at 14 pad 8192 0 0
+at 24 pad 0 0 0
+at 64 pad 16 0 0
+at 74 pad 0 0 0
+at 114 pad 256 0 0
+at 115 pad 0 0 0
+at 125 pad 8192 0 0
+at 135 pad 0 0 0
+at 175 pad 16 0 0
+at 185 pad 0 0 0
+at 225 pad 256 0 0
+at 226 pad 0 0 0
+at 236 pad 8192 0 0
+at 246 pad 0 0 0
+at 286 pad 16 0 0
+at 296 pad 0 0 0
+at 336 pad 256 0 0
+at 337 pad 0 0 0
+at 347 pad 8192 0 0
+at 357 pad 0 0 0
+at 397 pad 16 0 0
+at 407 pad 0 0 0
+at 447 pad 256 0 0
+at 448 pad 0 0 0
+at 459 pad 8192 0 0
+at 469 pad 0 0 0
+at 509 pad 16 0 0
+at 519 pad 0 0 0
+at 559 pad 256 0 0
+at 560 pad 0 0 0
+at 571 pad 8192 0 0
+at 581 pad 0 0 0
+at 621 pad 16 0 0
+at 631 pad 0 0 0
+at 13 shot pitchfork-idle
+at 18 shot pitchfork-fire
+at 24 shot pitchfork-fire2
+at 68 shot pitchfork-alt
+at 74 shot pitchfork-alt2
+at 124 shot flare-idle
+at 129 shot flare-fire
+at 135 shot flare-fire2
+at 179 shot flare-alt
+at 185 shot flare-alt2
+at 235 shot shotgun-idle
+at 240 shot shotgun-fire
+at 246 shot shotgun-fire2
+at 290 shot shotgun-alt
+at 296 shot shotgun-alt2
+at 346 shot tommy-idle
+at 351 shot tommy-fire
+at 357 shot tommy-fire2
+at 401 shot tommy-alt
+at 407 shot tommy-alt2
+at 458 shot napalm-idle
+at 463 shot napalm-fire
+at 469 shot napalm-fire2
+at 513 shot napalm-alt
+at 519 shot napalm-alt2
+at 570 shot tnt-idle
+at 575 shot tnt-fire
+at 581 shot tnt-fire2
+at 625 shot tnt-alt
+at 631 shot tnt-alt2

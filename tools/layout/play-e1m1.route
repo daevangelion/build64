@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# tools/layout (from RenderPerf): E1M1's world as the campaign autopilot left
+# it at tick 2070 (342 sprites), from the camera of that tick. Needs a pack
+# cooked with --snapshot e1m1=<t2070.snap> (tools/layout/README.md).
+scene m1-play
+start boot
+map e1m1
+ticks 40
+seed 1
+observe pools
+observe m1-poses
+observe m1-frame
+at 0 pose 579 28475 -15142 48496640 5898240 149 shot play

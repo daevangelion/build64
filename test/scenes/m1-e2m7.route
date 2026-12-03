@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# M1 gate: the oracle's posed cameras on e2m7 (test/run/m1-routes.py from the
+# pose records of docs/specs/oracle-fixtures.md section 6). Each pose is held
+# 40 ticks; its picture is taken on the last.
+scene m1-e2m7
+start boot
+map e2m7
+ticks 240
+seed 1
+observe pools
+observe m1-poses
+observe m1-frame
+at 0 pose 6066 -24499 8216 91422720 5898240 36 shot slope-mound
+at 40 pose 10240 -33280 -22192 83886080 5898240 50 shot slope-cave
+at 80 pose 12424 -872 902323 61145088 5898240 9 shot lava-slope
+at 120 pose 62016 7536 -532144 113704960 5898240 51 shot water
+at 160 pose 106495 39082 -5808 55967744 5898240 67 shot underwater
+at 200 pose 8064 -36352 -4784 52690944 5898240 47 shot slope-ceiling

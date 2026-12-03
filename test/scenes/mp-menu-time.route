@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MIT
+# BloodBath of two through the front end with the 5-minute time limit
+# (docs/architecture.md D23, M7's menu routes), pads 1-2 connected: the
+# MULTIPLAYER screen set to BloodBath and TIME LIMIT 5 (the frag limit
+# stays 20), joined and started; nobody moves, the time limit ends the
+# match after 9,000 game ticks: the match-end screen, A plays the same
+# match again, which ends the same way, B goes to the title.
+# Generated (each press: down 2 ticks, 8 ticks apart).
+# Host: B64_GAME=blood B64_PACK=<campaign pack> HOST_TIMEOUT=600
+# test/run/scene.sh test/scenes/mp-menu-time.route; cart: add --ares -j 1.
+scene mp-menu-time
+start boot
+map e1m1
+ticks 18370
+seed 0
+game blood front
+pads 3
+observe pools
+observe log '(?s)^play: match mode=2 players=2 .* frags=20 time=9000\n.*^front: match end players=2 .*^play: match mode=2 players=2 .* frags=20 time=9000\n.*^front: match end players=2 .*^ui: quit to title'
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x0400 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x0400 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x0400 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x8000 0 0
+at 54 pad 0x0000 0 0
+at 60 pad 0x0100 0 0
+at 62 pad 0x0000 0 0
+at 71 shot mp-bloodbath2
+at 73 pad 0x0800 0 0
+at 75 pad 0x0000 0 0
+at 81 pad 0x0800 0 0
+at 83 pad 0x0000 0 0
+at 89 pad 0x0100 0 0
+at 91 pad 0x0000 0 0
+at 100 shot mp-bloodbath2-5min
+at 102 pad 0x0400 0 0
+at 104 pad 0x0000 0 0
+at 110 pad 0x8000 0 0
+at 112 pad 0x0000 0 0
+at 121 shot join-bloodbath2
+at 123 pad 0x8000 0 0
+at 125 pad 0x0000 0 0
+at 161 shot bloodbath2-play
+at 9223 shot match-end-1
+at 9225 pad 0x8000 0 0
+at 9227 pad 0x0000 0 0
+at 9263 shot again-play
+at 18325 shot match-end-2
+at 18327 pad 0x4000 0 0
+at 18329 pad 0x0000 0 0
+at 18348 shot title-end

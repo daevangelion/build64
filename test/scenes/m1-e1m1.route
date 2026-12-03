@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# M1 gate: the oracle's posed cameras on e1m1 (test/run/m1-routes.py from the
+# pose records of docs/specs/oracle-fixtures.md section 6). Each pose is held
+# 40 ticks; its picture is taken on the last.
+scene m1-e1m1
+start boot
+map e1m1
+ticks 480
+seed 1
+observe pools
+observe m1-poses
+observe m1-frame
+at 0 pose 12000 44000 14672 100663296 5898240 65 shot yard
+at 40 pose 15000 41500 14672 132644864 3932160 65 shot graves
+at 80 pose -2500 44300 -26288 61538304 8519680 100 shot hedge
+at 120 pose -5931 44842 -20274 21233664 5898240 13 shot slope-path
+at 160 pose 2496 47744 8528 117768192 5898240 16 shot slope-fence
+at 200 pose 5728 24576 -24240 133038080 5898240 58 shot hall
+at 240 pose 10772 30455 12624 68812800 5898240 54 shot corridor
+at 280 pose 12783 31048 -26288 122355712 5898240 82 shot lobby
+at 320 pose 16500 32768 -34480 0 5898240 79 shot fire
+at 360 pose -1290 38000 -20144 33554432 5898240 34 shot gate
+at 400 pose 8488 15632 -26866 89128960 5898240 119 shot slope-cave
+at 440 pose 17100 21145 -1568 28639232 5898240 41 shot slope-seats

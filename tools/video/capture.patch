@@ -1,0 +1,203 @@
+SPDX-License-Identifier: MIT
+The emulated-time capture of tools/video (against ares d9117003, applied after the
+shared checkout's local-tree modifications by tools/ares/build-hw.sh); see tools/video/README.md.
+
+diff --git a/ares/n64/ai/ai.cpp b/ares/n64/ai/ai.cpp
+index 89b5f61..8feed7a 100644
+--- a/ares/n64/ai/ai.cpp
++++ b/ares/n64/ai/ai.cpp
+@@ -28,6 +28,7 @@ auto AI::main() -> void {
+   while(Thread::clock < 0) {
+     f64 left = 0, right = 0;
+     sample(left, right);
++    vi.capture.audio(left, right);
+     stream->frame(left, right);
+     step(dac.period);
+   }
+diff --git a/ares/n64/cartridge/testharness.cpp b/ares/n64/cartridge/testharness.cpp
+index c82e67e..8fedea2 100644
+--- a/ares/n64/cartridge/testharness.cpp
++++ b/ares/n64/cartridge/testharness.cpp
+@@ -204,5 +204,6 @@ auto Cartridge::TestHarness::exitEmulator() -> void {
+     Agent::appendEvent("status", "host", "reason=guest_exit");
+   }
+ 
++  vi.capture.close();
+   ::_Exit((int)arg0);
+ }
+diff --git a/ares/n64/vi/capture.cpp b/ares/n64/vi/capture.cpp
+new file mode 100644
+index 0000000..5bc7372
+--- /dev/null
++++ b/ares/n64/vi/capture.cpp
+@@ -0,0 +1,103 @@
++//Emulated-time capture (build64 tools/video): with ARES_CAPTURE_DIR set, every VI
++//field's picture and every AI output sample, each on the emulated clock, so that a
++//recording plays at the console's own pace however slowly the host emulates it.
++//
++//  fields.txt  `capture video_hz=V system_hz=S` (the two clocks' rates), then per VI
++//              field `field T N`: the field ended at T video clocks after power-on and
++//              showed frame N (-1: the VI was off); a field whose picture differs from
++//              the last frame's first writes `frame N OFFSET WIDTH HEIGHT BYTES ORIGIN`
++//  frames.bin  the frames, as the VI reads them from RDRAM: WIDTH x HEIGHT pixels from
++//              ORIGIN, big endian, BYTES per pixel (2: RGBA5551, 4: RGBA8888); HEIGHT is
++//              the framebuffer lines the VI's vertical window and scale address
++//  audio.raw   every AI DAC sample (silence while no DMA runs): s16le stereo
++//  audio.txt   `rate I T P F` at power-on and at each DAC rate change: sample I is
++//              output T system clocks after power-on, one sample every P system clocks
++//              (F Hz nominal)
++//Files are flushed every 60 fields and when the guest exits through the test harness.
++
++auto VI::Capture::open() -> bool {
++  if(probed) return fields != nullptr;
++  probed = true;
++  auto dir = getenv("ARES_CAPTURE_DIR");
++  if(!dir) return false;
++  auto file = [&](const char* name) -> FILE* {
++    char path[1024];
++    snprintf(path, sizeof(path), "%s/%s", dir, name);
++    FILE* fp = fopen(path, "wb");
++    if(!fp) {
++      printf("CAPTURE cannot write %s\n", path);
++      fflush(stdout);
++      ::_Exit(2);
++    }
++    return fp;
++  };
++  fields = file("fields.txt");
++  frames = file("frames.bin");
++  samples = file("audio.raw");
++  rates = file("audio.txt");
++  fprintf(fields, "capture video_hz=%u system_hz=%u\n", system.videoFrequency(), system.frequency());
++  printf("CAPTURE to %s\n", dir);
++  fflush(stdout);
++  return true;
++}
++
++auto VI::Capture::field(bool active) -> void {
++  if(!open()) return;
++  u32 width  = vi.io.width;
++  u32 bytes  = vi.io.colorDepth == 3 ? 4 : 2;
++  u32 window = vi.io.vend > vi.io.vstart ? (u32)(vi.io.vend - vi.io.vstart) : 0;
++  u32 height = (window * (u32)vi.io.yscale + 2047) >> 11;
++  if(!active || vi.io.colorDepth < 2 || !width || !height || width > 1024 || height > 1024) {
++    fprintf(fields, "field %llu -1\n", (unsigned long long)videoClocks);
++    last = -1;
++  } else {
++    u32 origin = vi.io.dramAddress;
++    u32 pixels = width * height;
++    picture.resize(pixels * bytes);
++    u64 hash = 0xcbf29ce484222325ull ^ ((u64)width << 32 | height << 4 | bytes);
++    for(u32 i : range(pixels)) {
++      u32 value = bytes == 2 ? (u32)rdram.ram.read<Half>(origin + i * 2, "Capture")
++                             : (u32)rdram.ram.read<Word>(origin + i * 4, "Capture");
++      u8* p = picture.data() + i * bytes;
++      if(bytes == 2) { p[0] = value >> 8; p[1] = value; }
++      else { p[0] = value >> 24; p[1] = value >> 16; p[2] = value >> 8; p[3] = value; }
++      hash = (hash ^ value) * 0x100000001b3ull;
++    }
++    if(last < 0 || hash != lastHash) {
++      fwrite(picture.data(), 1, picture.size(), frames);
++      fprintf(fields, "frame %lld %llu %u %u %u %06x\n", (long long)count, (unsigned long long)frameBytes,
++        width, height, bytes, origin);
++      frameBytes += picture.size();
++      last = count++;
++      lastHash = hash;
++    }
++    fprintf(fields, "field %llu %lld\n", (unsigned long long)videoClocks, (long long)last);
++  }
++  if(++unflushed >= 60) flush();
++}
++
++auto VI::Capture::audio(f64 left, f64 right) -> void {
++  if(!open()) return;
++  if(ai.dac.period != period) {
++    period = ai.dac.period;
++    fprintf(rates, "rate %llu %llu %u %u\n", (unsigned long long)sampleCount, (unsigned long long)audioClocks,
++      period, ai.dac.frequency);
++  }
++  s16 l = (s16)(left * 32768.0), r = (s16)(right * 32768.0);
++  u8 frame[4] = {(u8)l, (u8)(l >> 8), (u8)r, (u8)(r >> 8)};
++  fwrite(frame, 1, 4, samples);
++  ++sampleCount;
++  audioClocks += period;
++}
++
++auto VI::Capture::flush() -> void {
++  unflushed = 0;
++  for(FILE* fp : {fields, frames, samples, rates}) if(fp) fflush(fp);
++}
++
++auto VI::Capture::close() -> void {
++  for(FILE** fp : {&fields, &frames, &samples, &rates}) {
++    if(*fp) fclose(*fp);
++    *fp = nullptr;
++  }
++}
+diff --git a/ares/n64/vi/vi.cpp b/ares/n64/vi/vi.cpp
+index b97bfa9..b3b23a6 100644
+--- a/ares/n64/vi/vi.cpp
++++ b/ares/n64/vi/vi.cpp
+@@ -6,8 +6,10 @@ VI vi;
+ #include "io.cpp"
+ #include "debugger.cpp"
+ #include "serialization.cpp"
++#include "capture.cpp"
+ 
+ auto VI::step(u32 clocks) -> void {
++  capture.videoClocks += clocks;
+   auto scaled = (u64)clocks * system.frequency() + clockFraction;
+   Thread::clock += scaled / system.videoFrequency();
+   clockFraction = scaled % system.videoFrequency();
+@@ -90,6 +92,7 @@ auto VI::main() -> void {
+         }
+         #endif
+         refreshed = true;
++        capture.field(true);
+         screen->frame();
+       }
+ 
+@@ -125,6 +128,7 @@ auto VI::main() -> void {
+       if(++inactiveCounter >= 200) {
+         inactiveCounter = 0;
+         refreshed = true;
++        capture.field(false);
+       }
+       step(0x800);
+     }
+diff --git a/ares/n64/vi/vi.hpp b/ares/n64/vi/vi.hpp
+index 043e9f2..149532f 100644
+--- a/ares/n64/vi/vi.hpp
++++ b/ares/n64/vi/vi.hpp
+@@ -70,6 +70,31 @@ struct VI : Thread, Memory::RCP<VI> {
+   u32 clockFraction;
+   u32 inactiveCounter;
+ 
++  //capture.cpp (ARES_CAPTURE_DIR): pictures and samples on the emulated clock
++  struct Capture {
++    auto open() -> bool;
++    auto field(bool active) -> void;
++    auto audio(f64 left, f64 right) -> void;
++    auto flush() -> void;
++    auto close() -> void;
++
++    bool probed = false;
++    FILE* fields = nullptr;
++    FILE* frames = nullptr;
++    FILE* samples = nullptr;
++    FILE* rates = nullptr;
++    u64 videoClocks = 0;  //VI time since power-on (video clocks)
++    u64 audioClocks = 0;  //AI time since power-on (system clocks)
++    u64 frameBytes = 0;
++    u64 sampleCount = 0;
++    u64 lastHash = 0;
++    s64 count = 0;
++    s64 last = -1;
++    u32 period = 0;
++    u32 unflushed = 0;
++    std::vector<u8> picture;
++  } capture;
++
+ //unserialized:
+   bool refreshed;
+ 

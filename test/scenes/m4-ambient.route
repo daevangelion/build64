@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# M4: a looping ambient source entered and left by a moving listener, and
+# an owner-tagged loop ended by request (engine/snd/scene-ambient.c).
+scene m4-ambient
+start boot
+ticks 600
+seed 1
+observe pools
+observe m4-pool
+observe m4-driver ambient
+observe m4-scene checks=1 tagged_playing_399=1 tagged_ended_550=1 whole_playing_299=1 whole_stopped_301=1
+observe m4-voices underruns=0 ambient_starts=1 ambient_stops=1 loops>1 ended=1 stopped=1
+observe m4-out ai_underruns=0
+observe m4-io tick_peak<=24576
+observe m4-cost
+at 0 pad 0 0 0

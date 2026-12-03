@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# M4 negative control in gameplay: m4-play with the audio read allowance cut
+# to 128 bytes a tick (engine/snd/scene-playstarve.c): the game's streams
+# must be reported as underruns; test/run/m4.sh expects this scene to FAIL.
+scene m4-playstarve
+start boot
+map e1m1
+ticks 300
+seed 0
+game blood play
+hash every 0
+render every-tick
+observe m4-driver playstarve
+observe m4-voices underruns=0
+observe m4-music underruns=0
+at 0 pad 0 0 0
+at 30 pad 0 0 60
+at 90 pad 0x2000 0 60
+at 150 pad 0x2000 40 40
+at 210 pad 0 0 0

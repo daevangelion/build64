@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (the pilot plan of e1m1-weapons1.route); see game/blood/LICENSE.
+# blood-trace --data DATA --pilot game/blood/test/e1m1-weapons1.plan prints the pad and shot lines of
+# e1m1-weapons1.route: E1M1 from its start, session 2 god (every weapon, full ammunition), weapons
+# 1 to 6 (pitchfork, flare gun, sawed-off, tommy gun, napalm launcher, TNT) in turn: armed, idle,
+# fire (Z) twice, alt-fire (R) twice; the player does not move. A `shot` is a picture of the next tick.
+map E1M1
+ticks 660
+session 2 god
+wait 10
+arm 1
+wait 3
+shot pitchfork-idle
+wait 1
+pad 8192 0 0 4
+shot pitchfork-fire
+pad 8192 0 0 6
+shot pitchfork-fire2
+wait 40
+pad 16 0 0 4
+shot pitchfork-alt
+pad 16 0 0 6
+shot pitchfork-alt2
+wait 40
+arm 2
+wait 3
+shot flare-idle
+wait 1
+pad 8192 0 0 4
+shot flare-fire
+pad 8192 0 0 6
+shot flare-fire2
+wait 40
+pad 16 0 0 4
+shot flare-alt
+pad 16 0 0 6
+shot flare-alt2
+wait 40
+arm 3
+wait 3
+shot shotgun-idle
+wait 1
+pad 8192 0 0 4
+shot shotgun-fire
+pad 8192 0 0 6
+shot shotgun-fire2
+wait 40
+pad 16 0 0 4
+shot shotgun-alt
+pad 16 0 0 6
+shot shotgun-alt2
+wait 40
+arm 4
+wait 3
+shot tommy-idle
+wait 1
+pad 8192 0 0 4
+shot tommy-fire
+pad 8192 0 0 6
+shot tommy-fire2
+wait 40
+pad 16 0 0 4
+shot tommy-alt
+pad 16 0 0 6
+shot tommy-alt2
+wait 40
+arm 5
+wait 3
+shot napalm-idle
+wait 1
+pad 8192 0 0 4
+shot napalm-fire
+pad 8192 0 0 6
+shot napalm-fire2
+wait 40
+pad 16 0 0 4
+shot napalm-alt
+pad 16 0 0 6
+shot napalm-alt2
+wait 40
+arm 6
+wait 3
+shot tnt-idle
+wait 1
+pad 8192 0 0 4
+shot tnt-fire
+pad 8192 0 0 6
+shot tnt-fire2
+wait 40
+pad 16 0 0 4
+shot tnt-alt
+pad 16 0 0 6
+shot tnt-alt2
+wait 40

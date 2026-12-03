@@ -1,0 +1,16 @@
+# build64 oracle camera poses (dirty side). One pose per line:
+# name x y z ang horiz sect   (z: absolute, or f<n> = n above the floor, c<n> = n below the ceiling;
+#                             ang in Build units, 2048 = full circle; horiz 90 = level; sect -1 = find)
+# E1M1, world at tick 0
+yard 12000 44000 f14000 1536 90 65
+graves 15000 41500 f14000 2024 60 65
+hedge -2500 44300 f14000 939 130 100
+slope-path -5931 44842 f14000 324 90 13
+slope-fence 2496 47744 f14000 1797 90 16
+hall 5728 24576 f14000 2030 90 58
+corridor 10772 30455 f14000 1050 90 54
+lobby 12783 31048 f14000 1867 90 82
+fire 16500 32768 f14000 0 90 -1
+gate -1290 38000 f14000 512 90 -1
+slope-cave 8488 15632 f14000 1360 90 119
+slope-seats 17100 21145 f20000 437 90 41

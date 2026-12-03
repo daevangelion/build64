@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (E2M8 played to its exit: the pilot plan of e2m8-end.route); see game/blood/LICENSE.
+# blood-trace --data DATA --pilot game/blood/test/e2m8-end.plan prints the pad events of
+# e2m8-end.route (forked lookahead trials, deterministic).
+# E2M8 is episode 2's last level (no EndingA): its normal exit ends the episode.
+# session 2 god: skill 2, god mode with every weapon, full ammunition and armour from map start
+# (Shial, the spider mother, takes every damage kind at 16..32 of 256).
+map e2m8
+ticks 1710
+session 2 god
+arm 8
+# east from the start (sector 6) through 7, 19, 20, 56 and 57 into the cave, sector 58
+goto -17408 26112
+goto -14112 25888
+goto -14016 25920
+goto -13792 26080
+goto -11264 25056
+goto -9536 22080
+goto -11136 14848
+# the spiders that block the cave's north end
+fight 159 400 20
+fight 183 400 20
+fight 184 400 20
+fight 158 400 20
+# north-west through 36 and 34 to sector 0, up the ramp (9, 10, 11) into Shial's room, sector 52,
+# round its block to the south side under her
+goto -14464 11328
+goto -19968 7424
+goto -21504 9216
+goto -21504 12032
+goto -22528 13312
+goto -24576 14848
+goto -24700 15800 128
+goto -23500 17800 128
+# Shial 74 hangs from the ceiling until hit; her death (channel 100) fires the one-way switch 152,
+# which sends the normal exit (channel 4)
+attack 74 900
+fight 74 3000 30
+wait 60

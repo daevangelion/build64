@@ -1,0 +1,138 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (E1M7 played to its exit by blood-trace --pilot, pad events only); see game/blood/LICENSE.
+# E1M7, episode 1's last level, from its start to its normal exit: the episode's end (docs/controls.md pad;
+# session 2 god: skill 2, god mode, every weapon, full ammunition and armour from map start; sprite pool 2048).
+# Legs (tick): west stairs to the balcony, sector 9, 386; running jump onto the altar, sector 29, 442-452
+# (channel 100: the gargoyles wake, the bridge lowers); tesla cannon 516; flesh gargoyle 93 killed 797,
+# stone gargoyle 183 938; the combination switch sends the normal exit: episode end at tick 1118,
+# then E1M7 starts again as a new game (the engine's scene goes back to its first map).
+# Plan: game/blood/test/e1m7-end.plan (blood-trace --pilot).
+# Run: HOST_TIMEOUT=600 ARES_TIMEOUT=1800 TRACE_PACK_ARGS=--sound test/run/trace.sh --ares game/blood/test/e1m7-end.route
+# Host: blood-trace --route game/blood/test/e1m7-end.route --expect episode-end
+scene e1m7-end
+start boot
+map e1m7
+ticks 1150
+seed 0
+session 2 god
+game blood play
+observe pools
+observe trace
+at 0 pad 256 0 0
+at 2 pad 0 0 0
+at 42 pad 256 0 0
+at 44 pad 0 0 0
+at 49 pad 256 0 0
+at 50 pad 0 0 0
+at 56 pad 256 0 0
+at 57 pad 0 0 0
+at 62 pad 256 0 0
+at 63 pad 0 0 0
+at 68 pad 256 0 0
+at 69 pad 0 0 0
+at 74 pad 0 79 0
+at 85 pad 0 0 80
+at 110 pad 0 -34 80
+at 130 pad 0 37 80
+at 158 pad 0 -80 80
+at 169 pad 0 0 0
+at 177 pad 0 -76 0
+at 197 pad 0 0 80
+at 206 pad 0 75 0
+at 221 pad 0 33 80
+at 238 pad 0 -44 80
+at 267 pad 0 80 80
+at 282 pad 0 0 0
+at 290 pad 0 77 0
+at 310 pad 0 0 80
+at 318 pad 0 79 0
+at 349 pad 0 0 80
+at 386 pad 0 -78 0
+at 403 pad 0 0 80
+at 409 pad 49152 0 80
+at 412 pad 0 0 80
+at 442 pad 0 0 0
+at 462 pad 256 0 0
+at 463 pad 0 0 0
+at 470 pad 256 0 0
+at 471 pad 0 0 0
+at 484 pad 256 0 0
+at 485 pad 0 0 0
+at 503 pad 256 0 0
+at 504 pad 0 0 0
+at 516 pad 0 80 0
+at 538 pad 0 0 0
+at 732 pad 8194 0 0
+at 735 pad 2 0 0
+at 738 pad 8194 0 80
+at 746 pad 8194 72 80
+at 747 pad 8194 0 80
+at 750 pad 8193 0 -80
+at 751 pad 8193 60 -80
+at 752 pad 8193 0 -80
+at 753 pad 1 0 -80
+at 756 pad 1 0 0
+at 762 pad 8194 0 0
+at 765 pad 2 0 0
+at 768 pad 8192 0 80
+at 782 pad 8192 65 80
+at 783 pad 8192 0 80
+at 786 pad 8192 0 0
+at 789 pad 0 0 0
+at 794 pad 0 60 0
+at 795 pad 0 0 0
+at 797 pad 1 -80 80
+at 798 pad 1 0 80
+at 799 pad 1 -80 80
+at 803 pad 8194 -80 -80
+at 809 pad 8192 -80 0
+at 815 pad 8192 -80 -80
+at 825 pad 8192 0 -80
+at 826 pad 8192 60 -80
+at 827 pad 8192 0 -80
+at 829 pad 8192 73 -80
+at 830 pad 8192 0 -80
+at 833 pad 8192 0 0
+at 835 pad 8192 67 0
+at 836 pad 8192 0 0
+at 842 pad 8192 68 0
+at 843 pad 8192 0 0
+at 848 pad 8192 62 0
+at 849 pad 8192 73 0
+at 850 pad 8192 77 0
+at 851 pad 8192 70 0
+at 852 pad 8192 68 0
+at 853 pad 8192 0 0
+at 854 pad 8192 80 0
+at 855 pad 8192 62 0
+at 856 pad 8192 0 0
+at 857 pad 8193 60 -80
+at 858 pad 8193 0 -80
+at 863 pad 8192 0 0
+at 866 pad 8192 -75 0
+at 867 pad 8192 0 0
+at 870 pad 8192 -80 0
+at 871 pad 8192 0 0
+at 872 pad 8192 -62 0
+at 873 pad 8192 0 0
+at 875 pad 8192 -80 0
+at 876 pad 8192 0 0
+at 877 pad 8192 -65 0
+at 878 pad 8192 0 0
+at 880 pad 8192 -80 0
+at 885 pad 8192 -65 0
+at 886 pad 8192 0 0
+at 887 pad 8194 0 0
+at 889 pad 8194 80 0
+at 890 pad 8194 0 0
+at 896 pad 8194 62 0
+at 897 pad 8194 0 0
+at 898 pad 8194 68 0
+at 899 pad 8192 0 80
+at 905 pad 8194 -80 80
+at 906 pad 8194 0 80
+at 907 pad 8194 -80 80
+at 908 pad 8194 0 80
+at 911 pad 8192 80 0
+at 912 pad 8192 0 0
+at 938 pad 0 0 0

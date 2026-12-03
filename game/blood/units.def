@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (the enemy family files); see game/blood/LICENSE.
+# The enemy families' code units (aiunit.c: the same groups). Text and
+# read-only data only; the AI state tables stay resident.
+ai_cult *game/blood/aicult.o *game/blood/aiburn.o *game/blood/aizomba.o *game/blood/aizombf.o *game/blood/aiinnoc.o
+ai_garg *game/blood/aigarg.o
+ai_ghost *game/blood/aighost.o
+ai_beast *game/blood/aibeast.o *game/blood/aicaleb.o *game/blood/aipod.o
+ai_boss *game/blood/aicerber.o *game/blood/aitchern.o
+ai_water *game/blood/aiboneel.o *game/blood/aigilbst.o
+ai_spid *game/blood/aispid.o *game/blood/aihand.o *game/blood/aihound.o
+ai_small *game/blood/aibat.o *game/blood/airat.o
+# M7: the code only a local match runs (viewmp.c: the multiplayer HUD, the
+# frag and time limits), named at map start when the game is not single
+# player (aiUnitsMapStart).
+mp *game/blood/viewmp.o
+# The transient units (gameunit.h): the functions marked UNIT_CODE(unit),
+# loaded for one eng_code_run at boot (ginit), at a map start (gstart), in a
+# save or load (gsave), with the read-only data GCC puts beside them (jump
+# tables, string literals).
+ginit .text.unit_ginit .rodata.unit_ginit .rodata.unit_ginit.*
+gstart .text.unit_gstart .rodata.unit_gstart .rodata.unit_gstart.*
+gsave .text.unit_gsave .rodata.unit_gsave .rodata.unit_gsave.*

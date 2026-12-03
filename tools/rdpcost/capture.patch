@@ -1,0 +1,70 @@
+SPDX-License-Identifier: MIT
+build64 RDP command capture ares (against ares d9117003, applied after the shared checkout's
+local-tree modifications); driven by tools/rdpcost/capture.sh. Diagnostic only, never shipped.
+
+--- a/ares/n64/cpu/cpu.hpp
++++ b/ares/n64/cpu/cpu.hpp
+@@ -300,7 +300,44 @@
+   auto devirtualizeDebug(u64 vaddr) -> u64;
+ 
+   auto fetch(PhysAccess access) -> maybe<u32>;
++  //RdpCost diagnostic (never shipped): B64_RDPCAP names a file that gets
++  //every RDP command byte fed to the RDP (rdp/io.cpp flushCommands) in the
++  //frames (0-based, ascending, comma separated) of B64_RDPCAP_FRAMES, a
++  //frame running from one entry of B64_RDPCAP_START (hex) to the next.
++  //Records (host order u32s): F0 frame count0 = start; F1 frame count1 =
++  //end; F2 bytes count = a chunk, then bytes of big-endian command words.
++  //count = the CPU COUNT register (46.875 MHz) at the record.
++  struct RdpCap { FILE* f = nullptr; u32 start = 0, want[64] = {}, nwant = 0, next = 0, seen = 0, frame = 0; bool on = false; };
++  static auto rdpcap() -> RdpCap& {
++    static RdpCap c = [] {
++      RdpCap r;
++      const char* p = getenv("B64_RDPCAP");
++      const char* s = getenv("B64_RDPCAP_START");
++      if(p && s) {
++        r.f = fopen(p, "wb");
++        r.start = strtoul(s, nullptr, 16);
++        for(const char* q = getenv("B64_RDPCAP_FRAMES"); q && *q && r.nwant < 64; ) {
++          char* e; r.want[r.nwant++] = strtoul(q, &e, 10); q = *e ? e + 1 : e;
++        }
++      }
++      return r;
++    }();
++    return c;
++  }
+   auto jitFetch(u64 vaddr, u32 addr) -> void {
++    auto& c = rdpcap();
++    if(c.f && (u32)vaddr == c.start) {
++      u32 now = (u32)(scc.count >> 1);
++      if(c.on) {
++        u32 r[3] = {0xfffffff1u, c.frame, now}; fwrite(r, 4, 3, c.f); c.on = false;
++        if(c.next >= c.nwant) { fclose(c.f); c.f = nullptr; }
++      }
++      if(c.f && c.next < c.nwant && c.seen == c.want[c.next]) {
++        c.on = true; c.frame = c.seen; ++c.next;
++        u32 r[3] = {0xfffffff0u, c.frame, now}; fwrite(r, 4, 3, c.f);
++      }
++      ++c.seen;
++    }
+     icache.jitFetch(vaddr, addr, *this);
+   }
+   template<u32 Size> auto busWrite(u32 address, u64 data) -> void;
+--- a/ares/n64/rdp/io.cpp
++++ b/ares/n64/rdp/io.cpp
+@@ -187,6 +187,16 @@
+   command.bufferBusy = 1;
+   command.pipeBusy = 1;
+   command.startGclk = 1;
++  if(auto& c = CPU::rdpcap(); c.on && c.f && command.end > command.current) {
++    auto& memory = !command.source ? (Memory::Writable&)rdram.ram : (Memory::Writable&)rsp.dmem;
++    u32 n = command.end - command.current;
++    u32 r[3] = {0xfffffff2u, n, (u32)(cpu.scc.count >> 1)}; fwrite(r, 4, 3, c.f);
++    for(u32 a = command.current; a < command.end; a += 8) {
++      u64 op = memory.readUnaligned<Dual>(a);
++      u8 b[8]; for(u32 i = 0; i < 8; i++) b[i] = op >> (56 - 8 * i);
++      fwrite(b, 1, 8, c.f);
++    }
++  }
+   if(command.end > command.current) render();
+   command.ready = 1;
+ }

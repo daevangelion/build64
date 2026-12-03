@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# M4 cost: eight 22,050 Hz effects and one music stream for 15 s
+# (engine/snd/scene-bench.c): mixer and decode time per tick on the cart.
+scene m4-bench
+start boot
+ticks 450
+seed 1
+observe pools
+observe m4-pool
+observe m4-driver bench
+observe m4-voices underruns=0 peak=8
+observe m4-music underruns=0
+observe m4-out ai_underruns=0
+observe m4-io tick_peak<=24576
+observe m4-cost
+at 0 pad 0 0 0

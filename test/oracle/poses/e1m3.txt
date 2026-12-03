@@ -1,0 +1,7 @@
+# build64 oracle camera poses (dirty side). One pose per line:
+# name x y z ang horiz sect   (z: absolute, or f<n> = n above the floor, c<n> = n below the ceiling;
+#                             ang in Build units, 2048 = full circle; horiz 90 = level; sect -1 = find)
+# E1M3, world at tick 0: wall mirrors (poses as requested by the renderer side)
+mirror-a 8480 8348 -30384 512 100 292
+mirror-b 8000 8648 -30384 288 100 292
+mirror-c 8224 -1848 -30384 512 100 303

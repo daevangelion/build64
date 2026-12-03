@@ -1,0 +1,449 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle, second patch (applied after 0001 by test/oracle/build.sh, patch -p1):
+game frames as the game draws them (`frame`, with the camera as drawn), the
+game's messages with their tick (`msglog`), key flags as an optional 13th input
+column, and multiplayer sessions in one process (`players`, `netopts`,
+`inputp`, `autopilotmp`, `mplog`; per-player trace fields). Game code is not
+changed; single-player results are unchanged. The added code is build64's own
+work under GPL-2.0-only; the context lines are NBlood's (GPL-2.0, see its
+source/blood/gpl-2.0.txt).
+
+--- a/source/blood/src/oracle.cpp
++++ b/source/blood/src/oracle.cpp
+@@ -268,7 +268,7 @@
+ 
+ // ---------------------------------------------------------------- input script
+ 
+-struct OINPUT { int forward, strafe, turn, look, jump, crouch, fire, altfire, use, weapon, run; };
++struct OINPUT { int forward, strafe, turn, look, jump, crouch, fire, altfire, use, weapon, run, keys; };
+ static OINPUT *gScript;
+ static int gScriptLen, gScriptPos;
+ 
+@@ -285,8 +285,11 @@
+         while (*p == ' ' || *p == '\t') p++;
+         if (*p == '#' || *p == '\n' || *p == '\r' || *p == 0) continue;
+         int n; OINPUT in;
+-        if (sscanf(p, "%d %d %d %d %d %d %d %d %d %d %d %d", &n, &in.forward, &in.strafe, &in.turn, &in.look,
+-                   &in.jump, &in.crouch, &in.fire, &in.altfire, &in.use, &in.weapon, &in.run) != 12 || n < 1)
++        int k = 0;
++        int const c = sscanf(p, "%d %d %d %d %d %d %d %d %d %d %d %d %d", &n, &in.forward, &in.strafe, &in.turn, &in.look,
++                   &in.jump, &in.crouch, &in.fire, &in.altfire, &in.use, &in.weapon, &in.run, &k);
++        in.keys = k;
++        if ((c != 12 && c != 13) || n < 1)
+             OFAIL("bad input line: %s", line);
+         while (n--)
+         {
+@@ -309,9 +312,8 @@
+ static int32_t (*gPrevSect)[4];
+ static int32_t (*gPrevWall)[2];
+ 
+-static void PutPlayer(OBUF *b)
++static void PutPlayer(OBUF *b, const PLAYER *p)
+ {
+-    const PLAYER *p = gMe;
+     const spritetype *s = p->pSprite;
+     int const n0 = b->n;
+     B32(b, s->x); B32(b, s->y); B32(b, s->z);
+@@ -354,7 +356,7 @@
+     W32(f, in->use); W32(f, in->weapon); W32(f, in->run);
+ 
+     BReset(&pl);
+-    PutPlayer(&pl);
++    for (int pp = connecthead; pp >= 0; pp = connectpoint2[pp]) PutPlayer(&pl, &gPlayer[pp]);
+     B32(&pl, (int32_t)wrandomseed);
+     B32(&pl, randomseed);
+     fwrite(pl.p, 1, pl.n, f);
+@@ -441,7 +443,7 @@
+     fwrite("B64T", 1, 4, f);
+     W32(f, 1);
+     W32(f, numsectors); W32(f, numwalls);
+-    W32(f, TRACE_PLAYER_FIELDS); W32(f, TRACE_SPRITE_BYTES);
++    W32(f, TRACE_PLAYER_FIELDS * numplayers); W32(f, TRACE_SPRITE_BYTES);
+     W32(f, 0);  // record count, patched on close
+     W32(f, 0);
+     TraceRecord(NULL);
+@@ -530,11 +532,52 @@
+     fclose(f);
+ }
+ 
+-static void DoTick(void)
++static OINPUT *gMpScript[kMaxPlayers];
++static int gMpLen[kMaxPlayers], gMpPos[kMaxPlayers];
++static const OINPUT *gMpIn[kMaxPlayers];  // autopilotmp: this tick's record of player p > 0
++static int gMpPlayers = 1, gMpType = 0, gMpOpts, gMpNet[6];
++
++static FILE *gMpLog;
++static int gMpAlive[kMaxPlayers], gMpFrag[kMaxPlayers], gMpInfo[kMaxPlayers][kMaxPlayers], gMpScore[kMaxPlayers];
++
++static int XSpritesInUse(void)
++{
++    int nfree = 0;
++    for (int i = nextXSprite[0]; i > 0 && nfree < kMaxXSprites; i = nextXSprite[i]) nfree++;
++    return kMaxXSprites - 1 - nfree;
++}
++
++// s tick live xsprites emptypool | d tick p | r tick p | c tick p frags | f tick killer victim n | t tick team score
++static void MpLogTick(int first)
++{
++    FILE *f = gMpLog;
++    int live = 0;
++    for (int i = 0; i < MAXSPRITES; i++) live += SpriteLive(i);
++    fprintf(f, "s %d %d %d %d\n", gFrame, live, XSpritesInUse(), gOracleSpriteFull);
++    for (int p = connecthead; p >= 0; p = connectpoint2[p])
++    {
++        const PLAYER *pl = &gPlayer[p];
++        int const alive = pl->pXSprite->health > 0;
++        if (!first && alive != gMpAlive[p]) fprintf(f, "%c %d %d\n", alive ? 'r' : 'd', gFrame, p);
++        if (!first && pl->fragCount != gMpFrag[p]) fprintf(f, "c %d %d %d\n", gFrame, p, pl->fragCount);
++        for (int v = connecthead; v >= 0; v = connectpoint2[v])
++        {
++            if (!first && pl->fragInfo[v] != gMpInfo[p][v]) fprintf(f, "f %d %d %d %d\n", gFrame, p, v, pl->fragInfo[v]);
++            gMpInfo[p][v] = pl->fragInfo[v];
++        }
++        gMpAlive[p] = alive;
++        gMpFrag[p] = pl->fragCount;
++    }
++    for (int i = 0; i < kMaxPlayers; i++)
++    {
++        if (!first && gPlayerScores[i] != gMpScore[i]) fprintf(f, "t %d %d %d\n", gFrame, i, gPlayerScores[i]);
++        gMpScore[i] = gPlayerScores[i];
++    }
++    fflush(f);
++}
++
++static void FillGInput(GINPUT &g, const OINPUT *in)
+ {
+-    static const OINPUT zero = {};
+-    const OINPUT *in = gScriptPos < gScriptLen ? &gScript[gScriptPos++] : &zero;
+-    GINPUT g = {};
+     g.forward = in->forward;
+     g.strafe = in->strafe;
+     g.q16turn = in->turn;
+@@ -546,8 +589,35 @@
+     g.keyFlags.action = in->use != 0;
+     g.newWeapon = in->weapon;
+     g.syncFlags.run = in->run != 0;
+-    gFifoInput[gNetFifoHead[myconnectindex] & 255][myconnectindex] = g;
+-    gNetFifoHead[myconnectindex]++;
++    // 13th input column: 1 next weapon, 2 previous weapon, 4 look centre, 8 previous item,
++    // 16 next item, 32 use item, 64 holster, 128 last weapon, 256 turn 180
++    g.keyFlags.nextWeapon = (in->keys & 1) != 0;
++    g.keyFlags.prevWeapon = (in->keys & 2) != 0;
++    g.keyFlags.lookCenter = (in->keys & 4) != 0;
++    g.keyFlags.prevItem = (in->keys & 8) != 0;
++    g.keyFlags.nextItem = (in->keys & 16) != 0;
++    g.keyFlags.useItem = (in->keys & 32) != 0;
++    g.keyFlags.holsterWeapon = (in->keys & 64) != 0;
++    g.keyFlags.lastWeapon = (in->keys & 128) != 0;
++    g.keyFlags.spin180 = (in->keys & 256) != 0;
++}
++
++static void DoTick(void)
++{
++    static const OINPUT zero = {};
++    const OINPUT *in = gScriptPos < gScriptLen ? &gScript[gScriptPos++] : &zero;
++    int const row = gNetFifoHead[myconnectindex] & 255;
++    for (int p = connecthead; p >= 0; p = connectpoint2[p])
++    {
++        const OINPUT *pin = in;
++        if (p != myconnectindex)
++            pin = gMpIn[p] ? gMpIn[p] : gMpPos[p] < gMpLen[p] ? &gMpScript[p][gMpPos[p]++] : &zero;
++        GINPUT g = {};
++        FillGInput(g, pin);
++        gFifoInput[row][p] = g;
++    }
++    int const head = gNetFifoHead[myconnectindex] + 1;
++    for (int p = connecthead; p >= 0; p = connectpoint2[p]) gNetFifoHead[p] = head;
+     SyncClock();
+     int const frame = gFrame;
+     int const full = gOracleSpriteFull;
+@@ -556,6 +626,7 @@
+     SyncClock();
+     PeaksUpdate(full);
+     if (gTrace) TraceRecord(in);
++    if (gMpLog) MpLogTick(0);
+ }
+ 
+ // ---------------------------------------------------------------- autopilot
+@@ -583,9 +654,9 @@
+     gAp.count = 0;
+ }
+ 
+-static void ApTick(OINPUT *in)
++static void ApTick(OINPUT *in, const PLAYER *pl)
+ {
+-    const spritetype *ps = gMe->pSprite;
++    const spritetype *ps = pl->pSprite;
+     int const t = gFrame;
+     memset(in, 0, sizeof(*in));
+     if (t % 20 == 0)
+@@ -630,7 +701,7 @@
+     while (n--)
+     {
+         OINPUT in;
+-        ApTick(&in);
++        ApTick(&in, gMe);
+         if (gAp.count && memcmp(&in, &gAp.last, sizeof(in))) ApFlush();
+         gAp.last = in;
+         gAp.count++;
+@@ -645,6 +716,54 @@
+     gAp.f = NULL;
+ }
+ 
++static decltype(gAp) gApP[kMaxPlayers];
++
++static void DoAutopilotMP(int n, uint32_t seed, const char *prefix)
++{
++    static OINPUT cur[kMaxPlayers];
++    char path[BMAX_PATH + 16];
++    for (int p = connecthead; p >= 0; p = connectpoint2[p])
++    {
++        gAp = decltype(gAp)();
++        gAp.s = (seed ^ (uint32_t)gFrame * 2654435761u ^ (uint32_t)p * 0x9E3779B9u) | 1;
++        for (int i = 0; i < 8; i++) APR();
++        snprintf(path, sizeof(path), "%s-p%d.txt", prefix, p);
++        gAp.f = fopen(path, "a");
++        if (!gAp.f) OFAIL("cannot append to %s", path);
++        gApP[p] = gAp;
++    }
++    free(gScript);
++    gScript = NULL; gScriptLen = gScriptPos = 0;
++    while (n--)
++    {
++        for (int p = connecthead; p >= 0; p = connectpoint2[p])
++        {
++            gAp = gApP[p];
++            OINPUT in;
++            ApTick(&in, &gPlayer[p]);
++            if (gAp.count && memcmp(&in, &gAp.last, sizeof(in))) ApFlush();
++            gAp.last = in;
++            gAp.count++;
++            gApP[p] = gAp;
++            cur[p] = in;
++            if (p != myconnectindex) gMpIn[p] = &cur[p];
++        }
++        gScript = &cur[myconnectindex];
++        gScriptLen = 1; gScriptPos = 0;
++        DoTick();
++        gScript = NULL; gScriptLen = gScriptPos = 0;
++    }
++    for (int p = connecthead; p >= 0; p = connectpoint2[p])
++    {
++        gMpIn[p] = NULL;
++        gAp = gApP[p];
++        ApFlush();
++        fclose(gAp.f);
++        gAp.f = NULL;
++        gApP[p] = gAp;
++    }
++}
++
+ static void Give(void)
+ {
+     SetWeapons(true);  // the game's own cheat: every weapon, full ammunition
+@@ -659,6 +778,15 @@
+     fprintf(f, "process exited inside the game at tick %d\n", gFrame);
+     fclose(f);
+     if (gMapLoaded) DoPeaks("ABORTED");
++    // autopilotmp: the input written so far, so that a replay reaches the same end
++    for (int p = 0; p < kMaxPlayers; p++)
++    {
++        if (!gApP[p].f) continue;
++        gAp = gApP[p];
++        ApFlush();
++        fclose(gAp.f);
++        gApP[p].f = NULL;
++    }
+     TraceClose();
+ }
+ 
+@@ -696,6 +824,36 @@
+ 
+     gQuitGame = 0;
+     PeaksReset();
++    if (gMpPlayers > 1 || gMpType != 0)
++    {
++        numplayers = gNetPlayers = gInitialNetPlayers = gMpPlayers;
++        myconnectindex = connecthead = 0;
++        for (int i = 0; i < kMaxPlayers; i++) connectpoint2[i] = i + 1 < gMpPlayers ? i + 1 : -1;
++        gGameOptions.nGameType = gMpType;
++        if (!gMpOpts) OFAIL("players: netopts missing");
++        // a network game takes its level and options from the start-game packet
++        gPacketStartGame.gameType = gMpType;
++        gPacketStartGame.episodeId = gGameOptions.nEpisode;
++        gPacketStartGame.levelId = gGameOptions.nLevel;
++        gPacketStartGame.difficulty = gSkillSel;
++        gPacketStartGame.monsterSettings = gMpNet[0];
++        gPacketStartGame.weaponSettings = gMpNet[1];
++        gPacketStartGame.itemSettings = gMpNet[2];
++        gPacketStartGame.respawnSettings = gMpNet[3];
++        gPacketStartGame.bFriendlyFire = gMpNet[4] != 0;
++        gPacketStartGame.bPlayerKeys = (PLAYERKEYSMODE)gMpNet[5];
++        gPacketStartGame.userMap = 0;
++        gPacketStartGame.weaponsV10x = 0;
++        // the other players have already reported ready (no network to wait for)
++        for (int i = 1; i < gMpPlayers; i++) gPlayerReady[i] = 1 << 24;
++        for (int i = 0; i < gMpPlayers; i++)
++        {
++            gProfile[i].skill = gSkillSel;
++            gProfile[i].nAutoAim = 1;
++            gProfile[i].nWeaponSwitch = 1;
++            snprintf(gProfile[i].name, sizeof(gProfile[i].name), "Player%d", i + 1);
++        }
++    }
+     StartLevel(&gGameOptions);
+     if (gQuitGame) OFAIL("map %s did not load", name);
+     if (gGameMenuMgr.m_bActive) gGameMenuMgr.Deactivate();
+@@ -752,6 +910,60 @@
+     fclose(f);
+ }
+ 
++// ---------------------------------------------------------------- game frames and messages
++static FILE *gMsgLog;
++void OracleMessage(const char *msg)
++{
++    if (gMsgLog) { fprintf(gMsgLog, "tick %d %s\n", gFrame, msg); fflush(gMsgLog); }
++}
++
++static void WriteRGB(const char *name, const char *ext, const RGB *pal)
++{
++    FILE *f = OpenOut(name, ext, "wb");
++    for (int i = 0; i < 256; i++) { W8(f, pal[i].red); W8(f, pal[i].green); W8(f, pal[i].blue); }
++    fclose(f);
++}
++
++// the screen as the game draws it from the player: view, weapon, HUD of view size `size`,
++// messages, palette effects
++static void DoFrame(const char *name, int w, int h, int size)
++{
++    SetMode(w, h);
++    gViewSize = size;
++    viewResizeView(size);
++    SyncClock();
++    for (int pass = 0; pass < 3; pass++)
++    {
++        videoClearScreen(0);
++        viewDrawScreen();
++    }
++    FILE *f = OpenOut(name, ".pix", "wb");
++    videoBeginDrawing();
++    for (int y = 0; y < ydim; y++)
++        fwrite((const uint8_t *)frameplace + ylookup[y], 1, xdim, f);
++    videoEndDrawing();
++    fclose(f);
++    f = OpenOut(name, ".rgb", "wb");
++    for (int i = 0; i < 256; i++) { W8(f, curpalette[i].r); W8(f, curpalette[i].g); W8(f, curpalette[i].b); }
++    fclose(f);
++    WriteRGB(name, ".base.rgb", baseDAC);
++    WriteRGB(name, ".dac.rgb", curDAC);
++    {
++        const ORACLEPOSE *q = &gOraclePose;
++        FILE *g = OpenOut(name, ".pose", "w");
++        fprintf(g, "tick %d\nwidth %d\nheight %d\n", gFrame, xdim, ydim);
++        fprintf(g, "x %d\ny %d\nz %d\nang_q16 %d\nhoriz_q16 %d\nsect %d\n", q->ux, q->uy, q->uz, q->uq16ang,
++                q->uq16horiz, q->usect);
++        fprintf(g, "viewingrange %d\nyxaspect %d\nvisibility %d\n", q->uviewingrange, q->uyxaspect, q->uvisibility);
++        fclose(g);
++    }
++    f = OpenOut(name, ".frame", "w");
++    fprintf(f, "tick %d\nwidth %d\nheight %d\nviewsize %d\nhealth %d\npickup %d\npain %d\nblind %d\nchoke %d\nunderwater %d\nbrightness %d\n",
++            gFrame, xdim, ydim, size, gMe->pXSprite->health >> 4, gMe->pickupEffect, gMe->painEffect, gMe->blindEffect,
++            gMe->chokeEffect, gMe->isUnderwater, gBrightness);
++    fclose(f);
++}
++
+ // ---------------------------------------------------------------- probes
+ 
+ static uint32_t prs = 1;
+@@ -1415,6 +1627,18 @@
+         else if (!strcmp(cmd, "skill")) { if (sscanf(p, "%d", &gSkillSel) != 1 || gSkillSel < 0 || gSkillSel > 4) OFAIL("line %d", lineno); }
+         else if (!strcmp(cmd, "out")) { if (sscanf(p, "%511s", gOutDir) != 1) OFAIL("line %d", lineno); }
+         else if (!strcmp(cmd, "levels")) { if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno); DoLevels(a); }
++        else if (!strcmp(cmd, "players"))
++        {
++            if (sscanf(p, "%d %d", &gMpPlayers, &gMpType) != 2 || gMpPlayers < 1 || gMpPlayers > kMaxPlayers
++                || gMpType < 0 || gMpType > 3 || gMapLoaded) OFAIL("line %d", lineno);
++        }
++        else if (!strcmp(cmd, "netopts"))
++        {
++            int *m = gMpNet;
++            if (sscanf(p, "%d %d %d %d %d %d", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) != 6 || gMapLoaded)
++                OFAIL("line %d", lineno);
++            gMpOpts = 1;
++        }
+         else if (!strcmp(cmd, "map")) { if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno); StartMap(a); }
+         else if (!gMapLoaded) OFAIL("line %d: %s before map", lineno, cmd);
+         else if (!strcmp(cmd, "seed")) { unsigned s; if (sscanf(p, "%u", &s) != 1) OFAIL("line %d", lineno); wsrand(s); }
+@@ -1464,6 +1688,45 @@
+             else if (zs[0] == 'c') o->z = getceilzofslope(o->sect, o->x, o->y) + o->z;
+             DoPic(a, n1, n2);
+         }
++        else if (!strcmp(cmd, "mplog"))
++        {
++            if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno);
++            if (gMpLog) fclose(gMpLog);
++            gMpLog = OpenOut(a, ".mplog", "w");
++            fprintf(gMpLog, "# players %d type %d\n", numplayers, (int)gGameOptions.nGameType);
++            for (int q = connecthead; q >= 0; q = connectpoint2[q])
++                fprintf(gMpLog, "p %d team %d sprite %d\n", q, gPlayer[q].teamId, gPlayer[q].nSprite);
++            MpLogTick(1);
++        }
++        else if (!strcmp(cmd, "inputp"))
++        {
++            int pl;
++            if (sscanf(p, "%d %511s", &pl, a) != 2 || pl < 1 || pl >= kMaxPlayers) OFAIL("line %d", lineno);
++            OINPUT *s0 = gScript; int l0 = gScriptLen, p0 = gScriptPos;
++            gScript = NULL; gScriptLen = gScriptPos = 0;
++            LoadInput(a);
++            free(gMpScript[pl]);
++            gMpScript[pl] = gScript; gMpLen[pl] = gScriptLen; gMpPos[pl] = 0;
++            gScript = s0; gScriptLen = l0; gScriptPos = p0;
++        }
++        else if (!strcmp(cmd, "autopilotmp"))
++        {
++            unsigned s;
++            if (sscanf(p, "%d %u %511s", &n1, &s, a) != 3 || n1 < 0) OFAIL("line %d", lineno);
++            DoAutopilotMP(n1, s, a);
++        }
++        else if (!strcmp(cmd, "frame"))
++        {
++            int sz;
++            if (sscanf(p, "%511s %d %d %d", a, &n1, &n2, &sz) != 4) OFAIL("line %d", lineno);
++            DoFrame(a, n1, n2, sz);
++        }
++        else if (!strcmp(cmd, "msglog"))
++        {
++            if (sscanf(p, "%511s", a) != 1) OFAIL("line %d", lineno);
++            if (gMsgLog) fclose(gMsgLog);
++            gMsgLog = OpenOut(a, ".msgs", "w");
++        }
+         else if (!strcmp(cmd, "picplayer"))
+         {
+             ORACLEPOSE *o = &gOraclePose;
+--- a/source/blood/src/oracle.h
++++ b/source/blood/src/oracle.h
+@@ -31,3 +31,5 @@
+ 
+ void OracleEarlyInit(void);
+ void OracleMain(void);
++
++void OracleMessage(const char *msg);
+--- a/source/blood/src/view.cpp
++++ b/source/blood/src/view.cpp
+@@ -3276,6 +3276,7 @@
+ 
+ void viewSetMessage(const char *pMessage, const int pal, const MESSAGE_PRIORITY priority)
+ {
++    OracleMessage(pMessage);
+     OSD_Printf("%s\n", pMessage);
+     gGameMessageMgr.Add(pMessage, 15, pal, priority);
+ }
+@@ -3867,7 +3868,6 @@
+             polymer_setanimatesprites(viewProcessSprites, cX, cY, cZ, fix16_to_int(cA), gInterpolate);
+ #endif
+         yax_preparedrawrooms();
+-        if (gOraclePose.active)
+         {
+             gOraclePose.ux = cX; gOraclePose.uy = cY; gOraclePose.uz = cZ;
+             gOraclePose.uq16ang = cA;

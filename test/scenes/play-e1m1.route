@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# The first playable ROM: game/blood (B64_GAME=blood) on e1m1 from the pad
+# (docs/controls.md). Under the test harness it ends after its ticks with
+# the pad at rest and a picture; on a console or an interactive emulator it
+# keeps running.
+scene play-e1m1
+start boot
+map e1m1
+ticks 300
+seed 0
+game blood play
+observe pools
+observe trace

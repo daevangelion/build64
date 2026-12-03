@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (the pilot plan of e1m1-hud.route); see game/blood/LICENSE.
+# blood-trace --data DATA --pilot game/blood/test/e1m1-hud.plan prints the pad and shot lines of e1m1-hud.route:
+# e1m1-view.route's pad events to tick 960 (no damage and no weapon change before it, so session god walks the
+# same way), then the pitchfork kills cultist 544 (xsprite key 1), whose skull key is picked up at once; the
+# spray can is armed and fired. A `shot` is a picture of the next tick.
+map E1M1
+ticks 1140
+session 2 god
+at 121 pad 49154 0 0
+at 124 pad 2 0 0
+at 151 pad 0 10 80
+at 196 pad 0 -80 80
+at 203 pad 0 -78 0
+at 214 pad 0 -76 80
+at 220 pad 0 -80 80
+at 223 pad 0 -74 0
+at 235 pad 0 -80 80
+at 239 pad 0 0 0
+at 247 pad 0 -79 0
+at 271 pad 0 0 80
+at 276 pad 0 -74 0
+at 288 pad 49152 0 0
+at 289 pad 0 0 0
+at 340 pad 0 -46 80
+at 355 pad 0 -79 0
+at 386 pad 0 0 80
+at 405 pad 0 11 80
+at 423 pad 0 -64 80
+at 437 pad 0 56 80
+at 449 pad 0 75 0
+at 464 pad 0 80 80
+at 471 pad 0 0 0
+at 479 pad 0 77 0
+at 504 pad 0 0 80
+at 510 pad 0 79 0
+at 527 pad 49152 0 0
+at 528 pad 0 0 0
+at 549 pad 0 45 80
+at 564 pad 0 24 80
+at 594 pad 0 -80 0
+at 611 pad 0 -80 80
+at 625 pad 0 80 80
+at 646 pad 0 0 0
+at 654 pad 0 79 0
+at 674 pad 0 0 80
+at 682 pad 0 78 0
+at 705 pad 0 8 80
+at 733 pad 0 -77 80
+at 751 pad 0 80 80
+at 760 pad 0 -77 0
+at 766 pad 49152 0 0
+at 767 pad 0 0 0
+at 798 pad 0 12 80
+at 822 pad 0 14 80
+at 846 pad 0 0 0
+at 854 pad 0 79 0
+at 885 pad 0 0 80
+at 893 pad 0 -77 0
+at 913 pad 0 -10 80
+at 942 pad 0 -55 80
+at 953 pad 0 79 0
+replay 960
+shot hud-start
+fight 544 400
+shot key-pickup
+wait 3
+shot key-flash
+arm 7
+wait 5
+shot hud-spray
+wait 1
+pad 8192 0 0 6
+shot hud-spray-fire
+pad 8192 0 0 20
+shot hud-spray-later
+wait 4

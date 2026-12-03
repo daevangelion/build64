@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+# The whole-campaign cart's front end scripted (the pad events of
+# m5-straight): title, START, main menu, new game, episode 1, skill, E1M1
+# loaded from the campaign pack and walked; pictures of each step.
+scene cart-blood-start
+start boot
+map e1m1
+ticks 420
+seed 0
+game blood front
+observe pools
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x8000 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 12 60
+at 12 shot title
+at 25 shot main-menu
+at 30 shot episode-menu
+at 40 shot skill-menu
+at 200 shot e1m1-start
+at 400 shot e1m1-walk

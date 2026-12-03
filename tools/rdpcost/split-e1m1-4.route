@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# tools/rdpcost: a 4-player co-op match on E1M1 drawn every tick, for the RDP capture.
+# Inputs: the oracle's e1m1-coop4 session (fixtures/mp).
+scene rc-e1m1-4
+start boot
+map e1m1
+ticks 620
+seed 0
+game blood play input mp/e1m1-coop4/input-p0.txt
+input 1 mp/e1m1-coop4/input-p1.txt
+input 2 mp/e1m1-coop4/input-p2.txt
+input 3 mp/e1m1-coop4/input-p3.txt
+match coop 4 skill 2 monsters 1 weapons 0 items 0 respawn 0 ff 1 keys 0
+render every-tick
+hash every 0
+observe pools

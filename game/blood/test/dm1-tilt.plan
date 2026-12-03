@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (the pilot plan of dm1-tilt.route); see game/blood/LICENSE.
+# blood-trace --data DATA --pilot game/blood/test/dm1-tilt.plan prints the pad and shot lines of dm1-tilt.route:
+# DM1 from its start, session 2: north along the east hall, west to sector 233's doorway into sector 71 (a jump
+# carries the player over its sill), onto the delirium mushroom, sprite 141 (picked up at tick 222), then facing
+# east into the room (by tick 251) while the view is tilted.
+map DM1
+ticks 470
+session 2
+goto 29952 23552
+goto 29952 14336
+goto 26624 14800
+face 26624 16000
+shot door
+use
+pad 0 0 80 20
+goto 25984 18432
+shot shroom
+face 29000 18432
+wait 1
+shot tilt-252
+wait 10
+shot tilt-262
+wait 8
+shot tilt-270
+wait 6
+shot tilt-276
+wait 5
+shot tilt-281
+wait 5
+shot tilt-286
+wait 6
+shot tilt-292
+wait 8
+shot tilt-300
+wait 10
+shot tilt-310
+wait 10
+shot tilt-320
+wait 11
+shot tilt-331
+wait 14
+shot tilt-345
+wait 35
+shot tilt-380
+wait 40
+shot tilt-420
+wait 25
+shot tilt-445
+wait 15
+shot tilt-460
+wait 9

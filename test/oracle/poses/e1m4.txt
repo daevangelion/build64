@@ -1,0 +1,18 @@
+# build64 oracle camera poses (dirty side). One pose per line:
+# name x y z ang horiz sect [tick]   (z: absolute, or f<n> = n above the floor, c<n> = n below the ceiling;
+#                             ang in Build units, 2048 = full circle; horiz 90 = level; sect -1 = find;
+#                             tick: ticks of idle input simulated before the picture, default 0)
+# E1M4: pickups drawn as voxel models (poses from the render spec owner). The
+# tommy gun spins with the clock: its three poses are repeated at tick 8.
+vox-tommygun-d0 -51780 70912 11401 1024 89 217
+vox-tommygun-d683 -52830 71517 11401 1707 89 217
+vox-tommygun-d1365 -52830 70306 11401 341 89 217
+vox-tntbox-d1024 2116 30976 -6596 0 89 185
+vox-tntbox-d1536 2816 30276 -6596 512 89 185
+vox-tntbox-d1280 2391 30551 -6596 256 87 185
+vox-medbag-d683 20897 16733 38460 1707 89 397
+vox-medbag-d900 20783 16313 38460 1924 84 397
+vox-medbag-d1100 20761 16012 38460 76 84 397
+vox-tommygun-d0-t8 -51780 70912 11401 1024 89 217 8
+vox-tommygun-d683-t8 -52830 71517 11401 1707 89 217 8
+vox-tommygun-d1365-t8 -52830 70306 11401 341 89 217 8

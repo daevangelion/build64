@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# M6: the oracle's E1M4 voxel pickup poses (test/oracle/poses/e1m4.txt,
+# fixtures pic/e1m4) after the game's map start (B64_GAME=blood, a pack with
+# --game). The medbag poses' camera lies in no sector once the game has
+# started the map: the flood must still start (docs/design/render.md 1),
+# or those pictures are empty and m1-poses fails. Each pose is held 40
+# ticks; its picture is taken on the last.
+scene m6-vox-e1m4
+start boot
+map e1m4
+ticks 480
+seed 1
+observe pools
+observe m1-poses
+observe m1-frame
+at 0 pose -51780 70912 11401 67108864 5832704 217 shot vox-tommygun-d0
+at 40 pose -52830 71517 11401 111869952 5832704 217 shot vox-tommygun-d683
+at 80 pose -52830 70306 11401 22347776 5832704 217 shot vox-tommygun-d1365
+at 120 pose 2116 30976 -6596 0 5832704 185 shot vox-tntbox-d1024
+at 160 pose 2816 30276 -6596 33554432 5832704 185 shot vox-tntbox-d1536
+at 200 pose 2391 30551 -6596 16777216 5701632 185 shot vox-tntbox-d1280
+at 240 pose 20897 16733 38460 111869952 5832704 397 shot vox-medbag-d683
+at 280 pose 20783 16313 38460 126091264 5505024 397 shot vox-medbag-d900
+at 320 pose 20761 16012 38460 4980736 5505024 397 shot vox-medbag-d1100
+at 360 pose -51780 70912 11401 67108864 5832704 217 shot vox-tommygun-d0-t8
+at 400 pose -52830 71517 11401 111869952 5832704 217 shot vox-tommygun-d683-t8
+at 440 pose -52830 70306 11401 22347776 5832704 217 shot vox-tommygun-d1365-t8

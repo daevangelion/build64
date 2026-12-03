@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (the pilot plan of cp01-water.route); see game/blood/LICENSE.
+# blood-trace --data DATA --pilot game/blood/test/cp01-water.plan prints the pad and shot lines of cp01-water.route:
+# CP01 from its start, session 2: off the dock into the water (sector 438's link to 436 at tick 46, under water
+# from tick 48), then swimming west under water to tick 229. The pad events were found by GameLead3 with goto
+# steps (the third goto ends stuck under water); here they are replayed.
+map CP01
+ticks 230
+session 2
+at 0 pad 0 80 80
+at 3 pad 0 80 0
+at 14 pad 0 79 0
+at 26 pad 0 0 80
+at 32 pad 0 -80 80
+at 44 pad 0 0 0
+at 52 pad 0 79 0
+at 60 pad 0 0 80
+replay 44
+shot above
+replay 48
+shot under-48
+replay 52
+shot under-52
+replay 60
+shot under-60
+replay 80
+shot under-80
+replay 120
+shot under-120
+replay 170
+shot under-170
+replay 225
+shot under-225

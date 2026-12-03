@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (E6M8 played to its exit: the pilot plan of e6m8-end.route); see game/blood/LICENSE.
+# blood-trace --data DATA --pilot game/blood/test/e6m8-end.plan prints the pad events of
+# e6m8-end.route (forked lookahead trials, deterministic).
+# E6M8 is episode 6's last level (no EndingA): its normal exit ends the episode.
+# session 2 god: skill 2, god mode with every weapon, full ammunition and armour from map start.
+map e6m8
+ticks 2440
+session 2 god
+arm 8
+# east from the start (sector 81) through 58, 59, 53, 55, 54, 50, 51, 57 and 56 onto the west
+# ledge, sector 60; down its middle opening (no grate) into the west hall, sector 35
+goto 8192 14592
+goto 9216 14592
+goto 9728 14464
+goto 11520 14016
+goto 12032 14016
+goto 13568 14016
+goto 14080 14016
+goto 15872 14464
+goto 16640 14592
+goto 17408 14592
+goto 18400 20480
+goto 18800 25088
+goto 21500 25088
+# through the north-west pit, sector 1, up onto the central ring, sector 0
+goto 26752 23808
+goto 29696 25600
+goto 31000 24800
+# the three cultists of type 249 (CultistBeast): each turns into a beast (251) when its health
+# reaches 10, and only the beast's death sends channel 112. fight scores that turn as health
+# regained and will not finish a cultist off, so 206 and 205 are attacked in place: the beasts
+# come to the player. The combination switch 210 counts the three and sends channel 113, which
+# raises the octagonal column, sector 84
+fight 207 3000 30
+attack 206 3000
+attack 205 3000
+# round to the east side of the column; the switch 211 on its pillar sends the normal exit (channel 4)
+goto 33280 22800
+goto 33280 24600
+goto 36300 25600
+goto 35700 27648 128
+face 34000 27648
+use
+wait 30

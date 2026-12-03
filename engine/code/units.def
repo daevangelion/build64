@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# Ported from MIT tr64 fee7054.
+# Text/rodata object selectors; writable state remains resident.
+# The boot code (engine/code/boot.h): run by its resident entry points
+# (code_run) during boot only.
+init *engine/code/init.o *engine/res/init_*.o *engine/world/init_*.o
+test *engine/code/test.o
+# The front end (engine/ui/front_*.c) and the save store and codec
+# (engine/save/save_*.c, the cart medium plat/n64/save.c): loaded by
+# engine/ui on demand, within the frames a map start keeps free.
+front *engine/ui/front_*.o
+save *engine/save/save_*.o *plat/n64/save.o
+# A local match's code (engine/render/split.h, docs/architecture.md D23):
+# split-screen frames, the match start, the front end's match tick. Loaded
+# for a match (engine/test/trace.c b64_play_match), before its map starts,
+# so every map start's closure counts its frames.
+split *engine/render/views.o *engine/test/split.o *engine/ui/split.o
+# The code that runs only while a map loads (engine/res/mapload.h): run by
+# its resident entry points (code_run) in the frames a map start keeps free,
+# unloaded before the game's map start; it binds the world tables
+# (engine/world/mapload_*.c).
+mapload *engine/res/mapload_*.o *engine/world/mapload_*.o

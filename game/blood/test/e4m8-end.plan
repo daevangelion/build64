@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (E4M8 played to its exit: the pilot plan of e4m8-end.route); see game/blood/LICENSE.
+# blood-trace --data DATA --pilot game/blood/test/e4m8-end.plan prints the pad events of
+# e4m8-end.route (forked lookahead trials, deterministic).
+# E4M8 is episode 4's last level (no EndingA): its normal exit ends the episode.
+# session 2 god: skill 2, god mode with every weapon, full ammunition and armour from map start.
+map e4m8
+ticks 4420
+session 2 god
+arm 4
+# north from the start (sector 52) through 63, 42 and 0 into the hall, sector 4
+goto -20185 -9398
+goto -21504 -13312
+goto -21504 -16896
+goto -21100 -22600
+# the vector trigger 11 high on the north wall of alcove 21: looked up (C-up 6 ticks) and hit
+# with the tommy gun, it sends channel 119, whose one-way switch 113 opens door 37
+face -21100 -26620
+pad 8 0 0 6
+fire 30
+pad 12 0 0 1
+arm 8
+# west through 7, 8 and 10 to sector 64, through door 37 into 36; the stone gargoyle 31's death
+# (channel 116, one-way switch 35) opens door 41
+goto -24576 -22016
+goto -25088 -22272
+goto -26624 -22528
+goto -27648 -22528
+goto -30208 -19968
+goto -30208 -18944
+fight 31 3000 30
+# back east through 64, 12, 8, 7, 4, 5, 6 and 14 to sector 65, through door 41 into 40; the spider
+# mother 32's death (channel 117) opens doors 34, 39, 27 and 28
+goto -30208 -19968
+goto -27648 -20480
+goto -26624 -20480
+goto -25088 -22272
+goto -24576 -22016
+goto -18432 -22016
+goto -17920 -22272
+goto -16384 -22528
+goto -15360 -22528
+goto -12800 -19968
+goto -12800 -18944
+fight 32 3000 30
+# north through 41, 65, door 39, 38, 25, 67 and door 28 into the hall 29, then 30 to the round
+# room, sector 53
+goto -12800 -18944
+goto -12800 -19968
+goto -12800 -24064
+goto -12800 -25088
+goto -13760 -27968
+goto -18432 -29440
+goto -19456 -29440
+goto -19968 -31744
+goto -19968 -32768
+goto -21504 -34800
+# use the pillar, sector 60, from its south side: it lowers and sends channel 121; the chain
+# (toggle 86, channel 101, toggle 63, channel 120, trigger generator 4, channel 100) lowers the
+# lifts 47-51 and, once they are down, opens door 61 (switch 3, channel 110)
+wait 25
+face -21504 -36608
+pad 0 0 40 8
+wait 15
+use
+wait 30
+# west round the pillar through 54, 53, 45 and 46 to sector 50, waiting there for door 61
+goto -21825 -35414
+goto -23552 -35584
+goto -24576 -36096
+goto -21504 -40960
+wait 360
+# Tchernobog 22 comes out through door 61; his death (channel 123) sets the toggle switch 108,
+# which sends the normal exit (channel 4)
+fight 22 4000 30
+wait 60

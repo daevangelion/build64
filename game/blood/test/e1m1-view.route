@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (the first 1,200 ticks of e1m1-complete.route, pad events only); see game/blood/LICENSE.
+# The view on the cart (blood-view.md 4.2, 4.4, 5.3-5.5): the map title, the pitchfork, the flare gun, a hit (pain 40),
+# the skull key (pickup flash and its message), the TNT; the mini HUD in every picture.
+# Run: TRACE_PACK_ARGS="--sound --ui" ARES_TIMEOUT=1800 test/run/trace.sh --ares game/blood/test/e1m1-view.route
+scene e1m1-view
+start boot
+map e1m1
+ticks 1200
+seed 0
+game blood play
+observe pools
+observe trace
+at 121 pad 49154 0 0
+at 124 pad 2 0 0
+at 151 pad 0 10 80
+at 196 pad 0 -80 80
+at 203 pad 0 -78 0
+at 214 pad 0 -76 80
+at 220 pad 0 -80 80
+at 223 pad 0 -74 0
+at 235 pad 0 -80 80
+at 239 pad 0 0 0
+at 247 pad 0 -79 0
+at 271 pad 0 0 80
+at 276 pad 0 -74 0
+at 288 pad 49152 0 0
+at 289 pad 0 0 0
+at 340 pad 0 -46 80
+at 355 pad 0 -79 0
+at 386 pad 0 0 80
+at 405 pad 0 11 80
+at 423 pad 0 -64 80
+at 437 pad 0 56 80
+at 449 pad 0 75 0
+at 464 pad 0 80 80
+at 471 pad 0 0 0
+at 479 pad 0 77 0
+at 504 pad 0 0 80
+at 510 pad 0 79 0
+at 527 pad 49152 0 0
+at 528 pad 0 0 0
+at 549 pad 0 45 80
+at 564 pad 0 24 80
+at 594 pad 0 -80 0
+at 611 pad 0 -80 80
+at 625 pad 0 80 80
+at 646 pad 0 0 0
+at 654 pad 0 79 0
+at 674 pad 0 0 80
+at 682 pad 0 78 0
+at 705 pad 0 8 80
+at 733 pad 0 -77 80
+at 751 pad 0 80 80
+at 760 pad 0 -77 0
+at 766 pad 49152 0 0
+at 767 pad 0 0 0
+at 798 pad 0 12 80
+at 822 pad 0 14 80
+at 846 pad 0 0 0
+at 854 pad 0 79 0
+at 885 pad 0 0 80
+at 893 pad 0 -77 0
+at 913 pad 0 -10 80
+at 942 pad 0 -55 80
+at 953 pad 0 79 0
+at 967 pad 0 49 80
+at 983 pad 8194 80 0
+at 998 pad 8194 68 0
+at 999 pad 8194 0 0
+at 1001 pad 8193 0 -80
+at 1006 pad 8193 -80 -80
+at 1007 pad 0 -80 80
+at 1011 pad 0 0 80
+at 1037 pad 0 80 0
+at 1040 pad 0 0 0
+at 1042 pad 0 -78 0
+at 1043 pad 0 0 0
+at 1044 pad 0 -80 0
+at 1045 pad 0 0 0
+at 1046 pad 0 -77 0
+at 1047 pad 0 0 0
+at 1048 pad 0 -63 0
+at 1049 pad 2 0 0
+at 1051 pad 2 80 0
+at 1055 pad 8193 80 0
+at 1058 pad 1 80 0
+at 1061 pad 0 0 0
+at 1063 pad 0 -72 0
+at 1064 pad 256 0 0
+at 1065 pad 0 0 0
+at 1071 pad 256 0 0
+at 1072 pad 0 0 0
+at 1077 pad 8192 80 -80
+at 1079 pad 8192 0 -80
+at 1083 pad 8193 0 -80
+at 1084 pad 8193 -80 -80
+at 1086 pad 8193 -73 -80
+at 1087 pad 8193 -62 -80
+at 1088 pad 8193 -63 -80
+at 1089 pad 1 0 -80
+at 1090 pad 1 -80 -80
+at 1092 pad 1 0 -80
+at 1093 pad 1 -80 -80
+at 1095 pad 1 -77 -80
+at 1096 pad 1 -70 -80
+at 1097 pad 1 -68 -80
+at 1098 pad 1 -70 -80
+at 1099 pad 1 -75 -80
+at 1100 pad 1 -65 -80
+at 1101 pad 0 -65 -80
+at 1102 pad 0 0 -80
+at 1103 pad 0 -80 -80
+at 1104 pad 0 -70 -80
+at 1105 pad 0 0 -80
+at 1106 pad 0 -70 -80
+at 1107 pad 0 0 0
+at 1109 pad 0 -72 0
+at 1110 pad 0 0 0
+at 1112 pad 0 -60 0
+at 1113 pad 0 0 0
+at 1115 pad 0 -78 0
+at 1116 pad 0 0 0
+at 1118 pad 0 -80 0
+at 1119 pad 0 43 80
+at 1129 pad 0 44 80
+at 1138 pad 0 0 0
+at 1146 pad 0 80 0
+at 1176 pad 0 0 80
+at 1183 pad 0 -78 0
+at 1194 pad 0 -8 80
+at 10 shot title
+at 600 shot pitchfork
+at 1000 shot flare-gun
+at 1018 shot pain
+at 1066 shot skull-key
+at 1110 shot tnt

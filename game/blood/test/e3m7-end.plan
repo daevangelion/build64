@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (E3M7 played to its exit: the pilot plan of e3m7-end.route); see game/blood/LICENSE.
+# blood-trace --data DATA --pilot game/blood/test/e3m7-end.plan prints the pad events of
+# e3m7-end.route (forked lookahead trials, deterministic).
+# E3M7 is episode 3's last level (no EndingA): its normal exit ends the episode.
+# session 2 god: skill 2, god mode with every weapon, full ammunition and armour from map start.
+# What sends the exit: Cerberus 163's death sends channel 114 (two heads, then one); one-way
+# switch 187 (rx 114) switches off after its wait and sends the normal exit, channel 4.
+# The way to Cerberus: pillars 39-42 (z motion, rx 100) close the pit, sector 125, around his
+# platform, sector 45. Switches 146, 147, 148 and 143 (channels 107, 108, 109, 106) each count
+# once on combination switch 152 (channel 110, goal 4); at 4 it sends channel 111: sector 118
+# sends channel 100 and the pillars come down to steps.
+map e3m7
+ticks 3750
+session 2 god
+arm 8
+# a running jump off the start ledge (sector 13) into the corridor, sector 1
+face 0 -6000
+pad 0 0 80 8
+pad 49152 0 80 3
+pad 0 0 80 8
+# north and west along the corridor (1, 9, 8, 7, 6, 5, 12, 36) to the hub, sector 47
+goto 0 -5120
+goto -152 -6737
+goto -735 -8243
+goto -1718 -9547
+goto -3005 -10521
+goto -4519 -11111
+goto -6144 -11264
+goto -7680 -11264
+goto -8192 -11264
+goto -12288 -11264
+goto -12800 -11264
+goto -17600 -11264 128
+# the door, sector 48
+face -18400 -11264
+use
+wait 40
+goto -17920 -11264
+goto -18432 -11264
+# the south ring (51, 91, 92, 90, 52, 54, 53, 72, 73, 119-121) west to sector 71: switch 146
+goto -19392 -9728
+goto -21088 -4864
+goto -23744 -2976
+goto -27776 -1920
+goto -29568 -1920
+goto -31872 -1920
+goto -32448 -2176
+goto -33792 -1920
+goto -34304 -1920
+goto -35200 -1850 128
+wait 15
+face -35739 -1831
+wait 3
+face -35739 -1831
+use
+wait 5
+# up the stair ring (74, 75, 77, 76, 82, 81, 78, 87, 86, 83, 84, 85, 79, 80, 88) to 89, 113
+# and 114: switch 147
+goto -35072 -1024
+goto -34944 -576
+goto -34560 -128
+goto -33984 128
+goto -33280 256
+goto -32256 128
+goto -31616 256
+goto -30720 256
+goto -29760 384
+goto -28864 448
+goto -27712 384
+goto -26880 256
+goto -25536 320
+goto -24576 -256
+goto -23424 -768
+goto -22912 -1024
+goto -19584 -3200
+goto -17280 -5952
+goto -16480 -7900 128
+wait 15
+face -16510 -8388
+wait 3
+face -16510 -8388
+use
+wait 5
+# back through 113 and 89, down to the ring (92), north through 91, 51, 63 and 33 to the lift,
+# sector 32: used, it rises to 59 and 65: switch 148
+goto -17280 -5952
+goto -19584 -3200
+goto -21920 -3136
+goto -21088 -4864
+goto -19392 -9728
+goto -19392 -12800
+goto -18496 -14176
+goto -17600 -14100 192
+wait 10
+use
+wait 60
+goto -17500 -15400
+goto -18300 -17000
+goto -19800 -19300 128
+wait 15
+face -20235 -19581
+wait 3
+face -20235 -19581
+use
+wait 5
+# over 60 down to the north ring (62, 61, 58, 57, 56) west to sector 55: switch 143, the
+# fourth: channel 100 follows
+goto -19392 -17504
+goto -19648 -17248
+goto -21120 -17696
+goto -27776 -20608
+goto -29568 -20608
+goto -30080 -20608
+goto -31872 -20608
+goto -33300 -20600 128
+wait 15
+face -33788 -20608
+wait 3
+face -33788 -20608
+use
+wait 5
+# back to 56, through 123 down into the pit (125) north of pillar 40, east round it, and wait
+# east of the pillars until they are down
+goto -31872 -20608
+goto -30848 -19456
+goto -29440 -18900 192
+goto -28000 -18950 192
+goto -27000 -17500
+goto -26800 -14000
+goto -26600 -10400
+wait 200
+# west over pillar 42 to Cerberus's platform, sector 45
+goto -28500 -10400
+goto -31000 -10400
+goto -33000 -10400
+# Cerberus 163: the two-headed form, then the one-headed one
+fight 163 4000 30
+wait 30
+fight 163 4000 30
+wait 200

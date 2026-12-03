@@ -1,0 +1,166 @@
+SPDX-License-Identifier: MIT
+build64 cache-trace ares (against ares d9117003, applied after the shared checkout's
+local-tree modifications); see tools/ares/README.md and tools/layout/README.md.
+
+diff -r a/ares/n64/cpu/cpu.hpp b/ares/n64/cpu/cpu.hpp
+--- a/ares/n64/cpu/cpu.hpp
++++ b/ares/n64/cpu/cpu.hpp
+@@ -108,6 +108,10 @@
+     u32  segment[8];  //512_MiB chunks
+   } context{*this};
+ 
++  //M1Frame diagnostic switches: no miss penalty (never shipped)
++  static auto diagNoICache() -> bool { static const bool v = getenv("B64_DIAG_NO_ICACHE") != nullptr; return v; }
++  static auto diagNoDCache() -> bool { static const bool v = getenv("B64_DIAG_NO_DCACHE") != nullptr; return v; }
++
+   //icache.cpp
+   struct InstructionCache {
+     CPU& self;
+@@ -118,7 +122,7 @@
+     auto step(u64 vaddr, u32 paddr) -> void {
+       auto& line = this->line(vaddr);
+       if(!line.hit(paddr)) {
+-        self.step(48 * 2);
++        self.step(CPU::diagNoICache() ? 2 : 48 * 2);
+         line.valid = 1;
+         line.tag   = paddr & ~0x0000'0fff;
+       } else {
+@@ -168,14 +172,14 @@
+     struct Line {
+       auto hit(u32 paddr) const -> bool { return valid && tag == (paddr & ~0x0000'0fff); }
+       auto fill(u32 paddr, CPU& cpu) -> void {
+-        cpu.step(48 * 2);
++        cpu.step(CPU::diagNoICache() ? 2 : 48 * 2);
+         valid = 1;
+         tag   = paddr & ~0x0000'0fff;
+         cpu.busReadBurst<ICache>(tag | index, words);
+       }
+ 
+       auto writeBack(CPU& cpu) -> void {
+-        cpu.step(48 * 2);
++        cpu.step(CPU::diagNoICache() ? 2 : 48 * 2);
+         cpu.busWriteBurst<ICache>(tag | index, words);
+       }
+ 
+@@ -300,7 +304,82 @@
+   auto devirtualizeDebug(u64 vaddr) -> u64;
+ 
+   auto fetch(PhysAccess access) -> maybe<u32>;
++  //RenderPerf diagnostic (never shipped): every 32-byte line entered, from
++  //the entry of B64_ITRACE_START to that of B64_ITRACE_STOP, in the frames
++  //(0-based, ascending, comma separated) of B64_ITRACE_FRAMES; 0xffffffff
++  //before each frame. B64_DTRACE: the D-cache fills (line | 1 for a
++  //write-back) and the PC of each, in the same frames.
++  //B64_XTRACE (alone or with the others): one stream of both, in program
++  //order: an I-line entered as its virtual address (low 5 bits 0), a cached
++  //data access as its physical 16-byte line | 2 (| 1 for a write); repeats
++  //of one data line are one record until a write follows reads.
++  struct Trace { FILE* f = nullptr; FILE* d = nullptr; FILE* a = nullptr; FILE* x = nullptr; u32 start = 0, stop = 0, want[64] = {}, nwant = 0, next = 0, seen = 0, last = ~0u, alast = ~0u, xlast = ~0u; bool on = false; };
++  static auto trace() -> Trace& {
++    static Trace t = [] {
++      Trace r;
++      const char* p = getenv("B64_ITRACE");
++      const char* x = getenv("B64_XTRACE");
++      if(p || x) {
++        if(p) r.f = fopen(p, "wb");
++        if(x) r.x = fopen(x, "wb");
++        if(auto q = getenv("B64_DTRACE")) r.d = fopen(q, "wb");
++        if(auto q = getenv("B64_ATRACE")) r.a = fopen(q, "wb");
++        r.start = strtoul(getenv("B64_ITRACE_START"), nullptr, 16);
++        r.stop = strtoul(getenv("B64_ITRACE_STOP"), nullptr, 16);
++        for(const char* s = getenv("B64_ITRACE_FRAMES"); s && *s && r.nwant < 64; ) {
++          char* e; r.want[r.nwant++] = strtoul(s, &e, 10); s = *e ? e + 1 : e;
++        }
++      }
++      return r;
++    }();
++    return t;
++  }
++  static auto dtrace(u32 line, u32 pc) -> void {
++    auto& t = trace();
++    if(t.on && t.d) { u32 r[2] = {line, pc}; fwrite(r, 4, 2, t.d); }
++  }
++  //B64_ATRACE: every cached data access, as its 16-byte line | 1 for a
++  //write; consecutive accesses to one line are one record (writes OR'd).
++  static auto daccess(u32 paddr, u32 write) -> void {
++    auto& t = trace();
++    if(t.on && t.x) {
++      u32 r = (paddr & ~15u) | 2u | write;
++      if((t.xlast | 1u) != (r | 1u) || (write && !(t.xlast & 1u))) { fwrite(&r, 4, 1, t.x); t.xlast = r; }
++    }
++    if(!t.on || !t.a) return;
++    u32 l = paddr & ~15u;
++    if((t.alast & ~15u) == l) { t.alast |= write; return; }
++    if(t.alast != ~0u) fwrite(&t.alast, 4, 1, t.a);
++    t.alast = l | write;
++  }
+   auto jitFetch(u64 vaddr, u32 addr) -> void {
++    auto& t = trace();
++    if(t.f || t.x) {
++      u32 v = (u32)vaddr;
++      if(!t.on && v == t.start) {
++        if(t.next < t.nwant && t.seen == t.want[t.next]) {
++          t.on = true; ++t.next; u32 m = ~0u; if(t.f) fwrite(&m, 4, 1, t.f); t.last = ~0u;
++          if(t.x) { fwrite(&m, 4, 1, t.x); t.xlast = ~0u; }
++          if(t.d) { u32 r[2] = {~0u, ~0u}; fwrite(r, 4, 2, t.d); }
++          if(t.a) { if(t.alast != ~0u) fwrite(&t.alast, 4, 1, t.a); t.alast = ~0u; u32 m2 = ~0u; fwrite(&m2, 4, 1, t.a); }
++        }
++        ++t.seen;
++      } else if(t.on && v == t.stop) {
++        t.on = false;
++        if(t.a && t.alast != ~0u) { fwrite(&t.alast, 4, 1, t.a); t.alast = ~0u; }
++        if(t.next >= t.nwant) {
++          if(t.f) { fclose(t.f); t.f = nullptr; }
++          if(t.x) { fclose(t.x); t.x = nullptr; }
++          if(t.d) { fclose(t.d); t.d = nullptr; }
++          if(t.a) { fclose(t.a); t.a = nullptr; }
++        }
++      }
++      if(t.on && (v >> 5) != t.last) {
++        t.last = v >> 5; u32 l = v & ~31u;
++        if(t.f) fwrite(&l, 4, 1, t.f);
++        if(t.x) fwrite(&l, 4, 1, t.x);
++      }
++    }
+     icache.jitFetch(vaddr, addr, *this);
+   }
+   template<u32 Size> auto busWrite(u32 address, u64 data) -> void;
+diff -r a/ares/n64/cpu/dcache.cpp b/ares/n64/cpu/dcache.cpp
+--- a/ares/n64/cpu/dcache.cpp
++++ b/ares/n64/cpu/dcache.cpp
+@@ -3,7 +3,8 @@
+ }
+ 
+ auto CPU::DataCache::Line::fill(u32 paddr) -> void {
+-  cpu.step(40 * 2);
++  cpu.step(CPU::diagNoDCache() ? 0 : 40 * 2);
++  CPU::dtrace(paddr & ~15u, (u32)cpu.ipu.pc);
+   valid  = 1;
+   dirty  = 0;
+   tag    = paddr & ~0x0000'0fff;
+@@ -12,7 +13,8 @@
+ }
+ 
+ auto CPU::DataCache::Line::writeBack() -> void {
+-  cpu.step(40 * 2);
++  cpu.step(CPU::diagNoDCache() ? 0 : 40 * 2);
++  CPU::dtrace((tag | index) | 1u, (u32)cpu.ipu.pc);
+   dirty = 0;
+   cpu.busWriteBurst<DCache>(tag | index, words);
+ }
+@@ -48,6 +50,7 @@
+ 
+ template<u32 Size>
+ auto CPU::DataCache::read(u64 vaddr, u32 paddr) -> u64 {
++  CPU::daccess(paddr, 0);
+   auto& line = this->line(vaddr);
+   if(!line.hit(paddr)) {
+     if(line.valid && line.dirty) line.writeBack();
+@@ -72,6 +75,7 @@
+ 
+ template<u32 Size>
+ auto CPU::DataCache::write(u64 vaddr, u32 paddr, u64 data) -> void {
++  CPU::daccess(paddr, 1);
+   auto& line = this->line(vaddr);
+   if(!line.hit(paddr)) {
+     if(line.valid && line.dirty) line.writeBack();

@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (E1M7 played to its exit: the pilot plan of e1m7-end.route); see game/blood/LICENSE.
+# blood-trace --data DATA --pilot game/blood/test/e1m7-end.plan prints the pad events of
+# e1m7-end.route (forked lookahead trials, deterministic).
+# E1M7 is episode 1's last level (no EndingA): its normal exit ends the episode.
+# session 2 god: skill 2, god mode with every weapon, full ammunition and armour from map start
+# (the two gargoyles take bullets at 10 and 48 of 256: the fight is with the tesla cannon).
+map e1m7
+ticks 1150
+session 2 god
+weapon 4
+# up the west stairs (sectors 3, 18, 17, 16, 15, 14, 6) to the south-west balcony, sector 9
+goto 3200 10368
+goto 640 12928
+goto -2880 16576
+goto -4352 18048
+goto -4352 20480
+goto -4352 25600
+goto -3776 28096
+goto -2112 29760
+goto 300 31700 128
+# a running jump from the balcony onto the pillar ring (sector 12) and the altar (sector 29): entering
+# the altar sends channel 100, which wakes the gargoyles and lowers the bridge, sector 37
+face 2800 28400
+pad 0 0 80 6
+pad 49152 0 80 3
+pad 0 0 80 30
+wait 20
+arm 8
+# the flesh gargoyle 93, then the stone gargoyle 183; both deaths (channel 109) complete the
+# combination switch 175 (channel 106), whose toggle switch 109 sends the normal exit (channel 4)
+fight 93 2400 30
+fight 183 3000 30
+wait 60

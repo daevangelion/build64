@@ -1,0 +1,296 @@
+# Native format: sound effects (SFXT, SFXB) and the mixer
+
+Status: revision 2 (SndPerf, 2026-11-19: 11,025 Hz output, 22,050 Hz
+samples stored at half rate, event-driven read planning; revision 1 Audio,
+2026-11-18). Clean side. Reader: `engine/snd/snd.c`;
+writer: `tools/cook/n64_snd.py` (codec in `tools/cook/n64_adpcm.c`). Source
+format: `src-sound.md`. Music: `n64-music.md`. Measured numbers come from
+the cook's reports, host runs and ares runs at 4 MiB through
+`test/run/m4.sh`; evidence under `$B64_WORK/evidence/m4/Audio/`.
+
+All words big endian. Sections are 16-byte aligned and padded to 16
+(architecture 4.4). Pack ids: 5 SFXT (resident), 6 SFXB (streamed), 7 MUSD,
+8 MUSB. `python3 -m tools.cook.n64_pack ... --sound` adds all four.
+
+## 1. Decisions and their measurements
+
+**Revision 2: output at 11,025 Hz** (D7/D17: sound need not match the
+original sample for sample). Measured on ares at 4 MiB, same `m4-bench`
+scene (8 voices of the 22,050 Hz class + music), audio CPU per 1/30 s of
+output: revision 1 4.26 ms mixing (2.60 decode, 1.26 resample/add) plus
+2.26 ms of read planning not counted then; revision 2 **1.89 ms in all**
+(worst tick 2.73 ms, worst buffer 1.27 ms). In the e4m5 combat frame of
+tick 302 (the audio's time inside that render frame, counted by an
+instrumented build): 24 % before, 13 % after (section 8). What it costs in
+sound: nothing above 5.5 kHz (2.1 % of the bench output's energy, 0.4 % of
+the burst's, 0.1 % of the music's), no more zero-order-hold images of the
+11,025 Hz effects; 22,050 Hz samples are low-passed in the cook, not
+aliased. Cart: effects 15,561,312 -> 10,963,024 B (69.7 % of the row),
+music 14,231,488 -> 12,069,440 B (`n64-music.md`).
+
+**Codec B64A on the engine's CPU mixer**, not the SDK's VADPCM on its RSP
+mixer. Same cost scene on ares at 4 MiB (`m4-bench`: eight effects of the
+22,050 Hz class at once for 15 s plus one music stream), per 30 Hz tick:
+
+| candidate | CPU mean / worst | RSP | audio pool | allocations after boot |
+|---|---:|---:|---:|---:|
+| (a) SDK mixer (`mixer_try_play`), VADPCM 4-bit from audioconv64, rings allocated at boot, rspq buffers in the GPU row | 3.37 / 4.98 ms | >= 1.46 ms (high-priority rounds waited for at once; lower bound) | 124,608 B in 14 boot allocations | 0 |
+| (b) engine CPU mixer, B64A 4-bit | 4.26 / 5.49 ms (4.13 / 5.38 in the final gate run) | 0 | 86,224 B in 3 boot allocations | 0 |
+
+(b) costs less in total (CPU + RSP; the RSP also sets up the renderer's
+triangles), holds 38 KiB less of the audio row, and decodes identically on
+host and cart (the host's WAV is the cart's output; the engine's decode and
+mix were checked sample for sample against the cook's decoder). (a) as
+measured is commit 181bc66 (`plat/n64/snd-rsp.c`), removed since.
+
+**4-bit effects at source rates.** SNR / segmental SNR (dB) of the decode
+against the source over 12 samples (6 loudest, 6 most sibilant), evidence
+`quality/quality.txt` with source and decoded WAVs per sample:
+
+| | 4-bit | 3-bit |
+|---|---:|---:|
+| B64A | 24.7 / 26.4 | 18.7 / 19.3 |
+| VADPCM (audioconv64, dithered) | 23.1 / 23.3 | 15.8 / 16.6 |
+
+Worst case `BLODSPT2` (35 % of samples at full scale): B64A 23.7 / 16.6 dB at
+4 / 3 bits, VADPCM 15.6 / 5.8. 4-bit fits the row: **SFXT 31,728 B + SFXB
+15,529,584 B = 15,561,312 B, 98.9 % of 15 MiB** (3-bit would be 12,111,456 B,
+77.0 %).
+
+## 2. Codec B64A
+
+A frame is 16 mono samples: one header byte `filter << 4 | shift` (filter
+0-4; shift 0-12 at 4 bits, 0-13 at 3 bits), then the 16 residuals packed
+most significant bit first (4-bit: 8 bytes, frame 9 B; 3-bit: 6 bytes,
+frame 7 B). Filters (k0, k1): (0,0) (60,0) (115,-52) (98,-55) (122,-60).
+With r the signed residual and h1, h2 the two previous outputs (0 at the
+first sample of a sample or track):
+
+    x = ((r * 4096) >> shift) + ((h1*k0 + h2*k1 + 32) >> 6)    4-bit
+    x = ((r * 8192) >> shift) + ((h1*k0 + h2*k1 + 32) >> 6)    3-bit
+    x clamped to int16; h2 = h1; h1 = x
+
+(`>>` arithmetic.) The encoder tries every (filter, shift) per frame with
+the decoder in the loop and keeps the least squared error. Source PCM is
+`(b - 128) << 8`. Size is that of 4-bit VADPCM without its 128-byte
+codebook per sample.
+
+## 3. SFXT (resident) and SFXB
+
+SFXT header, 32 B: `"SFXT"`, version 2, codec 2, bits (4), effect count E,
+sample count S, loop count L, resident bytes. Then:
+
+- E effect entries, 16 B, ids strictly increasing, **every** SFX record of
+  sounds.rff: u16 id, u16 sample (0xFFFF: dangling), u16 base rate (11,025
+  or 22,050 from `format`), u16 relVol, u32 pitch (16.16, the record's), u16
+  loop index (0xFFFF none), u16 0.
+- S sample entries, 16 B: u32 offset in SFXB (multiple of 16), u32 0, u32
+  stored samples, u8 rate shift (0 or 1), u8 0, u16 flags (bit 0 resident).
+  A sample is stored at its records' rate >> shift: shift 1 when **every**
+  record using it is a 22,050 Hz one (the cook low-passes it below 5.1 kHz,
+  a 95-tap Kaiser-windowed sinc in integers, and keeps every second sample:
+  ceil(n / 2) stored samples); shift 0 when any record plays it at 11,025
+  Hz. A voice plays at entry rate x pitch >> shift.
+- S u32 source bytes (the RAW length: `eng_snd_sample_bytes`), padded to 16.
+- L loop entries, 32 B: u32 loop start (stored samples: the record's start
+  >> shift), 12 B zero, i16 h1, i16 h2: the decoder history before the
+  frame holding the loop start, 12 B zero. A loop replays from that frame
+  and skips `start & 15` samples.
+
+SFXB: each stored sample's frames from its offset, padded to 16. The engine
+checks every entry at boot (offsets, spans inside SFXB, shift at most 1,
+reserved zeros, ids ordered, loop starts inside their samples) and fails
+naming the entry; it refuses version 1 tables.
+
+Data rules (src-sound.md): the 14 dangling ids (23, 108, 109, 154, 204,
+205, 264, 800, 801, 1301, 2202, 4023, 4024, 7009) have entries with sample
+0xFFFF: play returns -1 and counts `dangling`; `eng_snd_sample_bytes` is -1.
+A RAW used by several ids is stored once; `3014` and `44`, played at 11,025
+and 22,050 Hz, are one sample each with two entries (the rate belongs to
+the entry; both keep shift 0). 941 entries, 787 samples (267 at shift 1),
+28 loops. Unreferenced RAWs and the LOGO/GT WAVs are not stored.
+
+## 4. Streaming (architecture 4.4, D17)
+
+Everything streams except a resident set. A stream reads its frames by
+**pieces of 1008 bytes** (112 frames of 9 B, 144 of 7 B, a multiple of 16:
+no piece splits a frame) into **four slots**: the piece playing and the
+three after it (after the last piece, the loop's), every missing one asked
+for at once, every stream's nearest missing piece before anyone's next one,
+at most 6 audio reads in `engine/io`'s queue (it holds 16; the tile cache
+keeps up to 8). A slot whose read is in flight is never reused. Three ahead:
+the output keeps playing while the frame loop is busy (section 6), so the
+lookahead (at least 3 x 1,008 B: 488 ms of a sample stored at 11,025 Hz,
+244 ms of one kept at 22,050) covers a slow tick; with one read in flight
+and three slots, the 39.6 ms ticks of gameplay starved nothing but the 128
+ms-state-hash ticks of play scenes did.
+
+Planning is event-driven: a stream's reads are looked at only when it
+starts, loops, reaches the first frame of its next piece, or had a read
+refused, and the pump does that work at most every 2 ms and only while a
+read is in flight (it polls just those, at most 6) or something is to plan.
+Planning all nine streams four times every 2 ms, as revision 1 did, cost
+120-150 us a time with the interrupts off: 6 % of a render frame.
+
+Reads go through `engine/io` at the head of its queue
+(`b64_io_submit_first`). Audio's allowance is **8 KiB per 1/30 s of
+output** (rate / 30 frames): a credit that grows with the output played, not per
+tick, because streams consume by time and a tick can last several 1/30 s;
+it holds at most three allowances (24 KiB), and `engine/io` still bounds
+every frame to 32 KiB (the tile cache takes at most 24 KiB of it). A cut
+allowance below one piece still accrues to one piece (the starved controls
+read, slowly). A voice starts when its first piece is in; a stream whose
+next frame has not arrived after it started is an **underrun** (counted per
+mix; the voice holds its place). The report gives each read's time from
+submit to seen done (`read_us_mean/max`).
+
+Resident rule (cook): samples whose ids are played by QAV or SEQ frames
+(weapons, actor animations: the most frequent), encoded <= 4,032 B, by
+number of referencing resources then size, up to 40 KiB. On this data that
+is **3 samples, 5,088 B** (only 10 sound ids are referenced by QAV/SEQ
+frames); they are stored first in SFXB and read at boot.
+
+## 5. Voices, rules, 3D
+
+8 voices (`B64_SND_VOICES`), plus the music stream. The voice rule: a free
+voice if any; otherwise the voice of lowest priority is taken if its
+priority is not above the new sound's (ties: the oldest), else the new
+sound is refused (`refused`). Priority = loudness (the larger channel gain)
++ 65,536 for every non-ambient voice. Ambient voices go first.
+
+3D (`ENG_SND_3D`): the original's rule, src-sound.md section 3: with dx, dy
+shifted right by 4 and dz by 8, r = isqrt(dx^2+dy^2+dz^2), d = max(64,
+(r>>2)+(r>>3)), volume = relVol*80/d; non-3D volume = relVol*80; both
+clamped to 255. Pan: the source direction against the listener's right
+(Build angle + 512), Q14; the far channel keeps at least 30 % (gain *
+(1 - 0.7 * |pan|)). Gains are Q12 (volume * 16 * master / 255).
+`ENG_SND_RAWVOL` (the game's ambient generators, which compute the final
+volume themselves): the volume is that 0..255 value, centred, with no relVol
+scaling and no attenuation; `eng_snd_set_volume` keeps the scale. Loops: the
+record's loopStart, only with an owner (the original's rule);
+`ENG_SND_LOOPALL` loops the whole sample from 0 whatever the record says
+(owner required); ambient sources loop from 0 when their record has no loop.
+
+Ambient sources (`eng_snd_ambient`): up to 32; per tick, full volume within
+`near`, linear to 0 at `far` (Build units, z scaled by 1/16); an audible
+source without a voice starts one, an inaudible one gives its voice back.
+
+## 6. Mixer and output
+
+Output **11,025 Hz** stereo in AI buffers of 224 frames (20.3 ms; revision 1
+mixed at 22,050 Hz, section 1). Rates are computed against the nominal
+11,025 Hz (the DAC runs at 11,023: 0.02 % pitch), so every stored effect
+and the music play at the exact step 1, a 22,050 Hz sample kept at its rate
+(the two-rate samples) at step 2, and pitched sounds at any step below 6.
+Per mix and stream: decode every source sample the buffer needs into one
+run, whole frames at a time as far as the piece holding them goes
+(decoded samples not yet reached wait in the stream), then one resampling
+loop (nearest sample; steps 1 and 2 have their own loops, step 1 unrolled)
+multiplies by the gain and adds into a centre bank and, for a panned voice
+in the same pass, the right-minus-left bank. A voice whose gains are both
+0 is decoded and advanced but not added. Output = bank >> 13 (-6 dB per
+full-scale voice), clamped; clipped frames are counted (the 16-effect
+burst of full-volume records clips: 412 frames on the host).
+
+**Feeding the AI (cart, `plat/n64/snd.c`).** The frame loop mixes ahead into
+a ring of two premixed buffers (`b64_snd_pump`, interrupts on: from the idle
+wait and from the renderer's collect and submit loops, beside their
+`b64_io_pump`). The renderer calls it hundreds of times a frame and evicts
+its code between calls, so the pump looks at the ring at most once a
+millisecond (the early return is two cache lines of code) and plans reads
+as section 4 says. The AI
+interrupt (the SDK's buffer callback) hands the AI the oldest premixed
+buffer, an 896-byte copy. If the frame loop has fallen behind by the ring
+plus the AI's two buffers (about 80 ms: a map load, the state hash of a
+play scene) the interrupt mixes the buffer itself, so the output never
+stops. The frame loop's changes to the voices happen with interrupts off
+(`sys_snd_lock`). It mixes with interrupts on while a premixed buffer is
+waiting (the next interrupt takes that one); with the ring empty it is late
+and the next interrupt may need the buffer it is mixing, so it mixes that
+one with interrupts off, as the interrupt would. Buffers mixed with
+interrupts off are counted (`late`, `late_ticking` after the first tick):
+for up to 3 ms they hold off the VI's vblank handler (ares prints "VI
+WARNING ... outside of vblank period"; the picture may change a field
+late). An interrupt that finds the frame loop mixing with nothing waiting
+would play silence and count an underrun (`collisions`; none measured).
+Output latency, mix to DAC: at most four buffers, 896
+frames (81 ms). Output underruns are read from the AI status busy bit
+(bit 30) when the AI asks for a buffer: an idle AI while the engine runs is
+a gap. If interrupts were off longer than the AI's queue, the pump (within
+a millisecond) restarts the AI (`restarts`, also an underrun).
+
+Why: the first cart output mixed only in the frame loop's idle wait into
+three AI buffers (61 ms). Play scenes on ares then underran on almost every
+tick (`m4-play` with the hash on every tick: 449 in 450 ticks;
+`m5-straight`: 531 in 576): their ticks last 130-170 ms, the state hash of
+every tick alone 128 ms (measured: game tick 3.6 ms, draw 10.5 ms). Without
+the hash a gameplay tick lasts 35-40 ms, close to what a full three-buffer
+queue holds: 10 underruns in 450 ticks. Now: 0 in both (section 8).
+
+## 7. Memory (audio row, 128 KiB)
+
+One boot arena plus the output's own buffers, nothing after boot:
+
+| part | bytes |
+|---|---:|
+| SFXT | 31,728 |
+| MUSD | 160 |
+| resident samples | 5,088 |
+| voice slots 8 x 4 x 1,008 | 32,256 |
+| music slots 4 x 4,032 | 16,128 |
+| mixer banks 2 x 256 x 4, decode run | 2,048 + 3,168 |
+| **arena** | **90,576** |
+| cart: SDK AI buffers, two premix buffers, allocation headers | 4,832 |
+| **audio pool peak, cart** | **95,408** of 131,072 (revision 1: 101,936) |
+
+## 8. Gate (`test/run/m4.sh [--ares]`)
+
+Scenes drive the service through drivers linked with
+`B64_SCENE_TEST_SOURCES=engine/snd/scene-NAME.c` (checks in
+`test/run/m4-checks.py`):
+
+| scene | what | checks |
+|---|---|---|
+| m4-burst | 16 effects of 1-3 s in one tick, then 4 distant ones | the rule's counts: plays 16, stolen 8, refused 4, ended 8; no underrun |
+| m4-ambient | a looping ambient walked into and out of; an owner loop ended by `eng_snd_end_loop` | one start and one stop, loops taken, the tagged loop ends; no underrun |
+| m4-music | track 9 near its end (seam), change to 3, same request again | starts 2, changes 1, loops 1; no underrun |
+| m4-bench | 8 x 22,050 Hz effects + music, 15 s | cost per tick; no underrun |
+| m4-play | gameplay: game/blood on e1m1 from scripted input (walk, turn, fire), 15 s, `hash every 0` (the state hash only on the last tick) | no stream, music or AI underrun |
+| m4-starve | m4-bench with the read allowance cut to 256 B per 1/30 s | must fail its underrun checks (negative control) |
+| m4-playstarve | m4-play with the allowance cut to 128 B per 1/30 s | must fail its underrun checks (negative control) |
+
+Every scene: AI underruns 0 (cart), audio reads <= 24 KiB per tick, audio
+pool peak within the row. Host runs write their output to WAV in the
+evidence directory.
+
+Measured on ares at 4 MiB (`m4.sh --ares`, branch m4-audio-fix): mixer and
+decode per 1/30 s of output (mean) and per tick (worst); `late` = buffers
+the AI interrupt had to mix (all of them during the map load, and 5 at the
+last tick's state hash of m4-play):
+
+| scene | mix + decode | tick | stream / AI underruns | late (ticking) | reads per tick, peak | read time mean / max |
+|---|---:|---:|---:|---:|---:|---:|
+| m4-burst | 0.75 / 3.17 ms | 33.3 ms | 0 / 0 | 2 (0) | 24,192 B | 1.9 / 2.8 ms |
+| m4-ambient | 0.76 / 1.47 ms | 33.3 ms | 0 / 0 | 2 (0) | 6,048 B | 1.9 / 2.2 ms |
+| m4-music | 0.64 / 0.94 ms | 33.3 ms | 0 / 0 | 2 (0) | 20,160 B | 2.3 / 6.3 ms |
+| m4-bench | 4.20 / 5.47 ms | 33.3 ms | 0 / 0 | 2 (0) | 22,176 B | 1.9 / 6.8 ms |
+| m4-play | 2.33 / 9.93 ms | 39.8 ms | 0 / 0 | 228 (6) | 18,464 B | 6.7 / 140.8 ms |
+| m4-starve (control) | | | 114 effects: fails as required | | | |
+| m4-playstarve (control) | | | 195 effects: fails as required | | | |
+
+Outside the gate, `m5-straight` (the front end into E1M1, state hash on
+every game tick, 157 ms ticks): as merged 531 AI underruns in 576 ticks;
+now 0 AI, 0 stream and 0 music underruns, with 3,336 of 4,451 buffers mixed
+late (the AI interrupt or the late frame loop) and 174 late VI handlers
+(as merged: 0). Mix cost there 1.48 ms per 1/30 s of output.
+
+The tile cache's stand-ins in m4-play are the same with and without the
+sound sections (37 stand-in frames of 450), so audio's catch-up reads (up
+to 24 KiB after a long tick, ahead of the tile reads in `engine/io`) did
+not delay the tiles measurably there.
+
+Start latency of an effect: the first piece's read (m4-play: at most 896
+output frames, 41 ms) plus the output ring (at most 1,792 frames, 81 ms).
+The VI reported its vblank handler late 8 times in m4-play: 2 during the map
+load and 6 at the last tick's 128 ms state hash, none while the game ticked
+(the output as merged: 0, and 449 underruns).

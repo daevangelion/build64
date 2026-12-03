@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+# The view effects through the production path (game_view, eng_msg ->
+# b64_render_frame, the 2D layer, engine/ui/msg.c), with the engine's
+# synthetic test game (B64_TEST=1 B64_GAME=test) standing still at e1m1's
+# start. Each D-pad down press (GAME_IN_USEITEM) moves the test game to its
+# next step (engine/test/testgame.c), each step's last frame is a picture:
+# none (the control), five messages (four shown), base palette 1 (WATER), 3
+# (SEWER), 2 (BEAST: palette 0 under its fitted rectangle), a pain tint, a
+# 30-degree roll, palette 1 with a pickup tint and the opposite roll, none
+# again; the last picture is after the messages' 600 clock units.
+# `play: shot` lines give each picture's frame time, palette loads and tint
+# rectangles (test/run/viewfx-checks.py).
+scene viewfx-test-e1m1
+start boot
+map e1m1
+ticks 180
+seed 0
+game test play
+render every-tick
+at 0 pad 0 0 0
+at 19 shot none
+at 20 pad 1024 0 0
+at 21 pad 0 0 0
+at 39 shot messages
+at 40 pad 1024 0 0
+at 41 pad 0 0 0
+at 59 shot water
+at 60 pad 1024 0 0
+at 61 pad 0 0 0
+at 79 shot sewer
+at 80 pad 1024 0 0
+at 81 pad 0 0 0
+at 99 shot beast
+at 100 pad 1024 0 0
+at 101 pad 0 0 0
+at 119 shot tint
+at 120 pad 1024 0 0
+at 121 pad 0 0 0
+at 139 shot tilt
+at 140 pad 1024 0 0
+at 141 pad 0 0 0
+at 159 shot all
+at 160 pad 1024 0 0
+at 161 pad 0 0 0
+at 175 shot after
+observe pools
+observe trace
+observe viewfx

@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# M6: a camera a few units from a portal (docs/design/render.md 1). DM1's
+# dm1-tilt route (game/blood/test) walks the player up to wall 1874, the
+# opening from sector 233 into sector 18, and at tick 160 the camera is 1
+# unit from it: the near plane (8 units) cut the whole opening off the
+# screen, the flood never entered sector 18 and the 3D view was black; at
+# tick 167 the camera is on the wall's line (the flood starts in 233, which
+# holds it) and the wall faced neither way. The poses are the route's
+# cameras at ticks 156, 157, 159, 160 and 167 (6, 4, 2, 1 and 0 units from
+# the wall), after the game's map start (B64_GAME=blood, a pack with
+# --game); without the fixes m1-poses fails with an empty picture.
+scene m6-portal-dm1
+start boot
+map dm1
+ticks 200
+seed 1
+observe pools
+observe m1-poses
+at 0 pose 26294 15098 1789 41156608 5898240 233 shot portal-6
+at 40 pose 26296 15100 1755 39190528 5898240 233 shot portal-4
+at 80 pose 26304 15102 1859 35258368 5898240 233 shot portal-2
+at 120 pose 26305 15103 588 35258368 5898240 233 shot portal-1
+at 160 pose 26305 15104 -9925 35258368 5898240 18 shot portal-0

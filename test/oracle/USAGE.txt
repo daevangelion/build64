@@ -1,0 +1,138 @@
+build64 behaviour oracle: NBlood 497385d, headless, in the vault
+=================================================================
+Owner: OracleOp (build64 M0). Dirty side only. Everything here stays in the vault.
+
+DO NOT MODIFY THIS TREE (~/.build64-dirty/oracle/). Fixtures are produced from
+it and must stay reproducible. For your own measurements COPY it:
+
+    podman unshare cp -a ~/.build64-dirty/oracle/nblood ~/.build64-dirty/notes/<YourName>/nblood
+
+and build/patch the copy (make line below). The pristine clone is
+~/.build64-dirty/src/NBlood; never build there.
+
+What is here
+------------
+  nblood/            NBlood 497385d (git archive of the clone) + the oracle patch
+                     (build64 repo: test/oracle/patches/*.patch), built in place.
+  nblood/nblood      the binary (x86-64, SDL2, classic 8-bit software renderer only)
+  nblood/source/blood/src/oracle.cpp, oracle.h    the exporters (job interpreter)
+  run-job.sh         runs one job file headless
+  run/<name>/        per-run working directories (log, no config carried over)
+  build.log          last build log
+
+Build line (from nblood/):
+  make -j12 blood NOONE_EXTENSIONS=0 USE_OPENGL=0 POLYMER=0 HAVE_GTK2=0 \
+       STARTUP_WINDOW=0 NETCODE=0 USE_LIBVPX=0 HAVE_XMP=0 HAVE_FLAC=0 \
+       USE_MIMALLOC=0 NOASM=1 RELEASE=1 LTO=0 PRETTY_OUTPUT=0 STRIP=true
+Rebuild from scratch (from the build64 repo, as the login user):
+  test/oracle/build.sh
+
+Run
+---
+  podman unshare sh ~/.build64-dirty/oracle/run-job.sh <job-file> [<run-name>]
+  B64_CRYPTIC=1 podman unshare ...   for a Cryptic Passage map (CP01..CP09, CPSL,
+                                     CPBB01..04): uses the add-on's INI and loads
+                                     its two ART files over the base game's.
+
+The job file and its outputs may live outside the vault (for example under
+$B64_WORK/tmp/<YourName>/); the `out` directory must exist or be
+creatable. The run uses SDL's dummy video and audio drivers: no window, no
+sound device. The simulation only advances on `run`; totalclock is 4 x tick;
+the wall clock is never read by the simulation. Game data comes from
+$B64_WORK/data/blood (read-only).
+
+Fixed settings: single player, vanilla switch OFF (NBlood default behaviour),
+NOONE_EXTENSIONS=0, engine compatibility mode 19960925, sprite pool 2048,
+auto-aim on, sound and music off, no cut scenes, view interpolation off,
+random seed as the game sets it at level start (from the map CRC) unless
+`seed` is given. totalclock is pinned to the tick clock (4 x ticks done).
+
+Job file: one command per line, `#` comments.
+  out <dir>                       where the following outputs go
+  vanilla <0|1>                   before `map`; default 0
+  skill <0..4>                    before `map`; default 2
+  spritepool <n>                  before `map`; sprite slots the game builds its lists over;
+                                  default 2048 (build64 D16; 4096 is the 1.21 value),
+                                  whatever `vanilla` says
+  levels <name>                   <name>.levels: episode, level, map name table
+  map <name>                      load and start a map (E1M1 ..., or a user map on the search path)
+  seed <n>                        override the game random seed (after `map`)
+  input <file>                    load an input script (see below)
+  run <n>                         advance n ticks (30 per second), consuming input lines; zeros when exhausted
+  trace <name> / endtrace         <name>.trace: one record now and one after every tick until endtrace
+  snapshot <name>                 <name>.snap: sector/wall/sprite tables, lists, globals
+  probe <name> <n> <seed>         <name>.<function>.probe: n recorded calls of each engine query function
+  info <name>                     <name>.info: counts, bounds, start position, settings
+  pic <name> <w> <h> <x> <y> <z> <ang> <horiz> <sect>
+                                  posed camera, no HUD/weapon: <name>.pix (w*h bytes, 8-bit),
+                                  <name>.rgb (256 x RGB), <name>.pose. horiz 90 is level in Blood.
+                                  z: absolute, or f<n> = n above the floor at (x,y), c<n> = n
+                                  below the ceiling. sect -1 = find it. Sizes: 320x200 and
+                                  640x400 or larger.
+  picplayer <name> <w> <h>        same, from the player's eye
+  god                             god mode (the game's cheat), after `map`
+  give                            every weapon, full ammunition, full armour (the game's cheats),
+                                  for every player
+  noexit                          level exits are counted and ignored (long sessions stay on the map)
+  autopilot <n> <seed> <file>     n ticks of generated input (wander, attack, use, weapon changes),
+                                  appended to <file> in the input-script format and run; a replay
+                                  of <file> with `input` + `run` gives the same trace
+  peaks <name>                    <name>.peaks: peaks since map start, sampled after every tick:
+                                  live sprites, sprites with an extension record, event-queue
+                                  entries, per status list; empty-pool calls; ignored exits
+  frame <name> <w> <h> <viewsize> the screen as the game draws it from the player (view, weapon,
+                                  HUD of the game's view size, messages, palette effects):
+                                  <name>.pix, .rgb (palette shown), .base.rgb, .dac.rgb, .pose
+                                  (camera as drawn), .frame (health, palette-effect values)
+  msglog <name>                   <name>.msgs: from now on, every game message as
+                                  `tick <n> <text>` (n = ticks done before the tick that posts it)
+
+Multiplayer (one process, no network code):
+  players <n> <type>              before `map`: n players (1..8), game type 0 single, 1 coop,
+                                  2 BloodBath, 3 teams; player 0 is the local one
+  netopts <m> <w> <i> <r> <ff> <k>  before `map`, required with `players`: monsters, weapons,
+                                  items, respawn, friendly fire, player keys (the game's start-game
+                                  record; values as its multiplayer menu)
+  inputp <p> <file>               input script of player p (1..n-1); `input` is player 0's
+  autopilotmp <n> <seed> <prefix> the autopilot for every player, n ticks; player p's input is
+                                  appended to <prefix>-p<p>.txt; replay with input + inputp + run
+  apmode <0|1>                    autopilot behaviour: 0 wander and attack (default); 1 close in on
+                                  the nearest living opponent, throwing TNT / napalm
+  mplog <name>                    <name>.mplog: per tick `s tick live xsprites-in-use empty-pool`;
+                                  events `d tick p` death, `r tick p` revival, `c tick p frags`,
+                                  `f tick killer victim n` (frags of killer against victim),
+                                  `t tick team score`; header lines `p <player> team <t> sprite <s>`
+                                  `x tick ...`: the first full table (below)
+  With n players the trace's player block holds 48 fields per player, in player order, and its
+  header's player-field count is 48 x n.
+
+Full tables: the first sprite insertion that finds the pool empty and the first extension-record
+request that finds its table full are written to FULL.txt in `out` (and to the event log):
+  x <tick> pool statnum <requested status list>
+  x <tick> xsprite sprite <index> type <t> statnum <s> picnum <p> owner <o> xsprites <in use>
+<tick> is the tick being processed (ticks done + 1). The game stops the process on a full
+extension-record table (ABORTED.txt follows); an empty pool is passed back to the caller.
+
+If the game itself ends the process (a failed game assertion calls exit), the
+job leaves ABORTED.txt (tick), ABORTED.peaks and a closed trace in `out`.
+
+Input script: text, one line per run of identical ticks, 12 or 13 integers:
+  count forward strafe turn look jump crouch fire altfire use weapon run [keys]
+  forward/strafe: -2048..2048 (1024 = walk key, 2048 = run); turn: 16.16 Build
+  angle units per tick (2048 units = full circle, positive = clockwise/right);
+  look: 16.16; jump/crouch/fire/altfire/use/run: 0 or 1; weapon: 0 = none, 1..12.
+  keys (optional, default 0): 1 next weapon, 2 previous weapon, 4 look centre,
+  8 previous item, 16 next item, 32 use item, 64 holster, 128 last weapon, 256 turn 180.
+
+Binary layouts: build64 repo, docs/specs/oracle-fixtures.md.
+Capture sets and how jobs are generated: build64 repo, test/oracle/capture.py.
+
+Things to know
+--------------
+* Options that start with '/' are parsed as switches by the game: pass paths
+  as -j=/abs/path (run-job.sh does).
+* `probe` restores the random generators and checks that the world tables are
+  unchanged afterwards; `pic` does not touch the simulation generator, but it
+  runs the view code (sector lighting effects change shade fields in the
+  tables). Take snapshots before pictures, or use separate jobs.
+* The process exits with _Exit(0) at the end of the job; no config is written.

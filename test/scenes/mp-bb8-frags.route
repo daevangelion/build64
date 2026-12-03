@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# BloodBath's frag limit (docs/architecture.md D23) as a route match: the
+# oracle's session bb8-dm2 (fixtures/mp/bb8-dm2) with `frags 1`: the
+# session's first frag, in game tick 1,296, ends the match; the scene plays
+# the same match again on BB8 (engine/test/trace.c, scores reset) and the
+# players go on with their inputs. Pictures before and after the end.
+# test/run/trace.sh --ares compares host and cart.
+scene mp-bb8-frags
+start boot
+map bb8
+ticks 1500
+seed 0
+game blood play input mp/bb8-dm2/input-p0.txt
+input 1 mp/bb8-dm2/input-p1.txt
+match bloodbath 2 skill 2 monsters 0 weapons 2 items 1 respawn 0 ff 1 keys 0 frags 1
+at 1290 shot before-end
+at 1340 shot again
+observe trace
+observe log '^trace: match end, again on map bb8 after tick 1296$'

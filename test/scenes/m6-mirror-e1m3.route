@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# M6 mirrors (docs/design/render.md 3): wall mirrors of e1m3 (walls 2269 and
+# 2273) from the oracle's posed cameras of docs/specs/oracle-fixtures.md
+# section 15. Each pose is held 40 ticks; its picture is taken on the last.
+scene m6-mirror-e1m3
+start boot
+map e1m3
+ticks 120
+seed 1
+observe pools
+observe m1-poses
+observe m1-frame
+at 0 pose 8480 8348 -30384 33554432 6553600 292 shot mirror-a
+at 40 pose 8000 8648 -30384 18874368 6553600 292 shot mirror-b
+at 80 pose 8224 -1848 -30384 33554432 6553600 303 shot mirror-c

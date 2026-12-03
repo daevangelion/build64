@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (E1M1 from its start by blood-trace --pilot game/blood/test/e1m1-weapons2.plan, pad events only); see game/blood/LICENSE.
+# Weapons 7 to 12 on the cart (blood-view.md 5.4; qav.cpp, weapon.cpp WeaponDraw): spray can, tesla cannon, life leech,
+# voodoo doll, proximity and remote detonators, each armed, idle, firing (Z, 2 pictures) and alt-firing (R, 2 pictures);
+# session 2 god: the spray can reads ammunition type 6, 2880 / 10 = "288" on the mini HUD.
+# Run: TRACE_PACK_ARGS="--sound --ui" ARES_TIMEOUT=1800 test/run/trace.sh --ares game/blood/test/e1m1-weapons2.route
+scene e1m1-weapons2
+start boot
+map e1m1
+ticks 1030
+seed 0
+session 2 god
+game blood play
+observe pools
+observe trace
+at 10 pad 256 0 0
+at 11 pad 0 0 0
+at 17 pad 256 0 0
+at 18 pad 0 0 0
+at 30 pad 256 0 0
+at 31 pad 0 0 0
+at 42 pad 256 0 0
+at 43 pad 0 0 0
+at 56 pad 256 0 0
+at 57 pad 0 0 0
+at 70 pad 256 0 0
+at 71 pad 0 0 0
+at 93 pad 8192 0 0
+at 103 pad 0 0 0
+at 143 pad 16 0 0
+at 153 pad 0 0 0
+at 193 pad 256 0 0
+at 194 pad 0 0 0
+at 254 pad 256 0 0
+at 255 pad 0 0 0
+at 315 pad 256 0 0
+at 316 pad 0 0 0
+at 323 pad 256 0 0
+at 324 pad 0 0 0
+at 335 pad 256 0 0
+at 336 pad 0 0 0
+at 348 pad 256 0 0
+at 349 pad 0 0 0
+at 360 pad 256 0 0
+at 361 pad 0 0 0
+at 374 pad 256 0 0
+at 375 pad 0 0 0
+at 388 pad 256 0 0
+at 389 pad 0 0 0
+at 407 pad 256 0 0
+at 408 pad 0 0 0
+at 424 pad 8192 0 0
+at 434 pad 0 0 0
+at 474 pad 16 0 0
+at 484 pad 0 0 0
+at 524 pad 256 0 0
+at 525 pad 0 0 0
+at 536 pad 8192 0 0
+at 546 pad 0 0 0
+at 586 pad 16 0 0
+at 596 pad 0 0 0
+at 636 pad 256 0 0
+at 637 pad 0 0 0
+at 645 pad 8192 0 0
+at 655 pad 0 0 0
+at 695 pad 16 0 0
+at 705 pad 0 0 0
+at 745 pad 256 0 0
+at 746 pad 0 0 0
+at 752 pad 256 0 0
+at 753 pad 0 0 0
+at 766 pad 256 0 0
+at 767 pad 0 0 0
+at 780 pad 256 0 0
+at 781 pad 0 0 0
+at 799 pad 256 0 0
+at 800 pad 0 0 0
+at 812 pad 256 0 0
+at 813 pad 0 0 0
+at 826 pad 256 0 0
+at 827 pad 0 0 0
+at 840 pad 8192 0 0
+at 850 pad 0 0 0
+at 890 pad 16 0 0
+at 900 pad 0 0 0
+at 940 pad 256 0 0
+at 941 pad 0 0 0
+at 951 pad 8192 0 0
+at 961 pad 0 0 0
+at 1001 pad 16 0 0
+at 1011 pad 0 0 0
+at 92 shot spray-idle
+at 97 shot spray-fire
+at 103 shot spray-fire2
+at 147 shot spray-alt
+at 153 shot spray-alt2
+at 423 shot tesla-idle
+at 428 shot tesla-fire
+at 434 shot tesla-fire2
+at 478 shot tesla-alt
+at 484 shot tesla-alt2
+at 535 shot leech-idle
+at 540 shot leech-fire
+at 546 shot leech-fire2
+at 590 shot leech-alt
+at 596 shot leech-alt2
+at 644 shot voodoo-idle
+at 649 shot voodoo-fire
+at 655 shot voodoo-fire2
+at 699 shot voodoo-alt
+at 705 shot voodoo-alt2
+at 839 shot proximity-idle
+at 844 shot proximity-fire
+at 850 shot proximity-fire2
+at 894 shot proximity-alt
+at 900 shot proximity-alt2
+at 950 shot remote-idle
+at 955 shot remote-fire
+at 961 shot remote-fire2
+at 1005 shot remote-alt
+at 1011 shot remote-alt2

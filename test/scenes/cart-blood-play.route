@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: MIT
+# The whole-campaign cart's play check (docs/architecture.md 9.8): the
+# front end scripted as cart-blood-start (title, START, main menu, new game,
+# episode 1, skill), then E1M1 played from the pad for 120 s (3,600 ticks
+# at 30 Hz): walk, turn, strafe, fire, use, in 300-tick rounds. Built with
+# the shipping ROM's commit, pack and ROUTE_PAD (4096, B64_ROUTE_EMBED), so
+# the image is laid out as the delivered cart-blood ROM's; pictures every
+# 20 s.
+# The use press is A and B together (jump and use): the input A alone gave
+# before jump and use were split (docs/controls.md), so every game tick's
+# hash stays; the `scene:` state, a CRC of the raw pad words, changed.
+scene cart-blood-play
+start boot
+map e1m1
+ticks 3800
+seed 0
+game blood front
+observe pools
+at 12 shot title
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 25 shot main-menu
+at 28 pad 0x8000 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 0 0
+at 200 pad 0x0000 0 60
+at 200 shot e1m1-start
+at 290 pad 0x0000 80 0
+at 320 pad 0x2000 0 60
+at 380 pad 0x0002 0 0
+at 410 pad 0xc000 0 0
+at 412 pad 0x0000 -80 0
+at 457 pad 0x0000 10 60
+at 500 pad 0x0000 0 60
+at 590 pad 0x0000 80 0
+at 620 pad 0x2000 0 60
+at 680 pad 0x0002 0 0
+at 710 pad 0xc000 0 0
+at 712 pad 0x0000 -80 0
+at 757 pad 0x0000 10 60
+at 800 pad 0x0000 0 60
+at 800 shot e1m1-t20s
+at 890 pad 0x0000 80 0
+at 920 pad 0x2000 0 60
+at 980 pad 0x0002 0 0
+at 1010 pad 0xc000 0 0
+at 1012 pad 0x0000 -80 0
+at 1057 pad 0x0000 10 60
+at 1100 pad 0x0000 0 60
+at 1190 pad 0x0000 80 0
+at 1220 pad 0x2000 0 60
+at 1280 pad 0x0002 0 0
+at 1310 pad 0xc000 0 0
+at 1312 pad 0x0000 -80 0
+at 1357 pad 0x0000 10 60
+at 1400 pad 0x0000 0 60
+at 1400 shot e1m1-t40s
+at 1490 pad 0x0000 80 0
+at 1520 pad 0x2000 0 60
+at 1580 pad 0x0002 0 0
+at 1610 pad 0xc000 0 0
+at 1612 pad 0x0000 -80 0
+at 1657 pad 0x0000 10 60
+at 1700 pad 0x0000 0 60
+at 1790 pad 0x0000 80 0
+at 1820 pad 0x2000 0 60
+at 1880 pad 0x0002 0 0
+at 1910 pad 0xc000 0 0
+at 1912 pad 0x0000 -80 0
+at 1957 pad 0x0000 10 60
+at 2000 pad 0x0000 0 60
+at 2000 shot e1m1-t60s
+at 2090 pad 0x0000 80 0
+at 2120 pad 0x2000 0 60
+at 2180 pad 0x0002 0 0
+at 2210 pad 0xc000 0 0
+at 2212 pad 0x0000 -80 0
+at 2257 pad 0x0000 10 60
+at 2300 pad 0x0000 0 60
+at 2390 pad 0x0000 80 0
+at 2420 pad 0x2000 0 60
+at 2480 pad 0x0002 0 0
+at 2510 pad 0xc000 0 0
+at 2512 pad 0x0000 -80 0
+at 2557 pad 0x0000 10 60
+at 2600 pad 0x0000 0 60
+at 2600 shot e1m1-t80s
+at 2690 pad 0x0000 80 0
+at 2720 pad 0x2000 0 60
+at 2780 pad 0x0002 0 0
+at 2810 pad 0xc000 0 0
+at 2812 pad 0x0000 -80 0
+at 2857 pad 0x0000 10 60
+at 2900 pad 0x0000 0 60
+at 2990 pad 0x0000 80 0
+at 3020 pad 0x2000 0 60
+at 3080 pad 0x0002 0 0
+at 3110 pad 0xc000 0 0
+at 3112 pad 0x0000 -80 0
+at 3157 pad 0x0000 10 60
+at 3200 pad 0x0000 0 60
+at 3200 shot e1m1-t100s
+at 3290 pad 0x0000 80 0
+at 3320 pad 0x2000 0 60
+at 3380 pad 0x0002 0 0
+at 3410 pad 0xc000 0 0
+at 3412 pad 0x0000 -80 0
+at 3457 pad 0x0000 10 60
+at 3500 pad 0x0000 0 60
+at 3590 pad 0x0000 80 0
+at 3620 pad 0x2000 0 60
+at 3680 pad 0x0002 0 0
+at 3710 pad 0xc000 0 0
+at 3712 pad 0x0000 -80 0
+at 3757 pad 0x0000 10 60
+at 3790 shot e1m1-t120s

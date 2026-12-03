@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# M4: music start, the loop seam of track 9, a change to track 3 and a
+# repeated request that must not restart it (engine/snd/scene-music.c).
+scene m4-music
+start boot
+ticks 450
+seed 1
+observe pools
+observe m4-pool
+observe m4-driver music
+observe m4-expect
+observe m4-music underruns=0 missing=0 track=3 playing=1
+observe m4-out ai_underruns=0
+observe m4-io tick_peak<=24576
+observe m4-cost
+at 0 pad 0 0 0

@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: MIT
+# M5 save round trip: new game E1M1, walk 200 game ticks, pause, save to slot 0,
+# quit to the title, load slot 0, walk 300 game ticks: every game tick's hash after
+# the load equals m5-straight's (test/run/m5.sh). Pictures: title, episode menu,
+# pause menu, save menu, saved, load menu, loading, and game tick 260 (59 after the
+# load), which must equal m5-straight's picture of game tick 260 (the tile cache
+# lent to the save and the load refills with the right tiles).
+scene m5-roundtrip
+start boot
+map e1m1
+ticks 723
+seed 0
+game blood front
+observe pools
+observe front
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x8000 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 12 60
+at 246 pad 0x1000 0 0
+at 248 pad 0x0000 0 0
+at 254 pad 0x0400 0 0
+at 256 pad 0x0000 0 0
+at 260 pad 0x8000 0 0
+at 262 pad 0x0000 0 0
+at 266 pad 0x8000 0 0
+at 268 pad 0x0000 0 0
+at 356 pad 0x8000 0 0
+at 358 pad 0x0000 0 0
+at 362 pad 0x4000 0 0
+at 364 pad 0x0000 0 0
+at 368 pad 0x0400 0 0
+at 370 pad 0x0000 0 0
+at 374 pad 0x0400 0 0
+at 376 pad 0x0000 0 0
+at 380 pad 0x0400 0 0
+at 382 pad 0x0000 0 0
+at 386 pad 0x8000 0 0
+at 388 pad 0x0000 0 0
+at 396 pad 0x1000 0 0
+at 398 pad 0x0000 0 0
+at 404 pad 0x0400 0 0
+at 406 pad 0x0000 0 0
+at 410 pad 0x8000 0 0
+at 412 pad 0x0000 0 0
+at 416 pad 0x8000 0 0
+at 418 pad 0x0000 12 60
+at 12 shot title
+at 30 shot episode-menu
+at 254 shot pause-menu
+at 264 shot save-menu
+at 300 shot saved
+at 414 shot load-menu
+at 416 shot loading
+at 477 shot game-tick-260

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Local match (docs/architecture.md D23): the oracle's multiplayer session e1m1-coop3
+# (fixtures/mp/e1m1-coop3, docs/specs/oracle-fixtures.md 17) as an engine trace
+# scene: 3 players on their input runs, 3,000 ticks. The game's host
+# harness (blood-trace --mp-session e1m1-coop3 --game-hashes FILE) gives the
+# reference hashes; test/run/trace.sh --ares compares host and cart.
+scene mp-e1m1-coop3
+start boot
+map e1m1
+ticks 3000
+seed 0
+game blood play input mp/e1m1-coop3/input-p0.txt
+input 1 mp/e1m1-coop3/input-p1.txt
+input 2 mp/e1m1-coop3/input-p2.txt
+match coop 3 skill 2 monsters 1 weapons 0 items 0 respawn 0 ff 1 keys 0
+observe trace

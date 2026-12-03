@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# M5: new game E1M1 from the title, then the same walk as m5-roundtrip without
+# the pause: its per-game-tick hashes are the reference of the round trip.
+scene m5-straight
+start boot
+map e1m1
+ticks 576
+seed 0
+game blood front
+observe pools
+observe front
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x8000 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 12 60
+at 12 shot title
+at 25 shot main-menu
+at 30 shot episode-menu
+at 40 shot skill-menu
+at 305 shot game-tick-260

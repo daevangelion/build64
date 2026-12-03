@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef B64_UI_MSG_H
+#define B64_UI_MSG_H
+#include <stdint.h>
+/* The on-screen message lines behind eng_msg (docs/specs/blood-view.md 5.7,
+ * the default behaviour; engine/ui/msg.c, resident). The look (font,
+ * position, line count, time, shades) is the cooked UI section's
+ * (docs/formats/n64-ui.md: style MESSAGE, layout MSG_*). */
+/* Boot: the message store from the `render` row. */
+void b64_msg_boot(void);
+/* Loading state: read the pack's UI section into engine/ui's resident
+ * buffer (b64_ui.section) when the pack has one; 0 when it has none. */
+int b64_ui_section_load(void);
+/* Loading state, after b64_ui_section_load: messages are drawn when the
+ * section holds the message style and layout (else they are only logged). */
+void b64_msg_begin(void);
+/* Forget every message (a map start, a loaded game). */
+void b64_msg_clear(void);
+/* Loading state: read the message font's glyph tiles into the tile cache. */
+void b64_msg_preload(void);
+/* Inside the 2D layer, after the game's own 2D: the lines shown at the
+ * presentation clock `clock` (120 a second) in the view of `player` with
+ * `layout` (b64/game.h GAME_LAYOUT_*): those for every view and those
+ * eng_msg_to sent to that player; a split view shows fewer lines. */
+void b64_msg_draw(int32_t clock, int32_t player, int32_t layout);
+#endif

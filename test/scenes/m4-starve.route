@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# M4 negative control: the cost scene with the audio read allowance cut to
+# 256 bytes a tick (engine/snd/scene-starve.c). Streams must be reported
+# as underruns: test/run/m4.sh expects this scene to FAIL its underrun check.
+scene m4-starve
+start boot
+ticks 150
+seed 1
+observe m4-driver starve
+observe m4-voices underruns=0
+observe m4-music underruns=0
+at 0 pad 0 0 0

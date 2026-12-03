@@ -1,0 +1,40 @@
+/* SPDX-License-Identifier: MIT */
+/* Mechanism ported from MIT tr64 fee7054; the rows are build64's.
+ * The memory budget of docs/architecture.md section 4.1, one row per line.
+ * B64_POOL(id, KiB, kind)
+ *   kind IMAGE : the linked resident image (text, rodata, data, bss);
+ *                checked against the cart ELF, not carved.
+ *   kind FIXED : placed by the platform (stack, framebuffers, Z); sized
+ *                here, checked at boot.
+ *   kind CARVE : carved by mem_boot_carve in this order.
+ * The rows sum to 4050 KiB; the remaining 46 KiB of the 4096 are reserve
+ * (map 448 -> 560 -> 600 -> 664, tiles 1152 -> 1088 -> 1076, gpu 232 ->
+ * 192, game resources 112, render 160 -> 184 (per-item wall heights and a
+ * larger flood span cache, Main's decision) -> 196 (the listed sprites'
+ * kept surfaces, 12,288 B, out of the tile row for now, Main's approval),
+ * image 640 -> 672:
+ * the renderer's per-frame scratch out of the image -> 688: the RSP
+ * projection overlay, Main's pre-approval; architecture D16 and the M1
+ * measurements -> 696: the 2D layer's texture rectangles, Main's
+ * approval -> 704: M7's split screen and the route reader, Main's
+ * decision, until the cold-code units free resident image -> 647: the
+ * cold-code units and the route pad 4096, merge set 13's shipping image
+ * 662,472 B after its anneal, Main's approval -> 664: the test build's
+ * image at merge set 13 (678,856 B), Main's decision -> 672: merge set
+ * 14's test image (683,032 B unpadded) plus room for the anneal's data
+ * pads, Main's decision).
+ * Tools parse this file: keep one B64_POOL per line, decimal KiB. */
+B64_POOL(image,     672, IMAGE)
+B64_POOL(stack,      64, FIXED)
+B64_POOL(fb,        300, FIXED)
+B64_POOL(zbuf,      150, FIXED)
+B64_POOL(code,      128, CARVE)
+B64_POOL(gpu,       192, CARVE)
+B64_POOL(audio,     128, CARVE)
+B64_POOL(libheap,    64, CARVE)
+B64_POOL(map,       664, CARVE)
+B64_POOL(tiles,    1076, CARVE)
+B64_POOL(render,    196, CARVE)
+B64_POOL(state,     256, CARVE)
+B64_POOL(gameres,   112, CARVE)
+B64_POOL(io,         48, CARVE)

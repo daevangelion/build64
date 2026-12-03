@@ -1,0 +1,236 @@
+# Native format: the cart pack
+
+Status: file table version 2 (CartFit, 2026-11-18: compressed sections;
+version 1, M1Lead, had 16-byte entries and no compression). Writer
+`tools/cook/n64_pack.py` and `tools/restab/restab.py` (encoder
+`tools/restab/lz.py`); reader `engine/res/pack.c`, `engine/res/filetable.c`
+and `engine/res/lz.c`. Rules: `docs/architecture.md` 4.3, 4.4.
+
+## 1. Placement
+
+The pack is one file table followed by every native section
+(`include/b64/res.h` gives the table layout, section 3 below). The ROM
+build binds it at ROM offset `B64_PACK_OFFSET` = 2 MiB
+(`engine/res/module.mk`, generated `pack_bind.h` with its size, checked by
+`tools/restab/packbind.py` with the builder's own reader, which also
+refuses a pack that would end past the 64 MiB cart). The host reads the
+same ROM file through `--cart`. At boot of a map scene the engine reads the
+table (one DMA chain) into the `io` row and keeps it resident; a section is
+found by one binary search and read by one chain of DMA pieces of at most
+4 KiB to a 16-byte aligned address, where it is used in place, after a
+decode in place when it is stored compressed (section 4).
+
+## 2. Section ids
+
+| Id | Section | Read | Stored | Format |
+|---:|---|---|---|---|
+| 1 | TPAL lookup palettes | boot, resident (`tiles` row) | compressed | `n64-tiles.md` 3 |
+| 2 | TABL math tables | boot, resident (`io` row) | as used (fixed buffer; does not compress) | sine (2048 x i16) then arctangent (640 x i16), big endian, from the player's `tables.dat` |
+| 3 | TEXL tile texel store | by piece, on demand (tile cache) | as used | `n64-tiles.md` 2 |
+| 4 | MAPS map directory | map load | compressed | below |
+| 5..8 | sound: SFXT, SFXB, MUSD, MUSB (`n64_pack.py --sound`) | streamed by engine/snd (`audio` row) | as used | engine/snd, `tools/cook/n64_snd.py`, `n64_music.py` |
+| 16 + 2t | TDIR tile directory of tile set t (0 Blood, 1 Cryptic Passage) | map load, resident | compressed | `n64-tiles.md` 1 |
+| 17 + 2t | TMET tile sizes and animation words of tile set t | map load, resident | compressed | `n64-tiles.md` 4 |
+| 20 + 2t | MDIR texel mask directory of tile set t (always, both sets) | map load, `map` row | compressed | `n64-masks.md` |
+| 21 | MBIT texel mask bitmaps of both tile sets | 64-byte blocks on a texel query miss | as used | `n64-masks.md` |
+| 24 | B64M voxel model impostors and `voxel.dat`'s tile-to-model table (always; `n64_pack.py --no-models` leaves it out) | boot, resident (`tiles` row) | compressed | `n64-models.md` |
+| 32..35 | B64G game resources: SEQ, QAVSIM, COSINE, SURFACE (`n64_pack.py --game`) | boot, before `game_init`, resident (`gameres` row) | compressed | `n64-game.md` |
+| 36 | B64G game resource QAV (`--game`) | directory at boot (`gameres` row); bodies by byte range on request | as used | `n64-game.md` |
+| 37 | B64G game resource INI (`--game`) | boot, resident (`gameres` row) | compressed | `n64-game.md` |
+| 38 | B64U UI section: front-end look and message lines (`n64_pack.py --ui`) | game scene boot, resident (engine/ui's own 8 KiB buffer; 1,104 B for Blood) | as used (fixed buffer) | `n64-ui.md` |
+| 256 + 2m | map m core | map load, `map` row | compressed | `n64-map.md` |
+| 257 + 2m | map m game records | map load, `map` row, handed to `game_map_start` | compressed | `n64-map.md` 5 |
+
+"Compressed" means: stored compressed when the stream, rounded up to 16,
+is smaller than the section rounded up to 16 (`n64_pack.compressible`
+names the ids; every one of them is read whole by `b64_pack_load`). A
+section read by piece or byte range is never compressed; `b64_pack_rom`
+and `b64_pack_load_part` refuse a compressed one.
+
+Map directory (MAPS): header 16 bytes (`B64D`, version, count, 0), then one
+16-byte entry per map: name (12 bytes, lower case, NUL padded), section id
+of its core (BE16), tile set (1 byte), 0.
+
+## 3. File table
+
+Big endian. Header, 32 bytes:
+
+| Offset | Type | Field |
+|---:|---|---|
+| 0 | 4 bytes | `B64F` |
+| 4 | u32 | version = 2 |
+| 8 | u32 | entry count (at most 1024) |
+| 12 | u32 | table bytes: 32 + 24 x count |
+| 16 | u32 | pack bytes (a multiple of 16, at most 64 MiB) |
+| 20 | u32 | CRC-32 of bytes 0..19 followed by the entries |
+| 24 | u32 x 2 | 0 |
+
+Entry, 24 bytes, ids strictly increasing:
+
+| Offset | Type | Field |
+|---:|---|---|
+| 0 | u32 | id (not 0) |
+| 4 | u32 | offset from the first byte of the table, a multiple of 16 |
+| 8 | u32 | size: the section's bytes as used (what `b64_pack_find` reports) |
+| 12 | u32 | CRC-32 of the stored bytes |
+| 16 | u32 | stored bytes: the size, or fewer when compressed (then more than the 16-byte stream header) |
+| 20 | u32 | room: the bytes a whole-section load needs at its destination, the size rounded up to 16 (as used) or that plus the stream's margin (compressed) |
+
+The first section starts at the table's size rounded up to 16; each stored
+section is padded with zeros to 16 and the next follows; stored sections do
+not overlap and end within the pack. Every caller of `b64_pack_find` sizes
+its buffer from `room` and reads the section's bytes as `size`.
+
+## 4. Compressed sections
+
+A byte-oriented LZ in the LZ4 family, the project's own (encoder
+`tools/restab/lz.py`, decoder `engine/res/lz.c`, shared by host and cart).
+
+Stream: a 16-byte header, big endian: `B64Z`, raw bytes (the entry's
+size), margin (room minus the size rounded up to 16, a multiple of 16),
+CRC-32 of the raw bytes; then sequences. A sequence is a token byte (high
+nibble: literal count; low nibble: match length - 4; a nibble of 15
+continues in the following bytes, each added, until one below 255), the
+literals, then, unless the stream ends right after the literals, a
+big-endian 16-bit distance (1..65535) back from the next raw byte and the
+match length's continuation bytes. The last sequence has literals only and
+a low nibble of 0.
+
+Loading (`b64_pack_load`): one DMA chain reads the stored bytes, rounded up
+to 16, to `dst + room - pad16(stored)`; their CRC-32 is tested against the
+entry (fatal "check word"); the stream is decoded forward to `dst`; the
+bytes from the size to the next multiple of 16 are zeroed and the decoded
+bytes are written back from the data cache (the RDP reads TPAL from RDRAM).
+No memory beyond the destination's room is used. The in-place rule: a
+sequence is parsed whole before it writes, and its last raw byte must lie
+before the first stored byte not yet read; the decoder checks it for every
+sequence (and every bound of the stream), so no stream, however damaged,
+makes it write past unread input, outside the room or beyond the size
+(fatal "compressed stream refused (code)", codes in `engine/res/lz.h`).
+The cook's margin is the smallest multiple of 16 for which its stream
+passes. A fast path takes the common short sequence (counts below 15,
+distance of 8 or more) with 8-byte word copies while the unread input is
+at least 64 bytes ahead of the output.
+
+Check words: the stored bytes' CRC-32 is always tested. The decoded bytes
+are tested against the stream's own CRC-32 on the host and in test builds
+(`B64_TEST=1`) on the cart (fatal "decoded check word"); a shipping cart
+does not test them: on ares that second check costs more than the cart read
+the compression saves (section 6). The cook decodes every stream again with
+the engine's rules (`lz.decode`) before it writes the pack.
+
+The map core's margin borrows the free `map` row after the core's own
+bytes (`engine/res/map.c`), where the sprite table, side tables and
+scratch are allocated next; every other caller allocates `room`.
+
+Tests: `make lz-unit` (`tools/restab/lz_tests.py` against
+`engine/res/test/lz-test.c`): round trips over every coding path, every
+byte of each stream flipped three ways (refused, or the same bytes; never a
+write outside the buffer, checked by guard bytes), a margin stated 16 bytes
+too small (refused by the in-place rule), 300 random streams behind a valid
+header, and the Python decoder refusing exactly what the engine refuses.
+Negative controls through the production path (`test/run/m1-controls.py`,
+`n64_pack.py --break`): `lz-stored` (a stored byte flipped: check word),
+`lz-stream` (the first match's distance before the first byte, table
+check words recomputed: stream refused), `lz-raw` (a literal flipped,
+check words recomputed: decoded check word; on the host, and on the cart
+in a test build with `--ares`).
+
+## 5. Cook and the whole-campaign cart
+
+`python3 -m tools.cook.n64_pack --maps NAMES -o PACK [--tiles used|all]
+[--snapshot MAP=SNAP] [--game] [--sound] [--ui] [--xsprite-growth MAP=N]
+[--lz-cache DIR] [--report JSON]`.
+`--sound` adds the sound sections 5..8;
+`--game` adds the game resource sections 32..37 (`n64-game.md`);
+`--ui` adds the UI section 38 (`n64-ui.md`);
+`--xsprite-growth` sets a map's growth in its records header (default
+512, `n64-map.md` 5). `--tiles used` stores only the
+tiles the named maps draw (scene packs); `all` stores both tile sets whole
+(the cart's real store). `--snapshot` takes a map's sector, wall and sprite
+tables from an oracle world snapshot (`docs/specs/oracle-fixtures.md` 5)
+for posed pictures; the game records are then left out. `--break` writes a
+pack that is wrong in one stated way (negative controls of
+`test/run/m1-controls.py` and `test/run/rom-size-controls.py`). Cooked
+tiles are cached per tile content under
+`$B64_WORK/content/tiles-v<version>/` (`n64-tiles.md`), compressed
+streams per section content under `$B64_WORK/content/lz-v1/`. The
+report gives raw, stored and room bytes per section and totals per kind.
+
+The campaign pack: the 69 maps of the data extract less BB9 (68 maps, left
+out by Main's decision), both tile sets whole, game resources, sound and
+UI:
+
+```
+python3 -m tools.cook.n64_pack --maps e1m1,e1m2,e1m3,e1m4,e1m5,e1m6,e1m7,e1m8,\
+e2m1,e2m2,e2m3,e2m4,e2m5,e2m6,e2m7,e2m8,e2m9,e3m1,e3m2,e3m4,e3m5,e3m7,e3m3,e3m6,\
+e3m8,e4m1,e4m2,e4m3,e4m5,e4m6,e4m8,e4m7,e4m9,e4m4,bb2,bb3,bb4,bb1,bb5,bb6,bb7,bb8,\
+e6m1,e6m3,e6m8,e6m2,e6m4,e6m9,e6m5,e6m6,e6m7,dm1,dm2,dm3,cp01,cp02,cp03,cp04,\
+cp05,cp06,cp07,cp08,cp09,cpbb01,cpbb02,cpbb03,cpbb04,cpsl \
+ --tiles all --game --sound --ui -o PACK
+```
+
+(one comma-separated argument; about 85 s with warm caches). The ROM:
+`make rom B64_PACK=PACK B64_GAME=blood B64_TEST=0 ROUTE_PAD=4096 SCENE=test/scenes/cart-blood.route`
+(ROUTE_PAD as `test/scenes/cart-blood.route` says),
+which boots into the front end's title; `test/run/rom-size-gate.py` stops
+the ROM rule when n64tool's output exceeds 67,108,864 bytes (negative
+control: `test/run/rom-size-controls.py`, a pack ending 16 bytes past the
+cart, refused by `packbind.py`).
+
+The shareware pack (`--data-set shareware`): Blood shareware v1.11 alone,
+from `$B64_WORK/data/blood-sw/` or the directory `--data` names (the
+public installer unpacks to one: `tools/cook/blood/shareware.py`,
+`src-sw-installer.md`), its eight maps:
+
+```
+python3 -m tools.cook.n64_pack --data-set shareware \
+ --maps e1m1,e1m2,e1m3,e1m4,e1m5,e1m6,e1m7,e1m8 --tiles all --game --sound --ui -o PACK
+```
+
+One tile set (0): `SHARE000.ART` (tiles 0..4095) and the font tiles
+4096 + 96 n + glyph the game builds from the colour QFN fonts (ids 0..4)
+of its `BLOOD.RFF` (`tools/cook/blood/gui.py`); no section of tile set 1
+(the engine binds the masks and tiles of the map's set only). No music
+sections 7, 8 (no CD tracks; the engine counts a track it lacks and stays
+silent). UI with the shareware look (title picture 2046, `n64-ui.md` 3). The cook
+fails on any file it reads outside the data directory, the repository,
+the Python installation and its own caches (`$B64_WORK/content/sw`,
+so no cached byte comes from another data set): a Python audit hook on
+every open of the process; `--snapshot` and `--art`, which would read
+elsewhere, are refused. Every file of the data directory named like a
+shareware data file must be that file (its SHA-256 from
+`src-sw-installer.md` 3) before the cook starts, and every data file read
+must be one of them before the pack is written. The report's `inputs`
+(also printed) lists every data file read with its SHA-256. ROM: as above
+with the shareware pack; `test/run/campaign.sh --data-set shareware` runs
+its smoke. `tools/build.py` runs the cook and the ROM build for either data
+set (`docs/BUILDING.md`).
+
+## 6. Measured (Blood 1.21 data, 2026-11-18)
+
+Whole campaign, bytes as used and stored (cart bytes are the stored bytes
+rounded up to 16):
+
+| Kind | Sections | As used | Stored | Ratio |
+|---|---:|---:|---:|---:|
+| map cores | 68 | 8,706,176 | 3,616,732 | 0.415 |
+| map records | 68 | 2,153,648 | 321,343 | 0.149 |
+| TEXL | 1 | 20,728,208 | 20,728,208 | as used |
+| MBIT (both sets, `n64-masks.md` 4) | 1 | 2,427,040 | 2,427,040 | as used |
+| MDIR | 2 | 36,640 | 27,342 | 0.746 |
+| TDIR | 2 | 75,504 | 51,472 | 0.682 |
+| TMET | 2 | 82,400 | 37,105 | 0.450 |
+| TPAL (version 6, three base palette variants; ViewFx, `--tiles all` pack of e1m1, e1m2) | 1 | 28,832 | 9,532 | 0.331 |
+| TABL | 1 | 5,376 | 5,376 | as used |
+| MAPS | 1 | 1,104 | 554 | 0.502 |
+| game resources 32..35, 37 | 5 | 90,992 | 24,290 | 0.267 |
+| game QAV | 1 | 243,880 | 243,880 | as used |
+| UI (ViewFx: message style and layout) | 1 | 1,104 | 1,104 | as used |
+| sound effects (5, 6) | 2 | 15,561,312 | 15,561,312 | as used |
+| music (7, 8) | 2 | 14,231,488 | 14,231,488 | as used |
+
+Pack 57,287,808 bytes (158 sections, file table 3,824); at ROM offset 2 MiB the cart ends
+at 59,384,960 of 67,108,864 (7,723,904 free). Before compression and the
+shared mask bitmaps: 66,649,216 bytes, ending at 68,746,368 (1,637,504 past
+the cart).

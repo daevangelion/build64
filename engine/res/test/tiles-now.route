@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# The tile cache's same-frame reads for the 2D layer (b64_tile_use_now)
+# against a real tile store, on the host (engine/res/test/tiles-now.c). The
+# arena is filled with whole tiles, so the pack needs the whole tile store:
+#   python3 -m tools.cook.n64_pack --data $B64_WORK/data/blood --maps dm1 --tiles all -o PACK
+#   B64_PACK=PACK B64_SCENE_TEST_SOURCES=engine/res/test/tiles-now.c \
+#     test/run/scene.sh --host engine/res/test/tiles-now.route
+# Without the scene-test source the log line is absent and the scene fails.
+scene tiles-now
+start boot
+map dm1
+ticks 2
+seed 1
+observe log "^tiles-now: checks=[0-9]+ failed=0$"

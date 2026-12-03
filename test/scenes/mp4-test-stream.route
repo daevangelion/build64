@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# A route read from the ROM (include/b64/route.h B64_ROUTE_EMBED): the
+# engine's test game (B64_TEST=1 B64_GAME=test), four players on the oracle
+# session e1m1-coop4's input runs for 600 ticks (about 14 KB of route, so
+# the cart image embeds its head and streams the runs through engine/io).
+# test/run/trace.sh --ares compares host and cart hashes; the cart log's
+# `route: from the ROM reads=N waited=W` line counts the ticks that waited.
+scene mp4-test-stream
+start boot
+map e1m1
+ticks 600
+seed 0
+game test play input mp/e1m1-coop4/input-p0.txt
+input 1 mp/e1m1-coop4/input-p1.txt
+input 2 mp/e1m1-coop4/input-p2.txt
+input 3 mp/e1m1-coop4/input-p3.txt
+match coop 4
+maps e1m2
+observe trace

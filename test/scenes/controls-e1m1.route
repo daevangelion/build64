@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+# The split jump and use in play (docs/controls.md): game/blood
+# (B64_GAME=blood) on E1M1 from the pad, through the production mapping
+# (b64_input_game). Out of the grave (forward: its floor lifts; A: jump up
+# through its mouth), C-left and forward to the cemetery gate, the first
+# door on the way, then a step back so the pictures show it (B still
+# reaches it from there). Standing still: L held (crouch: the eye
+# lowers), A pressed (jump: the eye rises, the gate stays shut), B pressed
+# (use: the gate turns open). The scene-test source
+# engine/test/scene-controls.c logs the eye and the gate's moving wall
+# point; test/run/controls-checks.py judges them. Pictures at each step.
+# With the table before the split (A: jump and use, B: crouch, L: next
+# weapon) the crouch does not lower the eye, the jump opens the gate and
+# the use does nothing: every one of the three checks fails.
+#   B64_GAME=blood B64_PACK=<pack with E1M1 and sound>
+#   B64_SCENE_TEST_SOURCES=engine/test/scene-controls.c
+#   test/run/scene.sh --host|--ares -j 1 --checks test/run/controls-checks.py
+#   test/scenes/controls-e1m1.route
+scene controls-e1m1
+start boot
+map e1m1
+ticks 540
+seed 0
+game blood play
+observe pools
+observe controls crouch=330:370 jump=400 use=450
+at 0 pad 0 0 0
+at 120 pad 0 0 80
+at 150 pad 0x8000 0 80
+at 156 pad 0 0 0
+at 180 pad 0x0002 0 0
+at 190 pad 0 0 0
+at 210 pad 0 0 40
+at 300 pad 0 0 -40
+at 306 pad 0 0 0
+at 325 shot standing
+at 330 pad 0x0020 0 0
+at 365 shot crouched
+at 370 pad 0 0 0
+at 400 pad 0x8000 0 0
+at 402 pad 0 0 0
+at 406 shot jumping
+at 440 shot landed
+at 450 pad 0x4000 0 0
+at 452 pad 0 0 0
+at 475 shot opening
+at 539 shot opened

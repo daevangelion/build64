@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: MIT
+# The Blood shareware cart ROM (docs/BUILDING.md): pinned toolchain and SDK,
+# the shareware from its public installer, the one-command builder. The ROM
+# is published only inside a zip with the unmodified installer and the
+# shareware's terms; release assets on main pushes (rolling prerelease
+# shareware-latest) and v* tags.
+name: shareware
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LIBDRAGON_REV: dde6197a28aaa26b721685bfd5f2eabd32e89aa5
+  TOOLCHAIN_SHA256: fac8e6572493a66468b7d45df41b042f90b1a630ec96aa218bd5fb1f320a0a4d
+  INSTALLER_SHA256: b0b07c03dd86b9776dc98b3df7d08d97b904bd8763ce3b34dc22a4219314a485
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential ca-certificates git make python3 python3-venv
+
+      - name: Toolchain and SDK cache
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/sdks
+          key: sdk-${{ runner.os }}-libdragon-${{ env.LIBDRAGON_REV }}-toolchain-${{ env.TOOLCHAIN_SHA256 }}-${{ hashFiles('plat/n64/build_sdk.py') }}
+
+      - name: Toolchain (pinned package, SHA-256 checked)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: python3 plat/n64/build_sdk.py toolchain --prefix "$HOME/sdks/mips64-toolchain"
+
+      - name: SDK (libdragon tlbcode at the pinned commit)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: python3 plat/n64/build_sdk.py sdk --prefix "$HOME/sdks/n64-sdk-build64" --toolchain "$HOME/sdks/mips64-toolchain"
+
+      - name: Check the toolchain and SDK
+        run: |
+          "$HOME/sdks/mips64-toolchain/bin/mips64-elf-gcc" --version | head -1 | grep -Fx 'mips64-elf-gcc (GCC) 16.2.0'
+          make sdk-check
+
+      - name: Shareware installer cache
+        id: installer-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/dl/blood-shareware-1.11.exe
+          key: shareware-installer-${{ env.INSTALLER_SHA256 }}
+
+      - name: Shareware installer (pinned URL, SHA-256 checked)
+        if: steps.installer-cache.outputs.cache-hit != 'true'
+        run: python3 -m tools.cook.blood.shareware --fetch "$HOME/dl/blood-shareware-1.11.exe"
+
+      - name: Unpack the shareware
+        run: |
+          echo "$INSTALLER_SHA256  $HOME/dl/blood-shareware-1.11.exe" | sha256sum -c -
+          python3 -m tools.cook.blood.shareware --installer "$HOME/dl/blood-shareware-1.11.exe" -o "$HOME/work/build64/data/blood-sw"
+
+      - name: Provenance check
+        run: make provcheck
+
+      - name: ROM
+        run: |
+          # the cook runs in a venv from tools/requirements-cook.txt with a fixed OpenBLAS kernel (tools/build.py)
+          python3 tools/build.py --input "$HOME/work/build64/data/blood-sw" --out "$HOME/rom/build64.z64" --jobs "$(nproc)"
+
+      - name: Package (the ROM only with the original installer)
+        run: |
+          name="build64-blood-shareware-${GITHUB_SHA::7}"
+          stage="$HOME/stage/$name"
+          mkdir -p "$stage" "$HOME/dist"
+          cp "$HOME/rom/build64.z64" "$stage/$name.z64"
+          cp "$HOME/dl/blood-shareware-1.11.exe" "$stage/blood-shareware-1.11.exe"
+          echo "$INSTALLER_SHA256  $stage/blood-shareware-1.11.exe" | sha256sum -c -
+          {
+            echo "$name.z64 is a Nintendo 64 ROM built by build64 from commit $GITHUB_SHA."
+            echo
+            echo "It contains the data of Blood shareware v1.11 (Monolith Productions, 1997)."
+            echo "Blood shareware's terms (BLOODHLP.TXT):"
+            echo
+            echo '  "You may freely distribute Blood shareware provided that you include all'
+            echo '  the original files and that you do not charge for distribution."'
+            echo
+            echo "This archive is distributed free of charge. It includes blood-shareware-1.11.exe,"
+            echo "the original, unmodified Blood shareware v1.11 installer, which holds all the"
+            echo "original files (SHA-256 $INSTALLER_SHA256,"
+            echo "from https://www.classicdosgames.com/files/games/monolith/blood.exe)."
+            echo
+            echo "The ROM links build64's game code (game/blood/), licensed GPL-2.0-only; the"
+            echo "engine is MIT. Its complete source is build64 at commit $GITHUB_SHA:"
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
+          } > "$stage/SHAREWARE-TERMS.txt"
+          cd "$stage"
+          python3 -m zipfile -c "$HOME/dist/$name.zip" "$name.z64" blood-shareware-1.11.exe SHAREWARE-TERMS.txt
+          sha256sum "$name.z64" blood-shareware-1.11.exe SHAREWARE-TERMS.txt > "$HOME/stage/members"
+          cd "$HOME/dist"
+          sha256sum "$name.zip" > SHA256SUMS
+          cat "$HOME/stage/members" >> SHA256SUMS
+          python3 -m zipfile -l "$name.zip"
+          cat SHA256SUMS
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: shareware
+          path: ~/dist/
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: shareware-release
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v4
+        with:
+          name: shareware
+          path: dist
+
+      - name: Release notes
+        run: |
+          cat > notes.md <<EOF
+          Blood shareware cart ROM for the Nintendo 64, built by build64 at commit ${GITHUB_SHA}.
+
+          The ROM contains the data of Blood shareware v1.11 (Monolith Productions, 1997), distributed free of charge under its terms: "You may freely distribute Blood shareware provided that you include all the original files and that you do not charge for distribution." That is why the ROM is published only inside \`build64-blood-shareware-${GITHUB_SHA::7}.zip\`, together with the original, unmodified shareware installer (\`blood-shareware-1.11.exe\`, from https://www.classicdosgames.com/files/games/monolith/blood.exe) and \`SHAREWARE-TERMS.txt\`.
+
+          The ROM links the game code in \`game/blood/\`, licensed GPL-2.0-only. Its complete source is this repository at ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}; build instructions are in docs/BUILDING.md, how to play in docs/MANUAL.md.
+
+          \`SHA256SUMS\` lists the SHA-256 of the zip and of its three files.
+          EOF
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "build64 $GITHUB_REF_NAME (Blood shareware)" --notes-file notes.md
+            exit 0
+          fi
+          tag=shareware-latest
+          title="build64 shareware (latest main)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+            for asset in $(gh release view "$tag" --json assets --jq '.assets[].name'); do
+              gh release delete-asset "$tag" "$asset" --yes
+            done
+            gh release edit "$tag" --prerelease --title "$title" --notes-file notes.md
+            gh release upload "$tag" dist/*
+          else
+            gh release create "$tag" dist/* --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+          fi

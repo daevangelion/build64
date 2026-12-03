@@ -1,0 +1,10 @@
+# build64 oracle camera poses (dirty side). One pose per line:
+# name x y z ang horiz sect   (z: absolute, or f<n> = n above the floor, c<n> = n below the ceiling;
+#                             ang in Build units, 2048 = full circle; horiz 90 = level; sect -1 = find)
+# CP09 (Cryptic Passage), world at tick 0
+courtyard 33197 34345 f14000 2037 90 6
+slope-grass 59740 39993 f14000 1027 90 2
+slope-mound 25983 9279 f14000 1029 90 866
+torches -39951 24775 f14000 614 90 536
+window 37120 -13456 f14000 1165 90 40
+underwater 99276 -37300 f14000 654 90 436

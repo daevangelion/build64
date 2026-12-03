@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (DM1 by blood-trace --pilot game/blood/test/dm1-tilt.plan, pad events only); see game/blood/LICENSE.
+# The delirium view on the cart (blood-view.md 1.5; view.cpp viewUpdateDelirium, viewDrawScreen's tilted view): DM1's
+# delirium mushroom, sprite 141, picked up at tick 222 (880 ticks of power at 4 per tick: full tilt to tick 314, then
+# less; none from tick 442, the tilt back to 0 by 8 per tick); the 3D view rolls by game_view tilt, the weapon and
+# the mini HUD do not.
+# Picture `door` (tick 160, the camera 1 unit inside sector 233 from its portal into sector 18): the 3D view is black
+# on host and cart, an engine defect (reported to M6Lead, 2026-11-19).
+# Run: TRACE_PACK_ARGS="--sound --ui" ARES_TIMEOUT=1800 test/run/trace.sh --ares game/blood/test/dm1-tilt.route
+scene dm1-tilt
+start boot
+map dm1
+ticks 470
+seed 0
+session 2
+game blood play
+observe pools
+observe trace
+at 0 pad 0 24 80
+at 29 pad 0 -18 80
+at 49 pad 0 -8 80
+at 73 pad 0 0 80
+at 97 pad 0 -76 0
+at 114 pad 0 -9 80
+at 149 pad 0 -75 0
+at 160 pad 49152 0 0
+at 161 pad 0 0 0
+at 162 pad 0 0 80
+at 182 pad 0 -19 80
+at 194 pad 0 62 80
+at 222 pad 0 78 0
+at 251 pad 0 0 0
+at 160 shot door
+at 222 shot shroom
+at 252 shot tilt-252
+at 262 shot tilt-262
+at 270 shot tilt-270
+at 276 shot tilt-276
+at 281 shot tilt-281
+at 286 shot tilt-286
+at 292 shot tilt-292
+at 300 shot tilt-300
+at 310 shot tilt-310
+at 320 shot tilt-320
+at 331 shot tilt-331
+at 345 shot tilt-345
+at 380 shot tilt-380
+at 420 shot tilt-420
+at 445 shot tilt-445
+at 460 shot tilt-460

@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from NBlood source/blood/src at 497385d6 (E1M4 from its start into sector 387 by blood-trace --pilot, pad events only); see game/blood/LICENSE.
+# The death view on the cart (blood-view.md 1.6): the player dies in sector 387 at tick 170; the horizon sweeps up to
+# 90 + 120 within 32 ticks, no weapon layer.
+# Run: TRACE_PACK_ARGS="--sound --ui" ARES_TIMEOUT=1800 test/run/trace.sh --ares game/blood/test/e1m4-death.route
+scene e1m4-death
+start boot
+map e1m4
+ticks 300
+seed 0
+game blood play
+observe pools
+observe trace
+at 20 pad 0 57 80
+at 62 pad 0 0 80
+at 100 pad 0 0 0
+at 108 pad 0 -75 0
+at 114 pad 0 0 80
+at 136 pad 0 0 0
+at 144 pad 0 80 0
+at 147 pad 0 0 80
+at 148 pad 0 0 0
+at 156 pad 0 -71 0
+at 158 pad 0 -80 80
+at 162 pad 0 0 0
+at 150 shot hit
+at 172 shot dead
+at 186 shot dying-look-up
+at 240 shot dead-later
