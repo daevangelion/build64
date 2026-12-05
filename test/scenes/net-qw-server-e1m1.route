@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Online test server (docs/design/net-qw.md 11.2 exact-1, desync control): b64-server
+# --route; Blood co-op on E1M1, one player slot (--slots raises it).
+scene net-qw-server-e1m1
+start boot
+map e1m1
+ticks 20000
+seed 0
+game blood play
+hash every 0
+match coop 1 skill 2 monsters 1 weapons 0 items 0 respawn 0 ff 1 keys 0
+observe pools

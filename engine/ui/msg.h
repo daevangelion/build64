@@ -23,4 +23,10 @@ void b64_msg_preload(void);
  * `layout` (b64/game.h GAME_LAYOUT_*): those for every view and those
  * eng_msg_to sent to that player; a split view shows fewer lines. */
 void b64_msg_draw(int32_t clock, int32_t player, int32_t layout);
+/* The lines' look and the ring's cursor (resident, msg.c); b64_msg_begin
+ * sets the look from the UI section in code unit `init`
+ * (engine/ui/init_msg.c). */
+#define MSG_LINES_MAX 16u   /* the message-count option's range (5.7) */
+typedef struct { uint32_t next, seq; const uint8_t *font; int32_t x, y, lines, time, top, step, spread; } msg_queue_t;
+msg_queue_t *msg_queue(void);
 #endif

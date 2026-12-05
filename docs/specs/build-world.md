@@ -259,6 +259,32 @@ used are
 `ang` and `yrepeat` (28), `index` (21), `flags` (19), `statnum` (14),
 `cstat` (12).
 
+### Free slots and saved games
+
+A sprite slot is free when its `statnum` is `MAXSTATUS` (1024). When the
+game takes a free slot for a new sprite, it first clears the whole record,
+then sets the fields it needs. Blood does the same for its per-sprite
+extension records (taken from its own free list) and for the per-sprite
+velocity and hit tables of the new record [static]. So the bytes a deleted
+sprite leaves in its slot never reach a new sprite.
+
+No read of a free slot before its reuse affects the game either
+[oracle zapfree]. On 8 maps (E1M1, E1M6, E1M7, E2M2, E4M7, E6M9, DM2,
+BB8, campaign sessions, skill 4), at ticks 600, 1200, 1800 and 2400, the
+following were set to their map-start bytes, and separately to zero:
+every free sprite slot except its `statnum` and `sectnum`, its three
+velocity entries, and every extension record on the game's free list with
+its hit record. That was up to 1,356 free sprites and 15,900 free
+extension records at one point. The trace of the next 600 ticks (players,
+live sprites, sectors, walls, both generators) was byte-identical to the
+untouched run at all 32 points, in both variants. The positive control,
+reseeding the game's generator at the same point, differed from the first
+record on.
+
+Consequence for a saved game: it need not keep what free slots contain.
+A loader may give them the map-start bytes or zeros, as long as `statnum`,
+`sectnum` and the free lists themselves are kept.
+
 ## Wall loops
 
 A sector's outline is one or more closed loops of walls. `[doc BUILDINF.TXT]`

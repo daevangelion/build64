@@ -679,8 +679,10 @@ void game_draw_2d(const game_view_t *view)
     cX = (v4c<<8)+(160<<16);
     cY = (v48<<8)+(220<<16)+(zDelta<<9);
     int nShade = sector[nSectnum].floorshade; int nPalette = 0;
-    if (sector[gView->pSprite->sectnum].extra > 0) {
-        sectortype *pSector = &sector[gView->pSprite->sectnum];
+    /* the body's sector; the camera's while the body is absent (view.h) */
+    int nBodySect = viewBodyPresent(gView) ? gView->pSprite->sectnum : nSectnum;
+    if (sector[nBodySect].extra > 0) {
+        sectortype *pSector = &sector[nBodySect];
         XSECTOR *pXSector = &xsector[pSector->extra];
         if (pXSector->color)
             nPalette = pSector->floorpal;

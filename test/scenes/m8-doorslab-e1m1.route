@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# M8 (M64Render): a view sector with no height (docs/specs/build-render.md
+# 9.4). E1M1's swing doors 50 and 51 (ceiling = floor) are closed across the
+# funeral home's doorway after the game's map start; a camera whose sector
+# is a door draws what lies beyond its walls, the same picture as from
+# corridor 55. Poses: the oracle's slab poses (fixtures pic/e1m1-doors
+# slab-50-n, slab-55-n, slab-50-s, slab-51-n: z -6016, the game's clamp)
+# and the same cameras at the requested z 12424, each in pairs (door sector,
+# then 55). B64_GAME=blood with a --game pack. Before the rule the door
+# poses drew nothing (one sector, no polygon): a black view.
+#   test/run/scene.sh --host|--ares --checks test/run/doorslab-checks.py test/scenes/m8-doorslab-e1m1.route
+scene m8-doorslab-e1m1
+start boot
+map e1m1
+ticks 160
+seed 1
+observe pools
+observe doorslab
+at 0 pose 10200 36660 -6016 100663296 5898240 50 shot slab-50-n
+at 10 pose 10200 36660 -6016 100663296 5898240 55 shot slab-55-n
+at 20 pose 10200 36700 -6016 33554432 5898240 50 shot slab-50-s
+at 30 pose 10200 36700 -6016 33554432 5898240 55 shot slab-55-s
+at 40 pose 11300 36660 -6016 100663296 5898240 51 shot slab-51-n
+at 50 pose 11300 36660 -6016 100663296 5898240 55 shot slab-55-n51
+at 60 pose 10200 36660 12424 100663296 5898240 50 shot low-50-n
+at 70 pose 10200 36660 12424 100663296 5898240 55 shot low-55-n
+at 80 pose 10200 36700 12424 33554432 5898240 50 shot low-50-s
+at 90 pose 10200 36700 12424 33554432 5898240 55 shot low-55-s
+at 100 pose 11300 36660 12424 100663296 5898240 51 shot low-51-n
+at 110 pose 11300 36660 12424 100663296 5898240 55 shot low-55-n51
+at 120 pose 10790 36200 12424 33554432 5898240 55 shot doors-55-a
+at 130 pose 10790 35500 12424 33554432 5898240 55 shot doors-55-b
+at 140 pose 10790 34500 12424 33554432 5898240 55 shot doors-55-c
+at 150 pose 10790 37200 14472 100663296 5898240 65 shot doors-65-a

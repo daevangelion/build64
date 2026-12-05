@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# M8 (SaveLate): save-late-e4m7's save and load on the cart (ares at 4 MiB,
+# with engine/test/save-slow.c: the SummerCart64's FlashRAM timing), cut to
+# 30 ticks after the load; the state hash only at tick 0 and the last
+# (it costs about 128 ms a tick on the cart). The loaded state's hash must
+# equal the saved one (the hook's `saves: saveload` line):
+#   B64_GAME=blood B64_PACK=<pack> \
+#   B64_SCENE_TEST_SOURCES="engine/test/scene-saveload.c engine/test/save-slow.c" \
+#   test/run/scene.sh --ares test/scenes/save-late-e4m7-cart.route
+scene save-late-e4m7-cart
+start boot
+map e4m7
+ticks 1830
+seed 0
+game blood play input input/camp-e4m7.txt
+session 4 god noexit
+hash every 0
+observe pools
+observe log '^saves: saveload tick=1800 map=e4m7 .* saved=([0-9a-f]{16}) loaded=\1 result=ok write_us=[0-9]+ pumps=[0-9]+$'

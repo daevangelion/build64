@@ -27,9 +27,44 @@ static unit_t units[]={B64_UNITS(ROW)};
 #define UNIT_COUNT (sizeof(units)/sizeof(units[0]))
 static mem_slots_t frames;
 static uint32_t bitmap[(FRAME_COUNT+31u)/32u];
+/* Pages loaded: frames.used, and on an unbounded pool (code_unbounded) the
+ * count alone. */
+static uint32_t held;
 enum { CODE_OFF, CODE_BOOT, CODE_IDLE, CODE_LOADING, CODE_FRAME };
 static unsigned phase,loading_depth,dispatch_depth,frame_loads;
-static uint32_t peak;
+#ifdef B64_HOST
+/* b64-server (plat/host/server.c) is a PC program and never runs on a cart:
+ * its units take no frames (the host maps no code into them, plat/host/
+ * sys.c), so no closure of any map meets the cart's frame limits there. */
+static int unbounded;
+void code_unbounded(void)
+{
+ if(phase!=CODE_OFF)sys_error("code: unbounded pool after boot");
+ unbounded=1;
+}
+void code_units_log(void)
+{
+ unsigned i;
+ for(i=0;i<UNIT_COUNT;++i)log_printf("code: unit %s pages=%lu\n",units[i].name,(unsigned long)units[i].pages);
+ log_printf("code: pool frames=%lu\n",(unsigned long)frames.count);
+}
+void code_plant(uint32_t count)
+{
+ if(phase!=CODE_IDLE || unbounded || !count || count>frames.count-frames.used)sys_error("code: cannot plant %lu frames",(unsigned long)count);
+ (void)mem_slots_take(&frames,count,4096);
+ held+=count;
+ log_printf("code: planted %lu frames used=%lu\n",(unsigned long)count,(unsigned long)held);
+}
+#else
+#define unbounded 0
+#endif
+/* The frames the checks count against: the pool's, none on an unbounded one. */
+#define LIMIT (unbounded ? UINT32_MAX/2u : (uint32_t)frames.count)
+/* Frames in use at most: since boot, and since the last map start. */
+static uint32_t peak,map_peak;
+/* A map load's step-aside (code_aside): the units it unloaded. */
+static uint8_t aside[UNIT_COUNT];
+static int aside_on;
 /* Boot ends at the first frame transition or game closure: from then on
  * the init unit never loads again. */
 static int frame_seen,in_closure,boot_over;
@@ -62,14 +97,16 @@ void code_load(const char *name)
  transition_check();u=find(name);
  if(boot_over && !strcmp(u->name,"init"))sys_error("code unit init boot only");
  if(u->loaded)sys_error("code unit %s already loaded",name);
- if(!u->pages || u->pages>frames.count)sys_error("pool code cannot fit unit %s pages=%lu",name,(unsigned long)u->pages);
+ if(!u->pages || u->pages>LIMIT)sys_error("pool code cannot fit unit %s pages=%lu",name,(unsigned long)u->pages);
  if(sys_code_entries()+(u->pages+1)/2>32)sys_error("code unit %s TLB capacity",name);
  if(phase==CODE_FRAME && frame_loads)sys_error("code: more than one load in frame");
- for(i=0;i<u->pages;++i)u->frames[i]=mem_slots_take(&frames,1,4096);
+ if(!unbounded)for(i=0;i<u->pages;++i)u->frames[i]=mem_slots_take(&frames,1,4096);
  sys_code_load(u->handle,u->frames,u->pages);sys_code_probe(u->handle,1);u->loaded=1;
+ held+=u->pages;
  if(phase==CODE_FRAME)++frame_loads;
- if(frames.used>peak)peak=(uint32_t)frames.used;
- log_printf("code: load %s pages=%lu pairs=%lu first=%08lx last=%08lx used=%lu\n",name,(unsigned long)u->pages,(unsigned long)((u->pages+1)/2),(unsigned long)(uintptr_t)u->frames[0],(unsigned long)(uintptr_t)u->frames[u->pages-1],(unsigned long)frames.used);
+ if(held>peak)peak=held;
+ if(held>map_peak)map_peak=held;
+ log_printf("code: load %s pages=%lu pairs=%lu first=%08lx last=%08lx used=%lu\n",name,(unsigned long)u->pages,(unsigned long)((u->pages+1)/2),(unsigned long)(uintptr_t)u->frames[0],(unsigned long)(uintptr_t)u->frames[u->pages-1],(unsigned long)held);
 }
 void code_unload(const char *name)
 {
@@ -78,22 +115,60 @@ void code_unload(const char *name)
  if(!u->loaded)sys_error("code unit %s not loaded",name);
  if(u->closure && !in_closure)sys_error("code unit %s belongs to the game's closure; only a closure unloads it",name);
  sys_code_unload(u->handle);sys_code_probe(u->handle,0);u->loaded=0;u->closure=0;
- for(i=0;i<u->pages;++i)mem_slots_release(&frames,u->frames[i],1);
+ if(!unbounded)for(i=0;i<u->pages;++i)mem_slots_release(&frames,u->frames[i],1);
+ held-=u->pages;
  log_printf("code: unload %s released=%lu\n",name,(unsigned long)u->pages);
 }
 int code_is_loaded(const char *name)
 { context_check();return find(name)->loaded; }
 int code_is_engine(const char *name)
 { context_check();return find(name)<units+B64_UNITS_ENGINE; }
+uint32_t code_pages(const char *name)
+{ context_check();return find(name)->pages; }
+void code_aside(const char *const *names,uint32_t count)
+{
+ uint32_t i; unit_t *u;
+ context_check();
+ if(phase!=CODE_LOADING || dispatch_depth)sys_error("code: step-aside outside loading state");
+ if(aside_on)sys_error("code: step-aside already open");
+ aside_on=1;
+ for(i=0;i<count;++i) {
+  u=find(names[i]);
+  if(u->closure)sys_error("code unit %s belongs to the game's closure; it cannot step aside",u->name);
+  if(!u->loaded)continue;
+#ifdef B64_HOST
+  sys_code_aside_check(u->handle,units,(uint32_t)sizeof(units));
+#endif
+  code_unload(u->name); aside[u-units]=1;
+ }
+}
+void code_aside_end(void)
+{
+ uint32_t i;
+ context_check();
+ if(phase!=CODE_LOADING || dispatch_depth || !aside_on)sys_error("code: step-aside end outside its loading state");
+ aside_on=0;
+ for(i=0;i<UNIT_COUNT;++i)if(aside[i]) {
+  aside[i]=0;
+  if(held+units[i].pages>LIMIT)
+   sys_error("code unit %s does not fit after the map start: %lu of %lu frames in use",units[i].name,(unsigned long)held,
+             (unsigned long)frames.count);
+  /* The unit's read is a synchronous cart read: the map start's tile
+   * reads in flight land first. */
+  b64_io_drain();
+  code_load(units[i].name);
+ }
+}
+int code_aside_active(void) { return aside_on; }
 void code_closure(const char *const *names,uint32_t count,uint32_t keep_free)
 {
- int named[UNIT_COUNT]; uint32_t i,used=(uint32_t)frames.used,entries; unit_t *u;
+ int named[UNIT_COUNT]; uint32_t i,used=held,entries; unit_t *u;
  context_check();
  if(dispatch_depth)sys_error("code: closure while a unit executes");
  if(phase!=CODE_LOADING)sys_error("code: closure outside loading state");
  boot_over=1;
  if(count && !names)sys_error("code: closure names NULL");
- if(keep_free>frames.count)sys_error("code: closure keeps %lu of %lu frames free",(unsigned long)keep_free,(unsigned long)frames.count);
+ if(keep_free>LIMIT)sys_error("code: closure keeps %lu of %lu frames free",(unsigned long)keep_free,(unsigned long)frames.count);
  memset(named,0,sizeof(named));
  for(i=0;i<count;++i) {
   u=find(names[i]);
@@ -110,12 +185,12 @@ void code_closure(const char *const *names,uint32_t count,uint32_t keep_free)
  for(i=0;i<UNIT_COUNT;++i)if(units[i].closure && !named[i]) { used-=units[i].pages; entries-=(units[i].pages+1u)/2u; }
  for(i=0;i<UNIT_COUNT;++i)if(named[i] && !units[i].loaded) {
   used+=units[i].pages; entries+=(units[i].pages+1u)/2u;
-  if(used+keep_free>frames.count)
+  if(used+keep_free>LIMIT)
    sys_error("code unit %s does not fit: the closure needs %lu frames, %lu of %lu are kept free",units[i].name,
              (unsigned long)used,(unsigned long)keep_free,(unsigned long)frames.count);
   if(entries>32u)sys_error("code unit %s TLB capacity: the closure needs %lu entries of 32",units[i].name,(unsigned long)entries);
  }
- if(used+keep_free>frames.count)
+ if(used+keep_free>LIMIT)
   sys_error("code: the closure keeps %lu frames, %lu of %lu must stay free",(unsigned long)used,(unsigned long)keep_free,
             (unsigned long)frames.count);
  in_closure=1;
@@ -140,7 +215,7 @@ uint32_t code_run(const char *name,uint32_t argument)
  if(dispatch_depth)sys_error("code unit %s run while a unit executes",u->name);
  if(u->loaded)return code_call(name,argument);
  code_loading_begin();
- free_frames=(uint32_t)(frames.count-frames.used);
+ free_frames=LIMIT-held;
  if(u->pages>free_frames)
   sys_error("code unit %s does not fit: %lu pages, %lu of %lu frames free",u->name,(unsigned long)u->pages,
             (unsigned long)free_frames,(unsigned long)frames.count);
@@ -186,7 +261,16 @@ void code_frame(uint32_t frame)
 }
 void code_log(void)
 {
- log_printf("code: frames used=%lu free=%lu tlb_entries=%u wired=%u peak=%lu\n",(unsigned long)frames.used,(unsigned long)(frames.count-frames.used),sys_code_entries(),sys_code_wired(),(unsigned long)peak);
+ log_printf("code: frames used=%lu free=%lu tlb_entries=%u wired=%u peak=%lu map_peak=%lu\n",(unsigned long)held,(unsigned long)(frames.count-frames.used),sys_code_entries(),sys_code_wired(),(unsigned long)peak,(unsigned long)map_peak);
+}
+void code_map_begin(void) { map_peak=held; }
+void code_map_log(const char *map,uint32_t need)
+{
+ log_printf("code: map %s start used=%lu peak=%lu of %lu pause=%lu\n",map,(unsigned long)held,(unsigned long)map_peak,
+            (unsigned long)frames.count,(unsigned long)need);
+ if(held+need>LIMIT)
+  sys_error("code: map %s keeps %lu frames and its pause needs %lu more, %lu of %lu",map,(unsigned long)held,
+            (unsigned long)need,(unsigned long)(held+need),(unsigned long)frames.count);
 }
 void code_boot(void)
 {

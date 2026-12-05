@@ -46,7 +46,10 @@ selects, **B** goes back.
   TITLE. START or B resumes.
 - **Options** (left / right change a value): EFFECTS VOLUME and MUSIC
   VOLUME 0 to 15, CONTROLS STANDARD / SWAPPED, TURN SPEED and LOOK SPEED 1
-  to 9.
+  to 9, TEXTURES (SMOOTH: filtered, the default; SHARP: the original's hard
+  pixels), SCREEN EDGE 0 to 6 (moves the HUD, messages and menu titles
+  inward for TVs that cut the picture's edges; a white frame shows the edge
+  while you change it).
 - **Level end**: KILLS, SECRETS and TIME; A or START goes on to the next
   level.
 
@@ -56,6 +59,16 @@ There are **2 save slots**. Save from the pause menu (SAVE GAME), load from
 the main or pause menu (LOAD GAME). A slot shows the level's title, its map
 and the time played; EMPTY and DAMAGED slots cannot be loaded. Saving is
 disabled in multiplayer, as in the original game.
+
+A save holds what has changed since the level started and is compressed;
+late in a busy level it can reach about 34 KB of the 48 KB a slot can hold.
+If a save would not fit, SAVE TOO LARGE is shown and the slot keeps its
+previous save.
+
+Your options are kept on the cartridge's save memory and come back the next
+time you switch on. They are written when you leave OPTIONS after changing
+something, separately from your two saved games. If the record is damaged or
+belongs to another cart, the defaults are used.
 
 ## Multiplayer (2 to 4 players, split screen)
 
@@ -73,6 +86,7 @@ per player, each with a part of the screen:
 | SPAWN | RANDOM, NEAR WEAPONS, AWAY FROM ENEMIES |
 | FRIENDLY FIRE | OFF, ON |
 | KEYS | LOST, KEPT, SHARED |
+| DROP PACKS | OFF, ON: a dead player's weapons, ammo and items drop as one pack anyone can take for 30 seconds (default off; kept with your options) |
 | FRAG LIMIT | OFF, 5 to 100 (BloodBath and teams; default 20) |
 | TIME LIMIT | OFF, 5 to 60 minutes (BloodBath and teams; default off) |
 

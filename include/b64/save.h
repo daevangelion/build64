@@ -49,13 +49,34 @@ int b64_save_pump(uint32_t budget_us);
  * payload bytes, or -1 when the slot is not B64_SAVE_OK, its payload does
  * not fit `capacity`, or its check fails on this read. */
 int32_t b64_save_read(uint32_t slot, uint8_t *dst, uint32_t capacity);
-/* Test builds: the next write stops after `operations` medium operations
- * (erase or page program), as if the power were cut; b64_save_pump then
- * returns -1. 0 = no cut. */
-void b64_save_test_cut(uint32_t operations);
-/* Test builds: flip one bit of the payload of slot's current copy on the
- * medium (byte `offset` of the payload). 0 done. */
-int b64_save_test_corrupt(uint32_t slot, uint32_t offset);
+/* The settings record (docs/formats/n64-save.md section 4): the front
+ * end's options as B64_SAVE_SETTINGS_BYTES opaque bytes, in a copy of its
+ * own beside the two slots (store slot B64_SAVE_SETTINGS: one sector, no
+ * payload, the record in the header's info block), versioned, checked and
+ * tagged with the cart id of the UI section that wrote it. Read (`write`
+ * 0): 0 and `data` filled when the mounted medium holds an intact record
+ * of this version written by cart `cart`; -1 otherwise (none, damaged,
+ * another version or cart): the caller keeps its defaults. Write: starts
+ * writing `data` as the record (pumped by b64_save_pump as a slot's write;
+ * the previous record stands until it commits); 0 started, -1 as
+ * b64_save_write_begin. */
+#define B64_SAVE_SETTINGS 2u
+#define B64_SAVE_SETTINGS_BYTES 16u
+int b64_save_settings(uint32_t cart, uint8_t data[B64_SAVE_SETTINGS_BYTES], int write);
+/* Test builds: the save controls of route probes save-cut and save-corrupt
+ * (engine/ui), decided, done and logged in the unit. `event`:
+ * B64_SAVE_CONTROL_ARM, a write is about to begin (save-cut, second write:
+ * it stops after 3 medium operations, its erase and two payload pages, as
+ * if the power were cut; b64_save_pump then returns -1);
+ * B64_SAVE_CONTROL_DONE, a write of `payload` bytes to `slot` committed
+ * (save-corrupt, first write: one bit of the payload's byte payload/2 on
+ * the medium flips, then power-on); B64_SAVE_CONTROL_FAILED, a write
+ * failed (save-cut: power-on). `writes`: the writes committed so far.
+ * Returns 1 when the probe does nothing at `event`, else b64_save_mount's
+ * result after the control's power-on (0 = medium present). A shipping
+ * build's unit does nothing (1). */
+enum { B64_SAVE_CONTROL_ARM, B64_SAVE_CONTROL_DONE, B64_SAVE_CONTROL_FAILED };
+int b64_save_test_control(uint32_t probe, uint32_t event, uint32_t slot, uint32_t writes, uint32_t payload);
 /* The codec (docs/formats/n64-save.md section 3): an LZ77 form of `bytes`
  * of src (the image's difference stream). Encode writes at most `capacity`
  * bytes and needs B64_SAVE_CODEC_WORK bytes of 16-byte aligned scratch;
@@ -64,4 +85,14 @@ int b64_save_test_corrupt(uint32_t slot, uint32_t offset);
 #define B64_SAVE_CODEC_WORK 32768u
 int32_t b64_save_encode(const uint8_t *src, uint32_t bytes, uint8_t *dst, uint32_t capacity, uint8_t *work);
 int32_t b64_save_decode(const uint8_t *src, uint32_t bytes, uint8_t *dst, uint32_t capacity);
+/* The free-record rule (docs/formats/n64-save.md section 3.1): a free
+ * record of a table the game lists (game_save_tables) is saved as the
+ * base's bytes but for its keep ranges. Scan, while the saved state of a
+ * `bytes` stream is live: the tables and their free-record bitmaps into
+ * `work` (the codec's B64_SAVE_CODEC_WORK scratch, 16-byte aligned);
+ * returns the free records (0 when the game lists none). Apply, to the
+ * difference (stream XOR base) before the encode, with the same work:
+ * clears the free records outside their keep ranges; returns their count. */
+int32_t b64_save_free_scan(uint32_t bytes, uint8_t *work);
+int32_t b64_save_free_apply(uint8_t *diff, uint32_t bytes, uint8_t *work);
 #endif

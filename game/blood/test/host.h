@@ -26,6 +26,9 @@ void host_load_map(const char *pzName, int nPool, int nXSpriteGrowth, game_map_t
  * .MAP). Returns the count. */
 int host_map_names(char (*names)[16], int nMax);
 uint32_t host_game_state_used(void);
+void host_game_state_reset(void);
+/* eng_net_origin calls so far: origin (flags 0), ENG_NET_ONLY, end. */
+extern uint32_t host_net_origin_calls[3];
 uint32_t host_map_used(void);       /* world tables included */
 uint32_t host_map_world_bytes(void);
 uint32_t host_request_count(void);  /* sound, music and message requests so far */
@@ -43,6 +46,10 @@ extern int host_unit_mp;
  * (negative control: the guard must stop it). */
 extern int host_unit_running;
 extern const char *host_drop_unit;
+/* Called on every entry into and exit from an instrumented game function
+ * when set (guard.c; blood-trace --predict's probes). */
+extern void (*host_probe_enter)(void *pFunction);
+extern void (*host_probe_exit)(void *pFunction);
 /* Sound requests (b64/snd.h) so far; 2D calls so far and their log. */
 extern uint32_t host_snd_requests;
 /* Listeners at the last eng_snd_listeners. */
@@ -59,6 +66,6 @@ extern char host_msg_text[128];
 extern int32_t host_msg_pal, host_msg_priority;
 extern uint32_t host_msg_count;
 /* The last eng_msg_to line of each player's view, and their counts. */
-extern char host_msg_to_text[GAME_PLAYERS_MAX][128];
-extern uint32_t host_msg_to_count[GAME_PLAYERS_MAX];
+extern char host_msg_to_text[GAME_NET_PLAYERS_MAX][128];
+extern uint32_t host_msg_to_count[GAME_NET_PLAYERS_MAX];
 #endif

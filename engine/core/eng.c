@@ -9,6 +9,7 @@
 #include "b64/res.h"
 #include "b64/snd.h"
 #include "b64/render.h"
+#include "b64/net.h"
 #include "engine/core/log.h"
 #include "engine/core/sys.h"
 #include "engine/core/frame.h"
@@ -119,6 +120,10 @@ void b64_pace_report(const b64_pace_t *p,uint32_t now)
 }
 void *eng_game_state_alloc(uint32_t bytes)
 { return b64_mem_alloc(B64_MEM_state,bytes); }
+/* The origin of the service calls that follow; only the online server's
+ * event capture reads it (docs/design/net-qw.md 4.6). */
+void eng_net_origin(int32_t player,uint32_t flags)
+{ b64_qw_origin_player=player; b64_qw_origin_flags=flags; }
 void eng_log(const char *fmt,...)
 {
  va_list ap;

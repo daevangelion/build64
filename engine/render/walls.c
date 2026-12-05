@@ -190,6 +190,33 @@ void r_wall_draw(const part_t *p,const rsurf_t *s)
  r_draw_v(v,4,s);
  r_draw_end(s);
 }
+#ifdef B64_BAKE_COOK
+/* The cook's bake (engine/render/bake_unit.c): the part's four corners as r_wall_draw
+ * makes them, in world terms: x, y (map units x 16) and z relative to the
+ * origin in place of side, up and depth, u and v as drawn. */
+__attribute__((noinline,cold)) void r_wall_world(const part_t *p,const rsurf_t *s,cpoly_t *c,int32_t ox,int32_t oy,int32_t oz)
+{
+ int e;
+ c->n=4;
+ for(e=0;e<2;++e) {
+  int32_t t=e ? p->t1 : p->t0,*top=c->v[e].a,*bottom=c->v[3-e].a;
+  top[CS]=bottom[CS]=(p->ax-ox)*16+(int32_t)(((int64_t)(p->bx-p->ax)*t)>>12);
+  top[CUP]=bottom[CUP]=(p->ay-oy)*16+(int32_t)(((int64_t)(p->by-p->ay)*t)>>12);
+  top[CD]=p->z[e][0]-oz; bottom[CD]=p->z[e][1]-oz;
+  top[CU]=bottom[CU]=u_of(p,&s->tile,t);
+  top[CV]=p->v[e][0]; bottom[CV]=p->v[e][1];
+ }
+}
+/* Baking: the part has no surface for the sector's and its neighbour's
+ * heights and stats (describe's refusals but the picture's range). */
+__attribute__((noinline,cold)) int r_wall_absent(int32_t sect,int32_t index,int part)
+{
+ part_t p; int32_t pic;
+ if(describe(sect,index,part,&p))return 0;
+ pic=b64_render_animate(wall[index].picnum,rf.view.clock);
+ return pic>=0 && pic<numtiles;
+}
+#endif
 /* Whether sector `sect` is seen into through two-sided wall `index`
  * (build-render.md 1.4 and 4.1): not through a 1-way wall; otherwise where
  * the opening is higher than nothing at either end. Two parallaxed

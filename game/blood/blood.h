@@ -23,5 +23,15 @@ void matchCheckEnd(void);
 
 void PreloadCache(void);
 void StartLevel(GAMEOPTIONS *gameOptions, const game_map_t *pMap);
+/* An online client's map start (thin mode; code unit gstart). */
+void StartLevelThin(const game_map_t *pMap);
+/* An online client's game_new_match (thin mode): the options, the connect
+ * list and the profiles of the match, no tables touched. */
+void MatchStartThin(const game_match_t *match);
 void ProcessFrame(void);
+/* The connect list of players 0..nPlayers-1, player 0 local (gMe). */
+void SetPlayers(int nPlayers);
+/* game_tick's conversion of a pad's input (also game_net_predict's). */
+struct GINPUT;
+void ToGINPUT(const game_input_t *input, struct GINPUT *pInput);
 #endif

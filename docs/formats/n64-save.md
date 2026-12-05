@@ -241,7 +241,55 @@ big endian:
 | 28 | 4 | CRC-32 of the base stream B (all of it) |
 | 32 | 4 | CRC-32 of S |
 | 36 | 32 | the level's title, NUL terminated (for the slot list) |
-| 68 | 12 | 0 |
+| 68 | 4 | cart id of the UI section that wrote it (`n64-ui.md` 2; 0 before the two-cart set and on the whole-game and shareware carts) |
+| 72 | 8 | 0 |
+
+A save whose cart id is not this cart's is listed as OTHER CART (its map
+and time on the detail line) and cannot be chosen in the load list; the
+driver also refuses its load before touching the map (`ui: load refused
+slot K: a save of cart C, this is cart D`). Saving over it is allowed. On
+a console each cart has its own FlashRAM; the check is for media moved
+between carts (emulators, flash carts).
+
+**Free records** (docs/specs/build-world.md "Free slots and saved games":
+what a free slot holds never reaches the game). The game lists the tables
+of its stream whose free records need not be kept (`game_save_tables`,
+include/b64/game.h: offset in the stream, record size, count, up to 4
+byte ranges a free record keeps) and says which records are free in the
+live state (`game_save_free`). Blood lists six: the sprite table (keeping
+`sectnum` and `statnum`), the per-sprite xvel, yvel and zvel, the
+extension-record table and its hit table. A copy stores
+
+    payload = encode(F(S XOR B))
+
+where F clears every free record's bytes but its keep ranges: there the
+copy holds the base's bytes. The snapshot lists the free records while S
+is live (`b64_save_free_scan`: the tables and one bitmap per table in the
+codec's scratch) and applies F after the XOR (`b64_save_free_apply`). The
+game then goes on from S' = B XOR F(S XOR B), S with its free records as
+the base's, and the info's CRC of S (offset 32) is that of S': a load gives
+exactly the state the game went on from. `game_state_hash` does not cover
+what free records hold, so the hash before and after a save is the same.
+A table that does not lie inside the stream, or a game without the two
+services, gives no free records (the copy is S XOR B).
+
+A payload over the store's largest copy (49,024 B on the FlashRAM, section
+2.5) is not written: the pause menu shows SAVE TOO LARGE (string 73,
+`n64-ui.md` 2) in place of SAVE FAILED, the log `ui: save too large:
+payload over 49024 bytes`, the game goes on from S' and the slot's
+previous copy stands. Host sweep (engine/test/scene-saves.c: the save
+every 100 game ticks and after tick 2999 of each of the 68 campaign
+sessions, 2,108 points): before the rule 17 maps went over (99 points;
+E4M7 at game tick 1800: 57,764 B at 2e009d2, SAVE FAILED); with it the
+largest is 34,445 B (E2M2 at 2700; E4M7 1800 34,060, E2M3 1600 33,599,
+E6M6 2600 32,968, E6M9 2600 32,666), none over 49,024 B, 5 over the
+2-sector 32,640 B, E1M6 at most 30,439 B. `make save-late`
+(test/run/save-late.py) saves E4M7 at game tick 1800 on the host, loads
+it and runs on 600 ticks: every tick's state hash equals the run without
+the save, and the same save with the free records left as they are is
+refused as too large. On ares (4 MiB, the SummerCart64's FlashRAM timing,
+test/scenes/save-late-*-cart.route) the loaded state's hash equals the
+saved one at E4M7 1800 and E2M2 2700.
 
 ### 3.2 Codec
 
@@ -293,14 +341,15 @@ the round trip's picture of
 game tick 260 (59 ticks after the load) is identical to the straight
 run's, on the host and on ares (`m5-checks.py picture`).
 
-Save: S by `game_save` into the arena; the code units `front` and `save`
-unloaded; `game_new` and the map loaded and started (B is live; tile hints
-read nothing while the arena is lent); B streamed through
-`game_save_sink` XOR into S in place; the units loaded; the difference
-encoded into the arena after it; B streamed again XOR (S back, checked
-against its CRC); `game_load(S)` puts the saved state back over the base;
-the payload written to the slot a few milliseconds per frame (section
-2.3); the arena given back when the write ends.
+Save: S by `game_save` into the arena; its free records listed into the
+codec's scratch (3.1); the code units `front` and `save` unloaded;
+`game_new` and the map loaded and started (B is live; tile hints read
+nothing while the arena is lent); B streamed through `game_save_sink` XOR
+into S in place; the units loaded; the free records' difference cleared;
+the difference encoded into the arena after it; B streamed again XOR (S'
+back, its CRC taken for the info); `game_load(S')` puts the saved state
+back over the base; the payload written to the slot a few milliseconds per
+frame (section 2.3); the arena given back when the write ends.
 
 Load: the payload read (CRC checked) to the arena's end and decoded to
 its start (refused unless it decodes to exactly the stream bytes of the
@@ -333,9 +382,9 @@ Over the 72 heavy-map points: mean 28,246 B, largest 40,520 B (E3M1 s1 at
 4,500); 2 fit one sector, 54 two, 16 three. For comparison on the largest:
 zlib -9 46,527 B, xz -9 37,461 B, tuned raw LZMA 35,261 B; the first codec
 (plain LZ77 with varint tokens) gave 67,747 B. The changes sit mostly in
-the sprite pool and the per-sprite tables: freed slots keep their last
-occupant's bytes, which the game may still read, so they are saved as they
-are.
+the sprite pool and the per-sprite tables, much of it freed slots holding
+their last occupant's bytes; since M8 (SaveLate) a copy keeps the base's
+bytes there instead (3.1).
 
 ### 3.5 Medium choice
 
@@ -384,3 +433,63 @@ grows with the map, not with the payload.
 of read-only data, 4 pages of 4 KiB (16,384 B; 1,954 B spare). It is
 loaded with `front` (`n64-ui.md` 5) at the title and while the game is
 paused, never during play.
+
+## 4. Settings record
+
+Writer and reader `engine/save/save_settings.c` (code unit `save`),
+`include/b64/save.h` `b64_save_settings`; used by `engine/ui/ui.c` (M8
+TexFilter, 2026-12-03). The front end's options persist in a copy of the
+store's slot 2 (`B64_SAVE_SETTINGS`), beside the two save slots: a header
+of section 2.2 with slot 2, payload 0 bytes, k = 1 (one sector of its
+own), the record in the header's 80-byte info block. Mount, the newest
+sane header per slot, the write order and the power-cut rule of section 2
+apply unchanged; the save slots' headers, payloads and info blocks
+(sections 2, 3) are untouched. ROMs before this read a slot-2 header as
+not sane (slot 2 or more), treat its sector as free and may erase it: the
+settings then read as none.
+
+Record (big endian):
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | magic "B64O" |
+| 4 | 1 | record version, 1 |
+| 5 | 1 | data bytes, 16 |
+| 6 | 2 | 0 |
+| 8 | 16 | data: fx, music, layout, turn, look, textures, edge (`b64_ui_options_t` in member order), DROP PACKS (0 off, 1 on: the MULTIPLAYER screen's, `B64_UI_SETTINGS_DROP`), then 8 zero bytes |
+| 24 | 44 | 0 |
+| 68 | 4 | cart id of the UI section that wrote it (`n64-ui.md` 2), as a save's info offset 68 |
+| 72 | 4 | 0 |
+| 76 | 4 | CRC-32 of bytes 0..75 |
+
+Read at boot after the mount: a record is taken only when its header is
+sane (header CRC), its magic, version, byte count and own CRC match and
+its cart id is this cart's; the front unit then takes the options only
+when every value lies in its range. Otherwise (no medium, no record, a
+damaged one, another version, another cart's, a value out of range) every
+option has its default (fx 12, music 12, layout 0, turn 5, look 5,
+textures 0 SMOOTH, edge 0) and nothing is written until the player
+changes one. A damaged newest record with an older one still standing
+gives the older one (section 2.4).
+
+Written when the player leaves the options menu (B) with a value changed
+since the record was read or written, or leaves the MULTIPLAYER screen (B,
+or START to the join screen) with DROP PACKS changed: one erase and the header page, two
+medium operations, pumped by the menu ticks as a save's write and
+finished before a save or a load uses the store and before play unloads
+unit `save`. Logs `ui: settings read|defaults`, `ui: settings
+written|write failed|write refused`, and at mount `save: settings
+state=ok|empty|corrupt seq=S`.
+
+The record's sector counts among the copies' sectors (section 2.3): with
+both slots at 3 sectors and the record, one sector is free, so a
+3-sector rewrite of a slot reclaims its own copy (as before with 6 of 8
+held it had two free); a record write always finds a free sector.
+
+`make save-unit` also checks: no record on a fresh medium and on a medium
+of saves only; a round trip before and after a mount; the save slots'
+sectors byte-equal to the medium before any record; another cart's
+record refused; saves of 3 sectors written and kept beside the record; a
+damaged record header, a record CRC failing under a good header CRC and
+a version-2 record all read as none, the restored record reads (control);
+a damaged newest record gives the older one.

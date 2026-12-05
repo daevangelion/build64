@@ -2,7 +2,7 @@
 # engine/world: the Build world model and API (include/b64/build.h).
 WORLD_SOURCES := engine/world/world.c engine/world/sprites.c engine/world/math.c engine/world/sector.c \
  engine/world/tiles.c engine/world/geom.c engine/world/zrange.c engine/world/hit.c engine/world/clip.c \
- engine/world/cache.c engine/world/mapload_world.c engine/world/init_math.c
+ engine/world/cache.c engine/world/mapload_world.c engine/world/init_math.c engine/world/net_lists.c
 B64_SOURCES += $(WORLD_SOURCES)
 
 # Host test programs: engine/world alone plus engine/world/test, compiled

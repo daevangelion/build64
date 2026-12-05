@@ -1,0 +1,81 @@
+SPDX-License-Identifier: MIT
+build64 (NetCustom): the SummerCart64 model takes the custom-map slot write (docs/formats/n64-custom.md 4):
+USB MEMORY_WRITE (CMD M) into the cart SDRAM, answered CMP M, and the ROM grown to 0x03fe0000 under
+ARES_SC64. Against ares d9117003 after the shared checkout's local-tree modifications (tools/ares/README.md);
+build: ARES_PATCH=tools/ares/sc64-slot.patch tools/ares/build-hw.sh DIR.
+
+--- a/ares/n64/cartridge/cartridge.cpp
++++ b/ares/n64/cartridge/cartridge.cpp
+@@ -29,6 +29,18 @@
+   if(auto fp = pak->read("program.rom")) {
+     rom.allocate(fp->size());
+     rom.load(fp);
++    // build64's custom-map slot (tools/ares/sc64-slot.patch): with the SC64
++    // the cart's SDRAM reaches 0x03fe0000 (its save area follows), so the
++    // ROM grows to that size, zero past the file; MEMORY_WRITE fills it.
++    const char* sc64 = getenv("ARES_SC64");
++    if(sc64 && sc64[0] && sc64[0] != '0' && rom.size < 0x03fe'0000) {
++      u32 had = rom.size;
++      u8* keep = new u8[had];
++      memcpy(keep, rom.data, had);
++      rom.allocate(0x03fe'0000, 0);
++      memcpy(rom.data, keep, had);
++      delete[] keep;
++    }
+   } else {
+     rom.allocate(16);
+   }
+--- a/ares/n64/cartridge/sc64.cpp
++++ b/ares/n64/cartridge/sc64.cpp
+@@ -102,17 +102,40 @@
+   if(length) ::write(usbOut, data, length);
+ }
+ 
+-// Pull one `CMD` packet from the host, if a whole one is available. Only the
+-// `U` USB_WRITE command is meaningful to the guest, so that is all we accept.
++// Pull one `CMD` packet from the host, if a whole one is available. `U`
++// USB_WRITE is queued for the guest; `M` MEMORY_WRITE (build64's custom-map
++// slot: arg0 SDRAM address = ROM offset, arg1 length, then the data) is
++// written into the cart's SDRAM at once and answered `CMP` 'M', and every
++// one waiting is taken before the next `U`.
+ auto Cartridge::SC64::usbPoll() -> void {
+   if(rxPending) return;  //guest has not consumed the previous packet
+   usbOpen();
+   if(usbIn < 0) return;
+ 
++  for(;;) {
+   u8 header[12];
+   s32 got = ::read(usbIn, header, sizeof(header));
+   if(got != (s32)sizeof(header)) return;
+   if(header[0] != 'C' || header[1] != 'M' || header[2] != 'D') return;
++  if(header[3] == 'M') {
++    u32 address = header[4] << 24 | header[5] << 16 | header[6] << 8 | header[7];
++    u32 length  = header[8] << 24 | header[9] << 16 | header[10] << 8 | header[11];
++    static u8 payload[1 << 20];
++    if(length > sizeof(payload)) return;
++    u32 filled = 0;
++    for(u32 attempt = 0; filled < length && attempt < 1u << 20; attempt++) {
++      s32 n = ::read(usbIn, payload + filled, length - filled);
++      if(n > 0) filled += n;
++    }
++    bool ok = filled == length && (u64)address + length <= self.rom.size;
++    if(ok) for(u32 n = 0; n < length; n++) self.rom.data[(address + n) & self.rom.maskByte ^ 3] = payload[n];
++    usbOpen();
++    if(usbOut >= 0) {
++      u8 answer[8] = {(u8)(ok ? 'C' : 'E'), (u8)(ok ? 'M' : 'R'), (u8)(ok ? 'P' : 'R'), 'M', 0, 0, 0, 0};
++      if(::write(usbOut, answer, sizeof(answer)) != (s32)sizeof(answer)) {}
++    }
++    continue;
++  }
+   if(header[3] != 'U') return;  //only USB_WRITE carries data to the N64
+ 
+   u32 type   = header[4] << 24 | header[5] << 16 | header[6] << 8 | header[7];
+@@ -131,6 +154,8 @@
+   rxLength = length;
+   rxRead = 0;
+   rxPending = 1;
++  return;
++  }
+ }
+ 
+ // --- flashcart address space ----------------------------------------------

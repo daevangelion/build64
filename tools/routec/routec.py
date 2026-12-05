@@ -11,10 +11,12 @@ a start state and at most 20 seconds of recorded input, with observables).
     ticks N               1..600 simulation ticks (30 Hz)
     seed N
     at TICK pad BUTTONS X Y   input from that tick on (X, Y in -80..80)
-    at TICK pose X Y Z ANG_Q16 HORIZ_Q16 SECT [shot [NAME]]
+    at TICK pose X Y Z ANG_Q16 HORIZ_Q16 SECT [shot [NAME]] [sharp]
                           camera from that tick on (a posed-camera scene:
                           requires a map and a pose at tick 0); `shot`
-                          takes a picture on the pose's last tick
+                          takes a picture on the pose's last tick; `sharp`
+                          draws the pose with the TEXTURES option SHARP
+                          (pose flag 2)
     observe NAME [ARG...] a check test/run/scene.py applies to the run
     expect-state HEX8     for `observe state`
     expect-shot HEX64     for `observe boot-card`
@@ -78,8 +80,9 @@ a start state and at most 20 seconds of recorded input, with observables).
                           coop, bloodbath or teams, PLAYERS 1..4; KEY one of
                           episode, level, skill (default 2), monsters,
                           weapons, items, respawn, ff, keys, frags, time
-                          (ticks) with the ranges of include/b64/game.h
-                          game_match_t (default 0). The scene calls
+                          (ticks), drop_packs (0, 1) with the ranges of
+                          include/b64/game.h game_match_t (default 0;
+                          drop_packs is match block word 18). The scene calls
                           game_new_match after game_init. With `game NAME
                           input FILE` (or `play input`) FILE is player 0's
                           input; `input P FILE` gives player P's (1..3),
@@ -113,8 +116,10 @@ import shlex
 import struct
 import zlib
 
+# 9 was the retired milestone-1 link scene's ("net"): reserved, never reused.
 PROBES = {"none": 0, "unloaded": 1, "pool": 2, "highmem": 3, "heap": 4, "clock-wrap": 5,
-          "save-cut": 6, "save-corrupt": 7}
+          "save-cut": 6, "save-corrupt": 7, "check": 8,
+          "null-load": 10, "bad-store": 11, "net-fault": 12, "assert": 13}
 PLAY_TICKS = 20000        # include/b64/route.h B64_ROUTE_PLAY_TICKS
 PLAY_EVENTS = 4096        # include/b64/route.h B64_ROUTE_PLAY_EVENTS
 PLAY_RUNS = 2720          # include/b64/route.h B64_ROUTE_PLAY_RUNS (a 4-player 3,000-tick session: up to 2,669)
@@ -133,6 +138,9 @@ MODES = {"sp": 0, "coop": 1, "bloodbath": 2, "teams": 3}
 # include/b64/game.h game_match_t after mode and players: key, largest value
 MATCH_KEYS = [("episode", 255), ("level", 255), ("skill", 4), ("monsters", 2), ("weapons", 3), ("items", 2),
               ("respawn", 2), ("ff", 1), ("keys", 2), ("frags", 2 ** 31 - 1), ("time", 2 ** 31 - 1)]
+# game_match_t members after time_limit_ticks: key, largest value (match
+# block words 18 on, include/b64/route.h)
+MATCH_TAIL = [("drop_packs", 1)]
 EVENT_PORT_SHIFT = 8      # include/b64/route.h B64_ROUTE_EVENT_PORT
 
 
@@ -195,12 +203,13 @@ def parse(path):
                     raise ValueError("match: MODE (sp, coop, bloodbath, teams) and PLAYERS 1..4, once")
                 values = {}
                 for k, v in zip(args[2::2], args[3::2]):
-                    limit = dict(MATCH_KEYS).get(k)
+                    limit = dict(MATCH_KEYS + MATCH_TAIL).get(k)
                     if limit is None or k in values or not re.fullmatch(r"[0-9]+", v) or int(v) > limit:
                         raise ValueError(f"match: {k} {v}")
                     values[k] = int(v)
                 values.setdefault("skill", 2)
                 match = [MODES[args[0]], int(args[1])] + [values.get(k, 0) for k, _ in MATCH_KEYS]
+                match_tail = [values.get(k, 0) for k, _ in MATCH_TAIL]
             elif key == "input" and len(args) == 2:
                 if not re.fullmatch(r"[1-3]", args[0]) or int(args[0]) in inputs:
                     raise ValueError("input P FILE: P 1..3, once each")
@@ -216,7 +225,12 @@ def parse(path):
                 if shots and tick <= shots[-1][0]:
                     raise ValueError("shots must strictly increase")
                 shots.append((tick, args[2]))
-            elif key == "at" and len(args) in (8, 9, 10) and args[1] == "pose":
+            elif key == "at" and len(args) in (8, 9, 10, 11) and args[1] == "pose":
+                sharp = args[-1] == "sharp" and len(args) > 8
+                if sharp:
+                    args = args[:-1]
+                if len(args) == 11:
+                    raise ValueError("pose operands")
                 tick, x, y, z, ang, horiz, sect = (int(args[i], 0) for i in (0, 2, 3, 4, 5, 6, 7))
                 if len(args) > 8 and args[8] != "shot":
                     raise ValueError("pose operands")
@@ -228,7 +242,7 @@ def parse(path):
                 if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", name) or any(q["name"] == name for q in poses):
                     raise ValueError("pose name")
                 poses.append(dict(tick=tick, x=x, y=y, z=z, ang=ang, horiz=horiz, sect=sect,
-                                  shot=len(args) > 8, name=name))
+                                  shot=len(args) > 8, name=name, sharp=sharp))
             elif key == "observe" and args:
                 name, *operands = args
                 if not re.fullmatch(r"[a-z][a-z0-9-]*", name):
@@ -368,7 +382,8 @@ def parse(path):
             per_player[k] = len(got)
         if len(runs) > (PLAY_RUNS if play_input or match else GAME_RUNS):
             raise ValueError(f"{len(runs)} input runs in all")
-    block_match = (match or [0] * 13) + [pads] + per_player + [0, 0] if match is not None or (front and pads > 1) else None
+    block_match = (match or [0] * 13) + [pads] + per_player + (match_tail if match is not None else [0]) + [0] \
+        if match is not None or (front and pads > 1) else None
     block = struct.pack(">16sIIII", game[0].encode("ascii"), len(runs),
                         (1 if play else 0) | (2 if front else 0) | (4 if start_shot else 0) |
                         (8 if hash_every is not None else 0) | (16 if every_tick else 0) |
@@ -378,7 +393,7 @@ def parse(path):
         struct.pack(">IhhiiIB3x", *run) for run in runs) + b"".join(
         struct.pack(">IHbbI", t, b, x, y, flag) for t, b, x, y, flag in merged) + b"".join(
         struct.pack(">IiiiIihHI", q["tick"], q["x"], q["y"], q["z"], q["ang"], q["horiz"], q["sect"],
-                    1 if q["shot"] else 0, 0) for q in poses)
+                    (1 if q["shot"] else 0) | (2 if q["sharp"] else 0), 0) for q in poses)
     data = struct.pack(">4s7I", b"B64R", 3 if game else 2 if poses else 1, 32 + len(payload), ticks, seed,
                        len(merged), zlib.crc32(payload), PROBES[probe] | len(poses) << 16) + payload
     if len(data) > ROUTE_MAX:
@@ -413,15 +428,21 @@ def main():
     ap.add_argument("--pad", type=int, default=0,
                     help="with --header: the array is this many bytes (zero filled after the scene), "
                          "so scenes of one size class link to one layout")
+    ap.add_argument("--head-only", action="store_true",
+                    help="with --header: a game scene embeds its head only, as one over B64_ROUTE_EMBED does "
+                         "(the cart reads the rest from the ROM), so a long test scene links to the layout "
+                         "of a short one")
     ns = ap.parse_args()
     try:
         data = parse(ns.scene)[1] if ns.scene else b""
         whole = data
-        if ns.header and len(data) > ROUTE_EMBED:
-            version, flags = struct.unpack_from(">I", data, 4)[0], struct.unpack_from(">I", data, 84)[0]
-            if version != 3:
-                raise ValueError(f"a scene of {len(data)} bytes is over {ROUTE_EMBED} and not a game scene")
-            data = data[:64 + 32 + (80 if flags & 64 else 0)]
+        if ns.head_only and not (ns.header and data):
+            raise ValueError("--head-only needs --header and a scene")
+        if ns.header and (len(data) > ROUTE_EMBED or ns.head_only):
+            if struct.unpack_from(">I", data, 4)[0] != 3:
+                raise ValueError(f"a scene of {len(data)} bytes is "
+                                 f"{'embedded head only' if ns.head_only else f'over {ROUTE_EMBED}'} and not a game scene")
+            data = data[:64 + 32 + (80 if struct.unpack_from(">I", data, 84)[0] & 64 else 0)]
         if ns.pad and (not ns.header or not 0 < ns.pad <= ROUTE_MAX or len(data) > ns.pad):
             raise ValueError(f"--pad {ns.pad}: needs --header and a scene of at most that many bytes "
                              f"(this one: {len(data)}), at most {ROUTE_MAX}")

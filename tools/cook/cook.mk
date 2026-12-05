@@ -8,6 +8,16 @@ B64_DATA ?= $(B64_WORK)/data/blood
 B64_EVIDENCE ?= $(B64_WORK)/evidence/m0/cook
 
 .PHONY: cook-test cook-inventory cook-tiles cook-sound cook-masks cook-artbudget
+.PHONY: codefit
+
+# The code-frame fit proof (tools/cook/codefit.py, docs/design/codefit.md)
+# of BUILD_DIR's ROM (B64_GAME=blood, a B64_PACK): every map of its pack
+# started on the same build's host in single player and in a match, the
+# online client's rows, then the negative control on the map with the
+# largest need; the rows in BUILD_DIR/codefit.json.
+codefit: host
+	$(PYTHON) -m tools.cook.codefit --host $(BUILD_DIR)/host/b64-host --rom $(BUILD_DIR)/build64.z64 \
+	 --jobs 4 --report $(BUILD_DIR)/codefit.json
 
 cook-test:
 	$(PYTHON) -m unittest discover -s tools/cook/tests -t .

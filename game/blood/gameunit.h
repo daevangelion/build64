@@ -40,7 +40,8 @@ GAME_UNITS(X)
 #undef X
 
 /* The units' operations (the argument of eng_code_run). */
-enum { kGInitBoot };
-enum { kGStartLoad, kGStartPlay };
+/* kGInitThin, kGStartThin: an online client's thin mode (net.c). */
+enum { kGInitBoot, kGInitThin };
+enum { kGStartLoad, kGStartPlay, kGStartThin };
 enum { kGSaveSink, kGSaveLoad };
 #endif

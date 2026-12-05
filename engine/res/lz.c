@@ -28,16 +28,22 @@ static void copy(uint8_t *d,const uint8_t *s,uint32_t n)
  for(;n>=8u;n-=8u,d+=8,s+=8) { memcpy(&w,s,8); memcpy(d,&w,8); }
  while(n--)*d++=*s++;
 }
-int b64_lz_decode(uint8_t *buf,uint32_t room,uint32_t stored,uint32_t raw,uint32_t *crc)
+int b64_lz_begin(b64_lz_t *z,uint8_t *buf,uint32_t room,uint32_t stored,uint32_t raw,uint32_t *crc)
 {
- uint32_t at,end,out=0,padded=(stored+15u)&~15u;
+ uint32_t at,padded=(stored+15u)&~15u;
  if((room&15u) || stored<=B64_LZ_HEADER || padded<stored || padded>room || raw>room)return B64_LZ_LAYOUT;
- at=room-padded; end=at+stored;
+ at=room-padded;
  if(memcmp(buf+at,"B64Z",4) || be32(buf+at+4)!=raw || be32(buf+at+8)!=room-((raw+15u)&~15u))return B64_LZ_HEAD;
  *crc=be32(buf+at+12);
- at+=B64_LZ_HEADER;
+ z->buf=buf; z->at=at+B64_LZ_HEADER; z->end=at+stored; z->out=0; z->raw=raw;
+ return B64_LZ_OK;
+}
+int b64_lz_run(b64_lz_t *z,uint32_t until)
+{
+ uint8_t *buf=z->buf; uint32_t at=z->at,end=z->end,out=z->out,raw=z->raw;
  for(;;) {
   uint32_t token,lit,len,from,distance,b;
+  if(out>=until) { z->at=at; z->out=out; return 1; }
   if(end-at>=32u && at-out>=64u && raw-out>=64u) {
    token=buf[at]; lit=token>>4; len=token&15u;
    if(lit<15u && len<15u) {
@@ -84,5 +90,11 @@ int b64_lz_decode(uint8_t *buf,uint32_t room,uint32_t stored,uint32_t raw,uint32
   out+=len;
  }
  if(out!=raw)return B64_LZ_SIZE;
+ z->at=at; z->out=out;
  return B64_LZ_OK;
+}
+int b64_lz_decode(uint8_t *buf,uint32_t room,uint32_t stored,uint32_t raw,uint32_t *crc)
+{
+ b64_lz_t z; int rc=b64_lz_begin(&z,buf,room,stored,raw,crc);
+ return rc ? rc : b64_lz_run(&z,UINT32_MAX);
 }

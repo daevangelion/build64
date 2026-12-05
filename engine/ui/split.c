@@ -8,6 +8,9 @@
 #include "b64/in.h"
 #include "engine/core/log.h"
 #include "engine/render/split.h"
+#if B64_PC
+#include "engine/core/sys.h"
+#endif
 static b64_input_t pad_of(const b64_route_t *route,unsigned port)
 {
  if(route->pads)return route->inputs[port];
@@ -43,5 +46,8 @@ void split_pads(split_pads_t *a)
   b64_input_game(pad,s->game[k],&a->in[k]); s->game[k]=b;
   a->in[k].turn=a->in[k].turn*(int32_t)o->turn/5;
   a->in[k].look=a->in[k].look*(int32_t)o->look/5;
+#if B64_PC
+  if(!a->route->pads)sys_pad_game((unsigned)k,&a->in[k]);
+#endif
  }
 }

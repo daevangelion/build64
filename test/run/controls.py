@@ -6,9 +6,10 @@ scene naming a map with no loader linked, and the three link gates of
 `make rom` on the linked cart (resident image row too small, hot list out
 of order, a libc formatter engine in the symbol table). --cart: the first
 three on ares at 4 MiB plus allocation after boot and a write above 4 MiB,
-and the harness's own lifetime controls (deadline, TERM, TERM while
-queued, KILL): no emulator, display server or slot lock of ours may
-survive.
+a failed check (a conditional trap, resolved to its file:line), and the
+harness's own lifetime controls (deadline, TERM, TERM while queued, KILL):
+no emulator, display server or slot lock of ours may survive.
+--probe NAME (repeatable) runs only the named cart controls.
 """
 import argparse
 import ctypes
@@ -34,6 +35,8 @@ STATE_BYTES = int(re.search(r"B64_POOL\(state,\s*(\d+),", POOLS.read_text())[1])
 POOL_REASON = f"pool state overflow request={STATE_BYTES} used=0 budget={STATE_BYTES-1}"
 # A map scene in a ROM without a cart pack (the loader is linked since M1).
 LOADER_REASON = "scene: map e1m1 needs a pack and this ROM has none"
+# The check probe's site: the line of plat/n64/sys.c that carries this marker.
+CHECK_MARKER = "/* the check probe's site (test/run/controls.py) */"
 spec = importlib.util.spec_from_file_location("scene", ROOT / "test/run/scene.py")
 scene = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(scene)
@@ -207,6 +210,7 @@ def main():
     modes.add_argument("--cart", action="store_true")
     ap.add_argument("--skip-harness-selftests", action="store_true",
                     help="explicitly exclude lifecycle tests while shared slots are busy")
+    ap.add_argument("--probe", action="append", default=[], help="cart controls to run (default all)")
     ns = ap.parse_args()
     if ns.host:
         executable = BUILD / "host/b64-host"
@@ -264,7 +268,9 @@ def main():
         harness_tests(BUILD / "scene-builds/boot/build64.z64")
     for probe, reason in [("unloaded", "code unit test not loaded"), ("pool", POOL_REASON),
                           ("heap", "allocation after boot"), ("highmem", "highmem guard changed words=1"),
-                          ("missing-loader", LOADER_REASON)]:
+                          ("check", "b64 fatal: CHECK FAILED AT "), ("missing-loader", LOADER_REASON)]:
+        if ns.probe and probe not in ns.probe:
+            continue
         build = BUILD / "controls" / probe
         out = build / "run"
         out.mkdir(parents=True, exist_ok=True)
@@ -281,6 +287,13 @@ def main():
             raise RuntimeError(f"cart negative control wrong reason: {out / 'engine.log'}\n{text}")
         if "TESTHARNESS exit 1" not in text:
             raise RuntimeError(f"cart negative control did not leave through the guest's fatal path: {out / 'engine.log'}")
+        if probe == "check":
+            sys_c = ROOT / "plat/n64/sys.c"
+            line = next(i for i, row in enumerate(sys_c.read_text().splitlines(), 1) if CHECK_MARKER in row)
+            site = scene.check_site(build / "build64.elf", text)
+            if not site or (site[1], site[2], site[3]) != ("plat/n64/sys.c", line, "sys_test_probe"):
+                raise RuntimeError(f"cart check control: site {site}, expected plat/n64/sys.c:{line} sys_test_probe")
+            reason += f"{site[0]} = {site[1]}:{site[2]} {site[3]}"
         shots = sorted(out.glob("ares-test-*.ppm"))
         if len(shots) != 1:
             raise RuntimeError("cart negative control: expected one fatal screen capture")

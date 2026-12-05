@@ -352,7 +352,12 @@ void FinishHim(int nSprite) // 13
     /* M7: the sample is the local target's; every player is local. */
     if (IsPlayerSprite(pSprite) && playerSeqPlaying(&gPlayer[pSprite->type - kDudePlayer1], 16)
         && pXSprite->target >= 0 && pXSprite->target < kMaxSprites && IsPlayerSprite(&sprite[pXSprite->target]))
+    {
+        /* online: the target's sample only (blood-net.md 5) */
+        eng_net_origin(sprite[pXSprite->target].type - kDudePlayer1, ENG_NET_ONLY);
         sndStartSample(3313, -1, 1, false);
+        eng_net_origin(-1, 0);
+    }
 }
 
 void fxBloodBits(int nSprite) // 14

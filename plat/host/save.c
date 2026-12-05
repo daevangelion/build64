@@ -7,18 +7,25 @@
  * the sector with 0xFF, program ANDs the page into the file. Every operation
  * completes when it starts and is written through unbuffered, so a process
  * killed between operations leaves what a power cut would; sys_save_poll is
- * always 0. sys_save_init reopens the file (a mount is a power-on). */
+ * 0, or busy for the test scenes' chip timing (sys_save_test_busy_us).
+ * sys_save_init reopens the file (a mount is a power-on). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "engine/save/medium.h"
 #include "engine/core/log.h"
+#include "engine/core/sys.h"
 #define FL_PAGE 128u
 #define FL_SECTOR (128u*FL_PAGE)
 #define FL_SECTORS 8u
 #define FL_BYTES (FL_SECTORS*FL_SECTOR)
 static FILE *fl;
 static uint8_t fill[FL_SECTOR];
+/* The test scenes' real-chip timing (sys_save_test_busy_us): the operation
+ * started at t0 is busy for `hold` microseconds. */
+static uint32_t t0, hold;
+static int busy(void) { return hold && sys_time_us() - t0 < hold; }
+static void started(int erase) { if (sys_save_test_busy_us) { t0 = sys_time_us(); hold = sys_save_test_busy_us(erase); } }
 static int fl_write(uint32_t off, const void *src, uint32_t bytes)
 {
  return fseek(fl, (long)off, SEEK_SET) || fwrite(src, 1, bytes, fl) != bytes || fflush(fl) ? -1 : 0;
@@ -27,6 +34,7 @@ int sys_save_init(b64_medium_t *out)
 {
  char path[1024]; const char *env = getenv("B64_SAVE_FILE"), *tmp = getenv("TMPDIR"); unsigned s;
  if (fl) { fclose(fl); fl = NULL; }
+ hold = 0;
  if (env && *env) snprintf(path, sizeof(path), "%s", env);
  else snprintf(path, sizeof(path), "%s/b64-save.fla", tmp && *tmp ? tmp : "/tmp");
  fl = fopen(path, "r+b");
@@ -52,16 +60,18 @@ int sys_save_read(uint32_t off, void *dst, uint32_t bytes)
 }
 int sys_save_erase(uint32_t sector)
 {
- if (!fl || sector >= FL_SECTORS) return -1;
+ if (!fl || sector >= FL_SECTORS || busy()) return -1;
+ started(1);
  memset(fill, 0xFF, sizeof(fill));
  return fl_write(sector * FL_SECTOR, fill, FL_SECTOR);
 }
 int sys_save_program(uint32_t page, const void *src)
 {
  const uint8_t *in = src; unsigned i;
- if (!fl || page >= FL_BYTES / FL_PAGE || ((uintptr_t)src & 15u) ||
+ if (!fl || page >= FL_BYTES / FL_PAGE || ((uintptr_t)src & 15u) || busy() ||
      fseek(fl, (long)(page * FL_PAGE), SEEK_SET) || fread(fill, 1, FL_PAGE, fl) != FL_PAGE) return -1;
+ started(0);
  for (i = 0; i < FL_PAGE; ++i) fill[i] &= in[i];
  return fl_write(page * FL_PAGE, fill, FL_PAGE);
 }
-int sys_save_poll(void) { return 0; }
+int sys_save_poll(void) { return busy(); }

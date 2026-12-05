@@ -5,6 +5,7 @@
 #include "common_game.h"
 #include "db.h"
 #include "actor.h"
+#include "eventq.h"
 
 #define kMapHeaderNew 0x7474614D // 'ttaM' signature
 #define kMapHeaderOld 0x4D617474 // 'Matt' signature
@@ -246,16 +247,35 @@ static void RecycleXSprite(void)
  * Not simulation state: not saved, recounted after a load. */
 int gXSpriteLive, gXSpritePeak;
 
+uint8_t gXSpriteFree[kSpritePoolCap/8];
+
+int dbXSpriteFreeMap(void)
+{
+    int nFree = 0;
+    memset(gXSpriteFree, 0, (size_t)(kMaxXSprites+7)>>3);
+    for (int i = nextXSprite[0]; i != 0; i = nextXSprite[i])
+    {
+        if (i >= kMaxXSprites || dbXSpriteIsFree(i))
+            ThrowError("Extension record free list broken at %d", i);
+        gXSpriteFree[i>>3] |= (uint8_t)(1u << (i&7));
+        nFree++;
+    }
+    return nFree;
+}
+
+/* After a load: the records not on the free list. (The reference's way,
+ * the records whose reference is set, no longer holds once a save leaves
+ * free records out: their reference may come back as 0.) */
 UNIT_CODE(gsave) void dbCountXSprites(void)
 {
-    gXSpriteLive = 0;
-    for (int i = 1; i < kMaxXSprites; i++)
-        if (xsprite[i].reference >= 0)
-            gXSpriteLive++;
+    gXSpriteLive = kMaxXSprites-1-dbXSpriteFreeMap();
     gXSpritePeak = gXSpriteLive;
 }
 
-unsigned short dbInsertXSprite(int nSprite)
+/* An extension record off the free list for nSprite; dbInsertXSprite also
+ * links the sprite to it (an online client's thin map start does not write
+ * the world tables: the server's link arrives with them). */
+static int dbTakeXSprite(int nSprite)
 {
     if (nextXSprite[0] == 0)
         RecycleXSprite();
@@ -266,6 +286,12 @@ unsigned short dbInsertXSprite(int nSprite)
     memset(&xsprite[nXSprite], 0, sizeof(XSPRITE));
     memset(&gSpriteHit[nXSprite], 0, sizeof(SPRITEHIT));
     xsprite[nXSprite].reference = nSprite;
+    return nXSprite;
+}
+
+unsigned short dbInsertXSprite(int nSprite)
+{
+    int nXSprite = dbTakeXSprite(nSprite);
     sprite[nSprite].extra = nXSprite;
     return nXSprite;
 }
@@ -280,7 +306,7 @@ void dbDeleteXSprite(int nXSprite)
     xsprite[nXSprite].reference = -1;
 }
 
-UNIT_CODE(gstart) unsigned short dbInsertXWall(int nWall)
+static UNIT_CODE(gstart) int dbTakeXWall(int nWall)
 {
     int nXWall = nextXWall[0];
     nextXWall[0] = nextXWall[nXWall];
@@ -290,6 +316,12 @@ UNIT_CODE(gstart) unsigned short dbInsertXWall(int nWall)
     }
     memset(&xwall[nXWall], 0, sizeof(XWALL));
     xwall[nXWall].reference = nWall;
+    return nXWall;
+}
+
+UNIT_CODE(gstart) unsigned short dbInsertXWall(int nWall)
+{
+    int nXWall = dbTakeXWall(nWall);
     wall[nWall].extra = nXWall;
     return nXWall;
 }
@@ -302,7 +334,7 @@ void dbDeleteXWall(int nXWall)
     xwall[nXWall].reference = -1;
 }
 
-UNIT_CODE(gstart) unsigned short dbInsertXSector(int nSector)
+static UNIT_CODE(gstart) int dbTakeXSector(int nSector)
 {
     int nXSector = nextXSector[0];
     nextXSector[0] = nextXSector[nXSector];
@@ -312,6 +344,12 @@ UNIT_CODE(gstart) unsigned short dbInsertXSector(int nSector)
     }
     memset(&xsector[nXSector], 0, sizeof(XSECTOR));
     xsector[nXSector].reference = nSector;
+    return nXSector;
+}
+
+UNIT_CODE(gstart) unsigned short dbInsertXSector(int nSector)
+{
+    int nXSector = dbTakeXSector(nSector);
     sector[nSector].extra = nXSector;
     return nXSector;
 }
@@ -558,6 +596,144 @@ static UNIT_CODE(gstart) int readSigned(BitReader *pReader, int nBits)
     return (int)n;
 }
 
+/* Port (custom maps, game/blood/CUSTOMMAPS.md section 3): the map records
+ * the game uses as indices into its own tables without a check, checked
+ * before the map starts. A record outside them refuses the map through the
+ * fatal path; every stock map passes. The enemy types a map may hold: no
+ * player (231-238: the game would take the sprite for player 0-7), not the
+ * unused 243 (no AI code), nothing from 254 on (extensions not ported). */
+static UNIT_CODE(gstart) bool MapDudeAllowed(int nType)
+{
+    return (nType > kDudeBase && nType < kDudePlayer1) || (nType > kDudePlayer8 && nType < kDudeVanillaMax && nType != kDudeCultistReserved);
+}
+
+/* Weapons 41-50, ammunition 60-79 (80 has no name), items 100-146 (147
+ * and 148 are the carried flags, 149 and 150 have no item data). */
+static UNIT_CODE(gstart) bool MapItemAllowed(int nType)
+{
+    return (nType > kItemWeaponBase && nType < kItemWeaponMax) || (nType >= kItemAmmoBase && nType < kItemAmmoMax-1)
+        || (nType >= kItemBase && nType <= kItemFlagBBase);
+}
+
+/* The status lists a map sprite may start on and the types each holds. */
+static UNIT_CODE(gstart) bool MapSpriteAllowed(int nStat, int nType)
+{
+    switch (nStat)
+    {
+    case kStatDecoration:
+        return (nType >= 0 && nType <= kMarkerMPStart) || nType == kMarkerLowLink || nType == kMarkerUpLink
+            || (nType >= kMarkerUpWater && nType <= kMarkerLowGoo) || (nType >= kMarkerDudeSpawn && nType < kSwitchMax)
+            || nType == kDecorationTorch || nType == kDecorationCandle || (nType >= kGenTrigger && nType <= kSoundSector)
+            || nType == kSoundPlayer;
+    case kStatItem:
+        return MapItemAllowed(nType);
+    case kStatThing:
+        return nType >= kThingBase && nType < kThingMax;
+    case kStatDude:
+        return MapDudeAllowed(nType);
+    case kStatMarker:
+        return nType == kMarkerOff || nType == kMarkerOn || nType == kMarkerAxis || nType == kMarkerWarpDest;
+    case kStatTraps:
+        return nType >= kTrapFlame && nType <= kTrapExploder;
+    case kStatAmbience:
+        return nType == 710; /* ambient sound */
+    case kStatPathMarker:
+        return nType == kMarkerPath;
+    }
+    return false;
+}
+
+/* A trigger command of an extension record: never the game's own callback
+ * command (an event with it calls a callback with the object's index). */
+static UNIT_CODE(gstart) void CheckCommand(const uint8_t *pRecord, int nBit, const char *pzWhat, int nIndex)
+{
+    BitReader bitReader = { pRecord, nBit };
+    if (readUnsigned(&bitReader, 8) == kCmdCallback)
+        ThrowError("Map %s %d: trigger command %d", pzWhat, nIndex, kCmdCallback);
+}
+
+static UNIT_CODE(gstart) void dbCheckMap(const game_map_t *pMap)
+{
+    if (pMap->startsect < 0 || pMap->startsect >= numsectors)
+        ThrowError("Map start sector %d outside the map's %d sectors", pMap->startsect, (int)numsectors);
+    /* The sky's tile count, 2^pskybits (the source format's 0..8). */
+    if (pMap->pskybits < 0 || pMap->pskybits > 8)
+        ThrowError("Map sky of 2^%d tiles", pMap->pskybits);
+    unsigned int nX = 0;
+    for (int i = 0; i < numsectors; i++)
+    {
+        const sectortype *pSector = &sector[i];
+        /* The slope alignment wall (AlignSlopes); it may lie past the
+         * sector's own walls (E2M6, E4M3), not past the table. */
+        if (pSector->fogpal && pSector->wallptr+pSector->fogpal >= numwalls)
+            ThrowError("Map sector %d: slope wall %d outside the map's %d walls", i, pSector->wallptr+pSector->fogpal, (int)numwalls);
+        if (pSector->extra > 0 && nX < pMap->xsector_count)
+            CheckCommand(pMap->xsector + nXSectorSize*nX++, 74, "sector", i);
+    }
+    nX = 0;
+    for (int i = 0; i < numwalls; i++)
+    {
+        if (wall[i].extra > 0 && nX < pMap->xwall_count)
+            CheckCommand(pMap->xwall + nXWallSize*nX++, 74, "wall", i);
+    }
+    nX = 0;
+    for (int i = 0; i < Numsprites; i++)
+    {
+        const spritetype *pSprite = &sprite[i];
+        int nStat = pSprite->statnum, nType = pSprite->type;
+        if (pSprite->sectnum < 0 || pSprite->sectnum >= numsectors)
+            ThrowError("Map sprite %d: sector %d outside the map's %d sectors", i, pSprite->sectnum, (int)numsectors);
+        if (pSprite->picnum < 0 || pSprite->picnum >= kMaxTiles)
+            ThrowError("Map sprite %d: tile %d outside the %d tiles", i, pSprite->picnum, (int)kMaxTiles);
+        if (!MapSpriteAllowed(nStat, nType))
+            ThrowError("Map sprite %d: type %d on status list %d", i, nType, nStat);
+        /* A marker's owner is its sector (PropagateMarkerReferences). */
+        if (nStat != kStatMarker && pSprite->owner != -1)
+            ThrowError("Map sprite %d: owner %d", i, pSprite->owner);
+        if (pSprite->extra <= 0)
+        {
+            if (nStat == kStatItem || nStat == kStatThing || nStat == kStatDude || nStat == kStatTraps || nStat == kStatPathMarker)
+                ThrowError("Map sprite %d: type %d without its extension record", i, nType);
+            continue;
+        }
+        if (nX >= pMap->xsprite_count)
+            break; /* the loader refuses the map */
+        const uint8_t *pRecord = pMap->xsprite + nXSpriteSize*nX++;
+        /* Bytes 30-51: target, its position, burn time and source,
+         * height, state timer; run-time state, 0 in every stock map. */
+        for (int b = 30; b < 52; b++)
+        {
+            if (pRecord[b])
+                ThrowError("Map sprite %d: run-time state in its extension record", i);
+        }
+        CheckCommand(pRecord, 52, "sprite", i);
+        BitReader bitReader = { pRecord, 96 };
+        int nDrop = (int)readUnsigned(&bitReader, 8);
+        if (nDrop && !MapItemAllowed(nDrop))
+            ThrowError("Map sprite %d: drops type %d", i, nDrop);
+        bitReader.nBitPos = 128;
+        int nSpawn = readSigned(&bitReader, 16);
+        if (nType == kMarkerDudeSpawn && nSpawn >= kDudeBase && nSpawn < kDudeMax && !MapDudeAllowed(nSpawn))
+            ThrowError("Map sprite %d: spawns type %d", i, nSpawn);
+    }
+}
+
+/* dbLoadMapThin: the map's records only, for an online client's thin map
+ * start (D26): the extension records go to the indices the server's map
+ * start gives them, and the world tables are only read (the sprite lists,
+ * fillers, extension links and marker deletions of the server's map start
+ * reach the client in the join image). */
+static bool bLoadThin;
+
+UNIT_CODE(gstart) void dbLoadMapThin(const game_map_t *pMap)
+{
+    int nX, nY, nZ;
+    short nAngle, nSector;
+    bLoadThin = true;
+    dbLoadMap(pMap, &nX, &nY, &nZ, &nAngle, &nSector, NULL);
+    bLoadThin = false;
+}
+
 UNIT_CODE(gstart) int dbLoadMap(const game_map_t *pMap, int *pX, int *pY, int *pZ, short *pAngle, short *pSector, unsigned int *pCRC) {
     gXSpriteRecycled = 0;
     gEffectsReused = 0;
@@ -611,6 +787,7 @@ UNIT_CODE(gstart) int dbLoadMap(const game_map_t *pMap, int *pX, int *pY, int *p
         ThrowError("Corrupted Map file");
     }
     gMapRev = pMap->revision;
+    dbCheckMap(pMap);
     gSkyCount = 1<<pMap->pskybits;
     dbInit();
 
@@ -619,13 +796,14 @@ UNIT_CODE(gstart) int dbLoadMap(const game_map_t *pMap, int *pX, int *pY, int *p
     {
         sectortype *pSector = &sector[i];
         qsector_filler[i] = pSector->fogpal;
-        pSector->fogpal = 0;
+        if (!bLoadThin)
+            pSector->fogpal = 0;
         if (sector[i].extra > 0)
         {
             if (nXSectors >= pMap->xsector_count)
                 ThrowError("Map has more extension sectors than records");
             BitReader bitReader = { pMap->xsector + nXSectorSize*nXSectors++, 0 };
-            int nXSector = dbInsertXSector(i);
+            int nXSector = bLoadThin ? dbTakeXSector(i) : dbInsertXSector(i);
             XSECTOR *pXSector = &xsector[nXSector];
             memset(pXSector, 0, sizeof(XSECTOR));
             pXSector->reference = readSigned(&bitReader, 14);
@@ -705,8 +883,8 @@ UNIT_CODE(gstart) int dbLoadMap(const game_map_t *pMap, int *pX, int *pY, int *p
             pXSector->bobFloor = readUnsigned(&bitReader, 1);
             pXSector->bobCeiling = readUnsigned(&bitReader, 1);
             pXSector->bobRotate = readUnsigned(&bitReader, 1);
-            xsector[sector[i].extra].reference = i;
-            xsector[sector[i].extra].busy = xsector[sector[i].extra].state<<16;
+            xsector[nXSector].reference = i;
+            xsector[nXSector].busy = xsector[nXSector].state<<16;
 
         }
     }
@@ -717,7 +895,7 @@ UNIT_CODE(gstart) int dbLoadMap(const game_map_t *pMap, int *pX, int *pY, int *p
             if (nXWalls >= pMap->xwall_count)
                 ThrowError("Map has more extension walls than records");
             BitReader bitReader = { pMap->xwall + nXWallSize*nXWalls++, 0 };
-            int nXWall = dbInsertXWall(i);
+            int nXWall = bLoadThin ? dbTakeXWall(i) : dbInsertXWall(i);
             XWALL *pXWall = &xwall[nXWall];
             memset(pXWall, 0, sizeof(XWALL));
             pXWall->reference = readSigned(&bitReader, 14);
@@ -749,8 +927,8 @@ UNIT_CODE(gstart) int dbLoadMap(const game_map_t *pMap, int *pX, int *pY, int *p
             pXWall->ypanFrac = readUnsigned(&bitReader, 8);
             pXWall->locked = readUnsigned(&bitReader, 1);
             pXWall->dudeLockout = readUnsigned(&bitReader, 1);
-            xwall[wall[i].extra].reference = i;
-            xwall[wall[i].extra].busy = xwall[wall[i].extra].state << 16;
+            xwall[nXWall].reference = i;
+            xwall[nXWall].busy = xwall[nXWall].state << 16;
 
         }
     }
@@ -765,40 +943,48 @@ UNIT_CODE(gstart) int dbLoadMap(const game_map_t *pMap, int *pX, int *pY, int *p
      * lists: one family does not see the other's order) and zeroes the
      * record, which is put back. */
     int const nMapSprites = Numsprites;
-    for (int i = 0; i < nMapSprites; i++)
+    if (!bLoadThin)
     {
-        nextspritesect[i] = sprite[i].sectnum;
-        prevspritesect[i] = sprite[i].statnum;
+        for (int i = 0; i < nMapSprites; i++)
+        {
+            nextspritesect[i] = sprite[i].sectnum;
+            prevspritesect[i] = sprite[i].statnum;
+        }
+        for (int i = nMapSprites; i < kMaxSprites; i++)
+        {
+            memset(&sprite[i], 0, sizeof(spritetype));
+            sprite[i].cstat = 128;
+        }
+        qinitspritelists();
     }
-    for (int i = nMapSprites; i < kMaxSprites; i++)
-    {
-        memset(&sprite[i], 0, sizeof(spritetype));
-        sprite[i].cstat = 128;
-    }
-    qinitspritelists();
     for (int i = 0; i < nMapSprites; i++)
     {
         spritetype *pSprite = &sprite[i];
-        int const nSector = nextspritesect[i], nStat = prevspritesect[i];
-        spritetype const record = *pSprite;
-        int const nSprite = insertsprite(nSector, nStat);
-        dassert(nSprite == i);
-        UNREFERENCED_PARAMETER(nSprite);
-        gStatCount[kMaxStatus]--;
-        gStatCount[nStat]++;
-        int16_t const nListSector = pSprite->sectnum, nListStat = pSprite->statnum;
-        *pSprite = record;
-        pSprite->sectnum = nListSector;
-        pSprite->statnum = nListStat;
-        sprite[i].index = i;
-        qsprite_filler[i] = pSprite->blend;
-        pSprite->blend = 0;
+        if (bLoadThin)
+            qsprite_filler[i] = pSprite->blend;
+        else
+        {
+            int const nSector = nextspritesect[i], nStat = prevspritesect[i];
+            spritetype const record = *pSprite;
+            int const nSprite = insertsprite(nSector, nStat);
+            dassert(nSprite == i);
+            UNREFERENCED_PARAMETER(nSprite);
+            gStatCount[kMaxStatus]--;
+            gStatCount[nStat]++;
+            int16_t const nListSector = pSprite->sectnum, nListStat = pSprite->statnum;
+            *pSprite = record;
+            pSprite->sectnum = nListSector;
+            pSprite->statnum = nListStat;
+            sprite[i].index = i;
+            qsprite_filler[i] = pSprite->blend;
+            pSprite->blend = 0;
+        }
         if (sprite[i].extra > 0)
         {
             if (nXSprites >= pMap->xsprite_count)
                 ThrowError("Map has more extension sprites than records");
             BitReader bitReader = { pMap->xsprite + nXSpriteSize*nXSprites++, 0 };
-            int nXSprite = dbInsertXSprite(i);
+            int nXSprite = bLoadThin ? dbTakeXSprite(i) : dbInsertXSprite(i);
             XSPRITE *pXSprite = &xsprite[nXSprite];
             memset(pXSprite, 0, sizeof(XSPRITE));
             pXSprite->reference = readSigned(&bitReader, 14);
@@ -861,16 +1047,17 @@ UNIT_CODE(gstart) int dbLoadMap(const game_map_t *pMap, int *pX, int *pY, int *p
             pXSprite->height = readUnsigned(&bitReader, 16);
             pXSprite->stateTimer = readUnsigned(&bitReader, 16);
             pXSprite->aiState = NULL;
-            xsprite[sprite[i].extra].reference = i;
-            xsprite[sprite[i].extra].busy = xsprite[sprite[i].extra].state << 16;
+            xsprite[nXSprite].reference = i;
+            xsprite[nXSprite].busy = xsprite[nXSprite].state << 16;
             if (!byte_1A76C8) {
-                xsprite[sprite[i].extra].lT = xsprite[sprite[i].extra].lB;
+                xsprite[nXSprite].lT = xsprite[nXSprite].lB;
             }
         }
     }
     if (pCRC)
         *pCRC = pMap->crc;
-    PropagateMarkerReferences();
+    if (!bLoadThin)
+        PropagateMarkerReferences();
 
     /* Version 6 files below minor version 3 need conversions the reference
      * applies here. No such file exists in the data (src-map.md section 4);

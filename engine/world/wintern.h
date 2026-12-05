@@ -83,6 +83,8 @@ int32_t world_cansee(int32_t x1, int32_t y1, int32_t z1, int16_t sect1,
 void world_lists_load(int32_t numsprites);
 /* Fatal when the game has not chosen a list discipline. */
 void world_lists_require_discipline(void);
+/* 1 in the tail discipline (BUILD_LISTS_TAIL). */
+int world_lists_tail(void);
 
 /* Per-sector lists of the sprites whose status is not passive
  * (build_sprite_passive_status), in sector-list order, singly linked (-1
@@ -92,6 +94,12 @@ enum { WORLD_PASSIVE_BITS = CSTAT_SPRITE_BLOCK | CSTAT_SPRITE_BLOCK_HITSCAN };
 extern int16_t *world_side_head, *world_side_next;
 uint32_t world_side_bytes(int32_t numsectors, int32_t spritepool);
 void world_side_bind(void *memory);
+/* After a list change of sprite x, which was in sector `from` before:
+ * WORLD_SIDE_TAIL or _HEAD when x was put at that end of its sector list,
+ * WORLD_SIDE_STATUS when its place there did not change (a sprite on no
+ * per-sector list goes after the last listed sprite before it). */
+enum { WORLD_SIDE_STATUS = 0, WORLD_SIDE_TAIL = 1, WORLD_SIDE_HEAD = 2 };
+void world_side_fix(int16_t x, int32_t from, int how);
 /* The links a sector's sprite walk with sprite mask sprmask follows, and
  * its first sprite: the per-sector list when every sprite it leaves out
  * fails the mask. */
@@ -111,6 +119,11 @@ void world_cache_bind(void *memory);
 /* Sectors build_wall_moved has named since the map load (bitmap): they
  * get no grid. */
 extern uint8_t *world_moved;
+/* The collision scratch (clip.c, bound by build_bind_clipscratch): it
+ * holds nothing between calls of the collision functions, so the
+ * renderer's floor cut (engine/render/flatlive.c) borrows it while it
+ * draws. Its bytes (0 when none is bound). */
+void *world_clip_scratch(uint32_t *bytes);
 /* 0 when valid sector s cannot have a grid. */
 static inline int world_grid_may(int32_t s)
 {

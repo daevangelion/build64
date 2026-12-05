@@ -27,21 +27,18 @@ static inline int32_t clamp(int32_t in, int32_t lo, int32_t hi) { return in < lo
 
 #define ThrowError(...) sys_error(__VA_ARGS__)
 #define consoleSysMsg(...) eng_log(__VA_ARGS__)
+#if defined(B64_HOST)
 void __dassert(const char *pzExpr, const char *pzFile, int nLine) __attribute__((noreturn));
-void __dassert_unit(int nLine) __attribute__((noreturn));
-#if defined(B64_HOST) || B64_TEST
-#if defined(BLOOD_CODE_UNIT) && !defined(B64_HOST)
-/* The enemy families' code units (units.def; module.mk defines
- * BLOOD_CODE_UNIT for their cart objects) in a cart test build: the same
- * check with only its line (the fatal screen's backtrace names the
- * function), not the expression's and the file's text, which the family's
- * unit would hold. With the texts a test build's family units took up to 4
- * pages more than the shipping build's, and E6M5's closure (25 pages) left
- * fewer frames free than a map start keeps (ENG_CODE_FRAMES_FREE). */
-#define dassert(x) do { if (!(x)) __dassert_unit(__LINE__); } while (0)
-#else
 #define dassert(x) do { if (!(x)) __dassert(#x, __FILE__, __LINE__); } while (0)
-#endif
+#elif B64_TEST
+/* A cart test build: a failed check traps (one conditional trap, or a
+ * branch over one), with no call and no text. The engine's fatal handler
+ * reports the trap's address, and the ELF's line table gives its file and
+ * line. With the expression's and the file's texts and the call, the 265
+ * sites cost about 17 KB, which neither the resident image row nor the
+ * enemy families' code units (E6M5's closure against ENG_CODE_FRAMES_FREE)
+ * can hold. */
+#define dassert(x) ((x) ? (void)0 : __builtin_trap())
 #else
 #define dassert(x) ((void)0)
 #endif

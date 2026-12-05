@@ -105,7 +105,7 @@ class SectionTest(unittest.TestCase):
 
     def test_ids_match_front_header(self):
         """engine/ui/front.h numbers the tables in the cook's order."""
-        text = (ROOT / "engine/ui/front.h").read_text()
+        text = re.sub(r"/\*.*?\*/", " ", (ROOT / "engine/ui/front.h").read_text(), flags=re.S)
         enums = [re.findall(r"\b([A-Z_]+)\b", body) for body in re.findall(r"enum\s*\{([^}]*)\}", text)]
         by_prefix = {names[0].split("_")[0]: names for names in enums if names}
         for prefix, names, count in (("PIC", n64_ui.PICTURES, "PIC_COUNT"), ("ST", n64_ui.STYLES, "ST_COUNT"),

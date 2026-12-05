@@ -6,6 +6,7 @@
 #include "actor.h"
 #include "ai.h"
 #include "db.h"
+#include "droppack.h"
 #include "eventq.h"
 #include "gamemem.h"
 #include "gameutil.h"
@@ -54,6 +55,7 @@ static UNIT_CODE(gstart) bool SectorTranslates(int nSector)
  X(BUSY, gBusy, kMaxBusyCount)                   /* gBusy[128] */ \
  X(PLAYER, gPlayer, kMaxPlayers)                 /* gPlayer[kMaxPlayers] */ \
  X(PLAYER, gPlayerTemp, kMaxPlayers)             /* gPlayerTemp[kMaxPlayers] */ \
+ X(DROPPACKS, gDropPacks, 1)                     /* the drop packs (droppack.h) */ \
  X(QAV, weaponQAVTable, kQAVEnd)                 /* weaponQAVTable[kQAVEnd] */ \
  X(unsigned short, gStatCount, kMaxStatus + 1)   /* gStatCount[kMaxStatus + 1] */ \
  X(unsigned short, bucketHead, 1024 + 1)         /* bucketHead[1024+1] */
@@ -117,6 +119,38 @@ void gameMemNewGame(void)
     if ((void *)name != (void *)costable && (void *)name != (void *)weaponQAVTable) \
         memset(name, 0, sizeof(type)*(count));
     BOOT_TABLES(X)
+#undef X
+}
+
+/* Online client (thin mode, D26): only the per-boot tables the view, the
+ * HUD, the weapon layer and the player's prediction read (blood-net.md 5,
+ * G11); every other table's pointer is NULL, so a thin client that reached
+ * simulation state would stop at once. */
+#define THIN_TABLES(X) \
+ X(int, costable, 2048) \
+ X(int, xvel, kSpritePoolCap) \
+ X(int, yvel, kSpritePoolCap) \
+ X(int, zvel, kSpritePoolCap) \
+ X(char, qsprite_filler, kSpritePoolCap) \
+ X(SPRITEHIT, gSpriteHit, kSpritePoolCap) \
+ X(unsigned short, nextXSprite, kSpritePoolCap) \
+ X(SEQINST, siSprite, kSpritePoolCap) \
+ X(ACTIVE, activeList, kMaxSequences) \
+ X(PLAYER, gPlayer, kMaxPlayers) \
+ X(QAV, weaponQAVTable, kQAVEnd)
+
+UNIT_CODE(ginit) void gameMemThinBoot(void)
+{
+    int nRow = 0;
+#define X(type, name, count) name = NULL;
+    BOOT_TABLES(X)
+#undef X
+    memset(bootRows, 0, sizeof(bootRows));
+#define X(type, name, count) \
+    name = eng_game_state_alloc(sizeof(type)*(count)); \
+    memset(name, 0, sizeof(type)*(count)); \
+    bootRows[nRow].pzName = #name; bootRows[nRow].nElement = sizeof(type); bootRows[nRow++].nCount = (count);
+    THIN_TABLES(X)
 #undef X
 }
 

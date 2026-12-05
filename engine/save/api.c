@@ -31,10 +31,19 @@ int32_t b64_save_read(uint32_t slot,uint8_t *dst,uint32_t capacity)
  save_call.slot=slot; save_call.dst=dst; save_call.capacity=capacity;
  return call(SAVE_OP_READ);
 }
-void b64_save_test_cut(uint32_t operations)
-{ memset(&save_call,0,sizeof(save_call)); save_call.bytes=operations; (void)call(SAVE_OP_CUT); }
-int b64_save_test_corrupt(uint32_t slot,uint32_t offset)
-{ memset(&save_call,0,sizeof(save_call)); save_call.slot=slot; save_call.bytes=offset; return (int)call(SAVE_OP_CORRUPT); }
+/* The settings record: the cart id rides in the call block's slot word. */
+int b64_save_settings(uint32_t cart,uint8_t data[B64_SAVE_SETTINGS_BYTES],int write)
+{
+ memset(&save_call,0,sizeof(save_call));
+ save_call.slot=cart; save_call.dst=data; save_call.bytes=(uint32_t)write;
+ return (int)call(SAVE_OP_SETTINGS);
+}
+int b64_save_test_control(uint32_t probe,uint32_t event,uint32_t slot,uint32_t writes,uint32_t payload)
+{
+ /* The op reads these four words only. */
+ save_call.budget=probe<<16|event; save_call.capacity=writes; save_call.slot=slot; save_call.bytes=payload;
+ return (int)call(SAVE_OP_CONTROL);
+}
 int32_t b64_save_encode(const uint8_t *src,uint32_t bytes,uint8_t *dst,uint32_t capacity,uint8_t *work)
 {
  memset(&save_call,0,sizeof(save_call));
@@ -46,4 +55,16 @@ int32_t b64_save_decode(const uint8_t *src,uint32_t bytes,uint8_t *dst,uint32_t 
  memset(&save_call,0,sizeof(save_call));
  save_call.src=src; save_call.bytes=bytes; save_call.dst=dst; save_call.capacity=capacity;
  return call(SAVE_OP_DECODE);
+}
+int32_t b64_save_free_scan(uint32_t bytes,uint8_t *work)
+{
+ memset(&save_call,0,sizeof(save_call));
+ save_call.bytes=bytes; save_call.work=work;
+ return call(SAVE_OP_FREE_SCAN);
+}
+int32_t b64_save_free_apply(uint8_t *diff,uint32_t bytes,uint8_t *work)
+{
+ memset(&save_call,0,sizeof(save_call));
+ save_call.dst=diff; save_call.bytes=bytes; save_call.work=work;
+ return call(SAVE_OP_FREE_APPLY);
 }

@@ -16,6 +16,7 @@
 #include "tile.h"
 #include "view.h"
 #include "statehash.h"
+#include "player.h"
 
 static int activeCount = 0;
 
@@ -23,6 +24,25 @@ int seqActiveCount(void)
 {
     return activeCount;
 }
+
+#if defined(B64_HOST) && !defined(B64_PC)
+/* Server bots (bot.c): a probe's movement may start the body's sequence
+ * (appended) or end it (the last entry moved into its place); the probe
+ * puts the table back as it was, entries past the count too (a save
+ * writes the whole table). pOut holds kMaxSequences entries. */
+int seqActiveSave(ACTIVE *pOut)
+{
+    memcpy(pOut, activeList, kMaxSequences*sizeof(activeList[0]));
+    return activeCount;
+}
+
+void seqActiveRestore(const ACTIVE *pIn, int nCount)
+{
+    dassert(nCount >= 0 && nCount <= kMaxSequences);
+    memcpy(activeList, pIn, kMaxSequences*sizeof(activeList[0]));
+    activeCount = nCount;
+}
+#endif
 
 /* The reference fills this table at start-up (seqRegisterClient); the
  * numbers are fixed in seqcb.h. */
@@ -339,7 +359,8 @@ static void seqinstUpdate(SEQINST *pInst, ACTIVE *pActive)
         UpdateSprite(pActive->xindex, pFrame);
         spritetype* pSpr = &sprite[xsprite[pActive->xindex].reference];
 
-        if (pFrame->playSound)
+        /* a player's prediction: the sound on the usercmd's first only */
+        if (pFrame->playSound && (!gNetPredict || gNetPredictFirst))
             sfxPlay3DSound(pSpr, seqSoundID(pSequence), -1, 0);
         break;
     }
@@ -347,7 +368,7 @@ static void seqinstUpdate(SEQINST *pInst, ACTIVE *pActive)
         UpdateMasked(pActive->xindex, pFrame);
         break;
     }
-    if (pFrame->trigger && pInst->nCallbackID != -1)
+    if (pFrame->trigger && pInst->nCallbackID != -1 && !gNetPredict)
         clientCallback[pInst->nCallbackID](pActive->type, pActive->xindex);
 }
 
@@ -390,6 +411,13 @@ void seqSpawn(int nSeq, int nType, int nXIndex, int nCallbackID)
     const uint8_t *hSeq = eng_res(ENG_RES_SEQ, nSeq, NULL);
     if (!hSeq)
         ThrowError("Missing sequence #%d", nSeq);
+    /* Port: a full table of playing sequences starts no new one (a map's
+     * objects can ask for more; no stock run fills it). */
+    if (!pInst->isPlaying && activeCount >= kMaxSequences)
+    {
+        consoleSysMsg("Sequence table full (%d): sequence %d not started", kMaxSequences, nSeq);
+        return;
+    }
 
     int i = activeCount;
     if (pInst->isPlaying)
@@ -479,59 +507,122 @@ int seqGetID(int nType, int nXIndex)
     return -1;
 }
 
+/* seqProcess's step of active instance i; 1 when it ended and left the
+ * list (its place now holds the list's last instance). */
+static int seqStep(int i, int nTicks)
+{
+    SEQINST *pInst = GetInstance(activeList[i].type, activeList[i].xindex);
+    const uint8_t *pSeq = pInst->pSequence;
+    dassert(pInst->frameIndex < seqFrames(pSeq));
+    pInst->timeCount -= nTicks;
+    while (pInst->timeCount < 0)
+    {
+        pInst->timeCount += seqTicksPerFrame(pSeq);
+        pInst->frameIndex++;
+        if (pInst->frameIndex == seqFrames(pSeq))
+        {
+            if (seqFlags(pSeq) & 1)
+                pInst->frameIndex = 0;
+            else
+            {
+                UnlockInstance(pInst);
+                /* a player's prediction ends the instance; the sprite's
+                 * fate is the server's */
+                if ((seqFlags(pSeq) & 2) && !gNetPredict)
+                {
+                    switch (activeList[i].type)
+                    {
+                    case 3:
+                    {
+                        int nXSprite = activeList[i].xindex;
+                        int nSprite = xsprite[nXSprite].reference;
+                        dassert(nSprite >= 0 && nSprite < kMaxSprites);
+                        evKill(nSprite, 3);
+                        if ((sprite[nSprite].flags & kHitagRespawn) && sprite[nSprite].inittype >= kDudeBase && sprite[nSprite].inittype < kDudeMax)
+                            evPostCallback(nSprite, 3, gGameOptions.nMonsterRespawnTime, kCallbackRespawn);
+                        else if (sprite[nSprite].statnum < kMaxStatus)
+                            DeleteSprite(nSprite);
+                        break;
+                    }
+                    case 4:
+                    {
+                        int nXWall = activeList[i].xindex;
+                        int nWall = xwall[nXWall].reference;
+                        dassert(nWall >= 0 && nWall < kMaxWalls);
+                        wall[nWall].cstat &= ~(8 + 16 + 32);
+                        if (wall[nWall].nextwall != -1)
+                            wall[wall[nWall].nextwall].cstat &= ~(8 + 16 + 32);
+                        break;
+                    }
+                    }
+                }
+                activeList[i] = activeList[--activeCount];
+                return 1;
+            }
+        }
+        seqinstUpdate(pInst, &activeList[i]);
+    }
+    return 0;
+}
+
 void seqProcess(int nTicks)
 {
     for (int i = 0; i < activeCount; i++)
     {
-        SEQINST *pInst = GetInstance(activeList[i].type, activeList[i].xindex);
-        const uint8_t *pSeq = pInst->pSequence;
-        dassert(pInst->frameIndex < seqFrames(pSeq));
-        pInst->timeCount -= nTicks;
-        while (pInst->timeCount < 0)
+        if (seqStep(i, nTicks))
+            i--;
+    }
+}
+
+void seqProcessOne(int nType, int nXIndex, int nTicks)
+{
+    for (int i = 0; i < activeCount; i++)
+    {
+        if (activeList[i].type == nType && activeList[i].xindex == nXIndex)
         {
-            pInst->timeCount += seqTicksPerFrame(pSeq);
-            pInst->frameIndex++;
-            if (pInst->frameIndex == seqFrames(pSeq))
-            {
-                if (seqFlags(pSeq) & 1)
-                    pInst->frameIndex = 0;
-                else
-                {
-                    UnlockInstance(pInst);
-                    if (seqFlags(pSeq) & 2)
-                    {
-                        switch (activeList[i].type)
-                        {
-                        case 3:
-                        {
-                            int nXSprite = activeList[i].xindex;
-                            int nSprite = xsprite[nXSprite].reference;
-                            dassert(nSprite >= 0 && nSprite < kMaxSprites);
-                            evKill(nSprite, 3);
-                            if ((sprite[nSprite].flags & kHitagRespawn) && sprite[nSprite].inittype >= kDudeBase && sprite[nSprite].inittype < kDudeMax)
-                                evPostCallback(nSprite, 3, gGameOptions.nMonsterRespawnTime, kCallbackRespawn);
-                            else if (sprite[nSprite].statnum < kMaxStatus)
-                                DeleteSprite(nSprite);
-                            break;
-                        }
-                        case 4:
-                        {
-                            int nXWall = activeList[i].xindex;
-                            int nWall = xwall[nXWall].reference;
-                            dassert(nWall >= 0 && nWall < kMaxWalls);
-                            wall[nWall].cstat &= ~(8 + 16 + 32);
-                            if (wall[nWall].nextwall != -1)
-                                wall[wall[nWall].nextwall].cstat &= ~(8 + 16 + 32);
-                            break;
-                        }
-                        }
-                    }
-                    activeList[i--] = activeList[--activeCount];
-                    break;
-                }
-            }
-            seqinstUpdate(pInst, &activeList[i]);
+            seqStep(i, nTicks);
+            return;
         }
+    }
+}
+
+void seqSetInstance(int nType, int nXIndex, int nSeq, int nFrame, int nTimeCount, int nCallbackID, bool bPlaying)
+{
+    SEQINST *pInst = GetInstance(nType, nXIndex);
+    if (!pInst)
+        return;
+    int i;
+    for (i = 0; i < activeCount; i++)
+        if (activeList[i].type == nType && activeList[i].xindex == nXIndex)
+            break;
+    if (bPlaying && i == activeCount && activeCount >= kMaxSequences)
+        return; /* port: as seqSpawn on a full table */
+    const uint8_t *pSeq = bPlaying ? eng_res(ENG_RES_SEQ, nSeq, NULL) : NULL;
+    pInst->nSeq = nSeq;
+    pInst->nCallbackID = (short)nCallbackID;
+    pInst->timeCount = (short)nTimeCount;
+    pInst->frameIndex = (unsigned char)nFrame;
+    if (!pSeq)
+    {
+        if (pInst->isPlaying)
+            UnlockInstance(pInst);
+        if (i < activeCount)
+            activeList[i] = activeList[--activeCount];
+        return;
+    }
+    pInst->pSequence = pSeq;
+    pInst->isPlaying = 1;
+    /* An online client's move record arrives word by word, so for a frame
+     * or more the sequence (word 27) and its frame (word 3) can be of
+     * different server ticks (NET.md 9): the frame stays in the sequence. */
+    if (pInst->frameIndex >= seqFrames(pSeq))
+        pInst->frameIndex = (unsigned char)(seqFrames(pSeq)-1);
+    if (i == activeCount)
+    {
+        dassert(activeCount < kMaxSequences);
+        activeList[activeCount].type = nType;
+        activeList[activeCount].xindex = nXIndex;
+        activeCount++;
     }
 }
 
@@ -602,4 +693,11 @@ UNIT_CODE(gsave) void SeqLoadSave_Save(void)
     SeqWriteInstances(siSprite, kMaxXSprites);
     LoadSave_Write(activeList, kMaxSequences*sizeof(activeList[0]));
     LoadSave_Write(&activeCount, sizeof(activeCount));
+}
+
+/* port: the bytes SeqLoadSave_Save writes (game_save_tables' layout). */
+uint32_t SeqLoadSave_Size(void)
+{
+    return (uint32_t)(sizeof(SEQINST)*(2*kMaxXWalls+2*kMaxXSectors+kMaxXSprites)
+        + kMaxSequences*sizeof(activeList[0]) + sizeof(activeCount));
 }

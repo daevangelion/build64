@@ -12,7 +12,9 @@ enum {
  L_PROMPT_Y, L_BANNER_Y, L_BANNER_W, L_ITEM_X, L_ITEM_Y, L_ITEM_STEP, L_ITEM_ROWS, L_OPT_LABEL_X, L_OPT_VALUE_X,
  L_SLOT_Y, L_SLOT_STEP, L_SLOT_NUM_X, L_SLOT_TEXT_X, L_SLOT_DETAIL_DY, L_NOTE_Y, L_STAT_Y, L_STAT_STEP,
  L_STAT_LABEL_X, L_STAT_VALUE_X, L_STAT_PROMPT_Y, L_BUSY_Y,
- L_MSG_X, L_MSG_Y, L_MSG_LINES, L_MSG_TIME, L_MSG_SHADE_TOP, L_MSG_SHADE_STEP, L_MSG_SHADE_SPREAD, L_COUNT
+ L_MSG_X, L_MSG_Y, L_MSG_LINES, L_MSG_TIME, L_MSG_SHADE_TOP, L_MSG_SHADE_STEP, L_MSG_SHADE_SPREAD,
+ L_TITLE_Y, /* y of the title screen's title line; negative: none */
+ L_COUNT
 };
 enum {
  S_PRESS_START, S_MAIN, S_NEW_GAME, S_LOAD_GAME, S_SAVE_GAME, S_OPTIONS, S_RESUME, S_QUIT, S_EPISODE, S_SKILL,
@@ -23,7 +25,19 @@ enum {
  S_MULTIPLAYER, S_MODE, S_COOP, S_BLOODBATH, S_TEAMS, S_PLAYERS, S_MAP, S_MONSTERS, S_NONE, S_ON, S_RESPAWN,
  S_WEAPONS, S_ITEMS, S_NO_RESPAWN, S_PERMANENT, S_MARKERS, S_SPAWN, S_RANDOM, S_NEAR_WEAPONS, S_AWAY, S_FF, S_OFF,
  S_KEYS, S_LOST, S_KEPT, S_SHARED, S_FRAG_LIMIT, S_TIME_LIMIT, S_MINUTES, S_START, S_PLAYER, S_READY, S_NO_PAD,
- S_MATCH_OVER, S_FRAGS, S_DEATHS, S_RED, S_BLUE, S_AGAIN, S_COUNT
+ S_MATCH_OVER, S_FRAGS, S_DEATHS, S_RED, S_BLUE, S_AGAIN,
+ /* the cart: its title line, a save slot of another cart */
+ S_TITLE, S_OTHER_CART,
+ /* the texture filter and screen edge options' rows and values */
+ S_TEXTURES, S_SMOOTH, S_SHARP, S_EDGE,
+ /* a save whose payload the store cannot hold */
+ S_SAVE_TOO_LARGE,
+ /* online play: the main menu's entry, the PC's server screen, the online menu */
+ S_JOIN_SERVER, S_ADDRESS, S_NAME, S_CONNECT, S_DISCONNECT, S_ONLINE,
+ /* the MULTIPLAYER screen's DROP PACKS row */
+ S_DROP_PACKS,
+ /* the server browser (docs/specs/net-master.md 3) */
+ S_BROWSER, S_REFRESH, S_SEARCHING, S_NO_SERVERS, S_NO_REPLY, S_OTHER_VERSION, S_PC_ONLY, S_MS, S_COUNT
 };
 enum { FRONT_LEFT, FRONT_CENTRE, FRONT_RIGHT };
 /* Fatal (sys_error) unless b64_ui.section is a whole B64U section of this

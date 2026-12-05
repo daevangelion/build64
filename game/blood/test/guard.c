@@ -76,6 +76,8 @@ static void GuardExtent(void)
 
 int host_guard_active;
 uint32_t host_guard_entered; /* families whose code ran since the last reset */
+void (*host_probe_enter)(void *pFunction);
+void (*host_probe_exit)(void *pFunction);
 
 void __cyg_profile_func_enter(void *pFunction, void *pCaller) __attribute__((no_instrument_function));
 void __cyg_profile_func_exit(void *pFunction, void *pCaller) __attribute__((no_instrument_function));
@@ -84,6 +86,8 @@ void __cyg_profile_func_enter(void *pFunction, void *pCaller)
 {
     (void)pCaller;
     const char *p = (const char *)pFunction;
+    if (host_probe_enter)
+        host_probe_enter(pFunction);
     if (!pGuardHi)
         GuardExtent();
     if (p < pGuardLo || p >= pGuardHi)
@@ -128,6 +132,7 @@ void __cyg_profile_func_enter(void *pFunction, void *pCaller)
 
 void __cyg_profile_func_exit(void *pFunction, void *pCaller)
 {
-    (void)pFunction;
     (void)pCaller;
+    if (host_probe_exit)
+        host_probe_exit(pFunction);
 }

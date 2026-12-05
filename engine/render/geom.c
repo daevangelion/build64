@@ -58,6 +58,38 @@ static bands_t *band_sets;  /* [BAND_SETS], `render` row */
 /* The surface's one piece, bound by its first polygon drawn whole: -1 not
  * yet, 0 not drawn (a stand-in that would be a block), 1 bound. */
 static int whole_bound=-1;
+#ifdef B64_STANDIN_LOG
+/* Diagnostic builds (make B64_STANDIN_LOG=1): runs of consecutive frames in
+ * which one piece is drawn as its stand-in, logged when a run of at least
+ * 8 frames ends (`standin-run:`) and by r_standin_flush at a scene's end. */
+#include "engine/core/log.h"
+#define STANDIN_SLOTS 64u
+static struct { int32_t pic; uint32_t piece, first, last; } runs[STANDIN_SLOTS];
+static void standin_end(unsigned k)
+{
+ if(runs[k].last-runs[k].first+1u>=8u)
+  log_printf("standin-run: pic=%ld piece=%lu frames=%lu first_frame=%lu\n",(long)runs[k].pic-1,(unsigned long)runs[k].piece,
+             (unsigned long)(runs[k].last-runs[k].first+1u),(unsigned long)runs[k].first);
+ runs[k].pic=0; runs[k].piece=0;
+}
+static void standin_note(int32_t pic,unsigned piece)
+{
+ unsigned k,free=STANDIN_SLOTS,old=0;
+ for(k=0;k<STANDIN_SLOTS;++k) {
+  if(runs[k].pic && runs[k].last+1u<rf.frame)standin_end(k);
+  if(runs[k].pic==pic+1 && runs[k].piece==piece) { runs[k].last=rf.frame; return; }
+  if(!runs[k].pic && free==STANDIN_SLOTS)free=k;
+  if(runs[k].first<runs[old].first)old=k;
+ }
+ if(free==STANDIN_SLOTS) { standin_end(old); free=old; }
+ runs[free].pic=pic+1; runs[free].piece=piece; runs[free].first=runs[free].last=rf.frame;
+}
+void r_standin_flush(void)
+{
+ unsigned k;
+ for(k=0;k<STANDIN_SLOTS;++k)if(runs[k].pic)standin_end(k);
+}
+#endif
 void r_geom_boot(void)
 {
  strips=b64_mem_alloc(B64_MEM_render,STRIP_MAX*sizeof(*strips));
@@ -209,26 +241,44 @@ void r_all_pieces(rsurf_t *s)
  for(word=0;pieces;++word,pieces=pieces>32u ? pieces-32u : 0)s->mask[word]=pieces>=32u ? 0xffffffffu : (1u<<pieces)-1u;
 }
 static int has_piece(const rsurf_t *s,unsigned piece) { return piece<256u && (s->mask[piece>>5]&(1u<<(piece&31u))); }
+uint8_t b64_render_sharp;
+#ifdef B64_HWSHOT
+/* Diagnostic builds (B64_HWSHOT=1, plat/n64/sys.c): the drawing variant of
+ * the frames up to the next hardware picture: 0 as built, 1 lists without
+ * point_shift, 2 no lists, 3 TEXTURES SMOOTH. */
+uint8_t b64_hw_variant;
+#endif
 /* Bind piece `piece` of the surface (or its stand-in): 0 when the piece is
  * not to be drawn. Its rectangle is then again.rect. */
 static int bind(const rsurf_t *s,unsigned piece)
 {
- b64_tile_piece_t got; b64_gpu_material_t m; unsigned rows_here; uint32_t began=sys_profile_ticks(); int ok=1;
+ b64_tile_piece_t got; b64_gpu_material_t m; unsigned rows_here; uint32_t began=r_item_ticks(); int ok=1;
  int cutout=s->pass==PASS_CUTOUT || (s->pass==PASS_BLEND && (s->tile.flags&B64_TILE_MASKED));
  memset(&m,0,sizeof(m));
  rows_here=s->tile.height-piece*s->tile.rows;
  if(rows_here>s->tile.rows)rows_here=s->tile.rows;
  m.flags=(uint8_t)(s->blend|(cutout ? B64_GPU_CUTOUT : 0)|(s->background ? B64_GPU_NO_DEPTH : 0)|(s->bias ? B64_GPU_DECAL : 0));
- if(!(s->tile.flags&B64_TILE_POINT))m.flags|=B64_GPU_FILTER;
+ /* TEXTURES SHARP: point sampled as a POINT tile is (no half-texel tile
+  * offset, no edge colour; the cut-out's alpha compare stays). */
+ if(!(s->tile.flags&B64_TILE_POINT) && !b64_render_sharp)m.flags|=B64_GPU_FILTER;
  if(s->repeat_s && is_pow2(s->tile.width))m.flags|=B64_GPU_WRAP_S;
  if(wraps_t(s))m.flags|=B64_GPU_WRAP_T;
  if(again_valid && s->picnum==again.picnum && piece==again.piece && s->tile.version==again.version && s->pal==again.pal &&
     m.flags==again.flags) {
+#if (defined(B64_ST_LOG) || defined(B64_TCCHECK)) && defined(B64_HOST)
+  { extern int32_t b64_gpu_diag_pic; b64_gpu_diag_pic=s->picnum; }
+#endif
   if(again.standin)++rf.stats->standins;
-  rf.bind_ticks+=sys_profile_ticks()-began;
+#ifdef B64_STANDIN_LOG
+  if(again.standin)standin_note(s->picnum,piece);
+#endif
+  rf.bind_ticks+=r_item_ticks()-began;
   return again.ok;
  }
  if(b64_tile_use(s->picnum,s->tile.version,piece,s->pal,&got)) {
+#if (defined(B64_ST_LOG) || defined(B64_TCCHECK)) && defined(B64_HOST)
+  { extern int32_t b64_gpu_diag_pic; b64_gpu_diag_pic=s->picnum; }
+#endif
   m.texels=got.texels; m.tlut=got.tlut; m.edge=got.edge; m.width=s->tile.width; m.rows=(uint16_t)rows_here;
   m.format=s->tile.format;
   again.standin=0; again.rect=got.rect;
@@ -236,6 +286,9 @@ static int bind(const rsurf_t *s,unsigned piece)
   /* Stand-in (architecture 4.1): a flat colour from the tile's average.
    * A picture with holes would become a solid block: leave it out. */
   ++rf.stats->standins;
+#ifdef B64_STANDIN_LOG
+  standin_note(s->picnum,piece);
+#endif
   if(cutout)ok=0;
   m.flat=s->tile.average;
   again.standin=1; again.rect=NULL;
@@ -246,13 +299,31 @@ static int bind(const rsurf_t *s,unsigned piece)
  }
  again.picnum=s->picnum; again.piece=piece; again.version=s->tile.version; again.pal=s->pal; again.flags=m.flags; again.ok=ok;
  again_valid=1;
- rf.bind_ticks+=sys_profile_ticks()-began;
+ rf.bind_ticks+=r_item_ticks()-began;
  return ok;
 }
+#ifdef B64_BAKE
+int r_bind(const rsurf_t *s,unsigned piece) { return bind(s,piece); }
+int r_bound_standin(void) { return again.standin; }
+#endif
+#ifdef B64_BAKE_COOK
+void (*r_bake_sink)(unsigned piece,const b64_gpu_vertex_t *v,unsigned n);
+#endif
 void r_draw_end(const rsurf_t *s)
 {
  unsigned piece,i,start=0,pieces=s->tile.pieces<256u ? s->tile.pieces : 256u; uint16_t k;
  if(!heads_clear) { memset(head,0xff,sizeof(head)); heads_clear=1; }
+#ifdef B64_BAKE_COOK
+ if(r_bake_sink) {
+  /* baking (engine/render/bake.c): the strips to the list, piece by piece */
+  for(piece=0;piece<pieces;++piece) {
+   for(k=head[piece];k!=NIL;k=strips[k].next)r_bake_sink(piece,&strip_v[strips[k].first],strips[k].n);
+   head[piece]=NIL;
+  }
+  nstrips=nverts=0; whole_bound=-1;
+  return;
+ }
+#endif
  /* From the piece bound last when it is this picture's: the same
   * picture's surfaces follow each other (sort), so a run of a picture of
   * two pieces binds 0 1, 1 0, 0 1 (one load each) instead of 0 1, 0 1.
@@ -306,6 +377,13 @@ static void whole(const cpoly_t *c,const rsurf_t *s,int32_t ubase,int32_t vbase)
  b64_gpu_vertex_t out[RPOLY_MAX]; int i;
  const uint8_t *bright,*flat;
  if(!has_piece(s,0))return;
+#ifdef B64_BAKE_COOK
+ if(r_bake_sink) {
+  for(i=0;i<c->n;++i)vertex(&c->v[i],s,ubase,vbase,lookup_of(s),NULL,&out[i]);
+  r_bake_sink(0,out,(unsigned)c->n);
+  return;
+ }
+#endif
  if(whole_bound<0)whole_bound=bind(s,0);
  if(!whole_bound)return;
  bright=lookup_of(s);

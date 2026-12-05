@@ -44,6 +44,7 @@
 #include "trig.h"
 #include "triggers.h"
 #include "view.h"
+#include "warp.h"
 
 AISTATE genIdle = {kAiStateGenIdle, 0, -1, 0, NULL, NULL, NULL, NULL };
 AISTATE genRecoil = {kAiStateRecoil, 5, -1, 20, NULL, NULL, NULL, &genIdle };
@@ -201,12 +202,12 @@ bool CanMove(spritetype *pSprite, int a2, int nAngle, int nRange)
     int nLower = gLowerLink[nSector];
     if (nUpper >= 0)
     {
-        if (sprite[nUpper].type == kMarkerUpWater || sprite[nUpper].type == kMarkerUpGoo)
+        if (warpMarker(nUpper)->type == kMarkerUpWater || warpMarker(nUpper)->type == kMarkerUpGoo)
             Water = Depth = 1;
     }
     if (nLower >= 0)
     {
-        if (sprite[nLower].type == kMarkerLowWater || sprite[nLower].type == kMarkerLowGoo)
+        if (warpMarker(nLower)->type == kMarkerLowWater || warpMarker(nLower)->type == kMarkerLowGoo)
             Depth = 1;
     }
     switch (pSprite->type) {

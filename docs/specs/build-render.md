@@ -65,6 +65,17 @@ the outer boundary, the others are holes (inner sectors or solid columns).
 The floor and the ceiling are this polygon (outer loop minus holes) lifted
 to the heights of 1.2.
 
+The outline is the one in the world tables at the time of drawing, not the
+one in the map file. The game moves wall points: Blood's swing doors rotate
+their loops, and the loops are also holes of the sector around them. A floor
+or ceiling built from the map file's points is wrong once they move.
+[oracle e1m1-doors] E1M1 stores the funeral home's front doors (sectors 50
+and 51, four walls each) open, lying along the walls of corridor 55 whose
+holes they are. By tick 40 the game has swung them closed across the
+doorway, at y 36608..36736. Pictures from inside 55 looking at the doors
+(`doors-55-a/b/c`) show 55's floor whole up to the doors, with no gaps where
+the open doors used to lie.
+
 ### 1.2 Floor and ceiling heights (slopes)
 
 `ceilingz` and `floorz` are the heights along the sector's **first wall**
@@ -1407,6 +1418,31 @@ original.
 
 Face sprites (6.3) stand perpendicular to the view axis in the map
 plane and stay upright under the shear.
+
+### 9.4 A view sector with no height
+
+The game can pass a view sector that has no height at the camera's (x, y),
+or whose heights the camera is outside. Blood's swing doors are sectors
+with ceiling = floor (E1M1's 50 and 51: both -6144, the ceiling height of
+corridor 55). When a door swings over the player, the player's sector,
+and so the view's, can be the door. The game then moves the camera z to
+just outside the slab (`blood-view.md` 1.2 step 10).
+
+What the original draws [oracle e1m1-doors]: the same picture as from the
+sector on the other side of the view sector's walls. At tick 40, from
+(10200, 36660, z -6016) the pictures with view sector 50 and with view
+sector 55 are equal in every pixel, looking north (`slab-50-n` against
+`slab-55-n`) and south (`slab-50-s`). The same holds from (11300, 36660)
+with view sector 51 (`slab-51-n`). The view sector's lack of height closes
+none of its walls: the flood leaves through its two-sided walls whatever
+the view sector's own heights are, and the sectors beyond are drawn as
+usual. A renderer that requires open height on the view sector's walls
+draws nothing there: a black frame.
+
+Fixtures: `$B64_WORK/fixtures/pic/e1m1-doors/<pose>-320x200.png` and
+`<pose>.pose` (requested and drawn camera). They come from the oracle job
+`map E1M1`, `run 40`, then one `pic` per pose. In the slab poses the drawn z
+is -6016, the game's clamp of the requested 12424.
 
 ## 10. Mirrors and room over room (mechanism)
 

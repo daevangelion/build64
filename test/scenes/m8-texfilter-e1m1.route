@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# M8 (TexFilter): the TEXTURES option. The oracle pose tomb-e-near of
+# fixtures/pic/e1m1-slopes (camera from its .pose) drawn twice: SMOOTH
+# (the RDP's bilinear filter, the default) and SHARP (point sampled, pose
+# flag `sharp`). test/run/texfilter-checks.py compares both with the
+# oracle's picture: SHARP must be closer to its hard texels. B64_GAME=blood,
+# a --game --lists pack cooked from this tree.
+#   test/run/scene.sh --host|--ares --checks test/run/texfilter-checks.py test/scenes/m8-texfilter-e1m1.route
+scene m8-texfilter-e1m1
+start boot
+map e1m1
+ticks 40
+seed 1
+observe pools
+observe texfilter smooth sharp pic/e1m1-slopes/tomb-e-near-320x200.png
+at 0 pose -6900 29200 -9048 58982400 7208960 150 shot smooth
+at 20 pose -6900 29200 -9048 58982400 7208960 150 shot sharp sharp

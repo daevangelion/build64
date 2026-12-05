@@ -93,8 +93,13 @@ static inline unsigned short *SpriteEvents(unsigned int nIndex, unsigned int nTy
 
 static void PQueueInsert(uint32_t nPriority, EVENT data)
 {
+    /* Port: a full queue drops the event (a custom map's triggers can
+     * post more; no stock run fills it). */
     if (fNodeCount >= kPQueueSize)
-        ThrowError("Event queue full (%d events)", kPQueueSize);
+    {
+        consoleSysMsg("Event queue full (%d events): event dropped", kPQueueSize);
+        return;
+    }
     unsigned short *pCount = SpriteEvents(data.index, data.type);
     if (pCount)
         ++*pCount;

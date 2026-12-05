@@ -28,4 +28,13 @@ enum {
  * output overwrites it; the caller checks the raw bytes against it). The
  * bytes from raw to room are left as the stream left them. */
 int b64_lz_decode(uint8_t *buf, uint32_t room, uint32_t stored, uint32_t raw, uint32_t *crc);
+/* The same decode in parts (the renderer's cooked lists, a part per frame
+ * within its time budget): begin checks the layout and the header as
+ * b64_lz_decode does (0 or its code); each run decodes whole sequences
+ * until at least `until` raw bytes are out: 1 more to come, 0 all `raw`
+ * bytes decoded, or the code that b64_lz_decode would return. Between
+ * runs the buffer is the caller's to keep untouched. */
+typedef struct { uint8_t *buf; uint32_t at, end, out, raw; } b64_lz_t;
+int b64_lz_begin(b64_lz_t *z, uint8_t *buf, uint32_t room, uint32_t stored, uint32_t raw, uint32_t *crc);
+int b64_lz_run(b64_lz_t *z, uint32_t until);
 #endif

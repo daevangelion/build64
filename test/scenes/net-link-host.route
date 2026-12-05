@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+# The online link's host test (make net-host, test/run/net.sh host): the host
+# build's front end, JOIN SERVER (the main menu's last row, present when
+# B64_NET_SOCKET names the bridge's socket; the host joins the bridge's
+# --server at once), then net-link.route's scripted pads from tick 150 as one
+# co-op player on the server's E1M1 (net-qw-server-e1m1), still online at the
+# last tick (900, 30 s on the real clock), where the front logs the client's
+# end and its counts (qw-client: end, qw-client-stats:, qw-client-cmds:).
+# net.sh judges the acknowledgements (docs/design/net.md section 6).
+scene net-link-host
+start boot
+map e1m1
+ticks 900
+seed 0
+game blood front
+pads 1
+observe pools
+observe log '(?s)^qw-client: state=PLAYING.*^qw-client: end slot=[0-9]+ state=PLAYING drop_reason=none\n.*^qw-client-cmds: made=[1-9]'
+# JOIN SERVER
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x0800 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+# played
+at 150 pad 0x0000 0 0
+at 180 pad 0x8000 0 60
+at 240 pad 0x0000 40 0
+at 300 pad 0x2000 0 0
+at 360 pad 0x0000 -40 -30
+at 450 pad 0x0002 0 0
+at 600 pad 0x0000 0 60
+at 750 pad 0x8000 80 0
+at 870 pad 0x0000 0 0

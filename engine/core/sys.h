@@ -30,6 +30,14 @@ unsigned sys_code_entries(void);
 void sys_code_probe(const void *unit,int loaded);
 void sys_code_before_call(const void *unit);
 int sys_code_context_ok(void);
+#ifdef B64_HOST
+/* code_aside's check (host only, plat/host/sys.c): fatal when a word of
+ * resident data (the image's data and bss, the carved pools) points into
+ * the unit's code or read-only data, which the step-aside unloads; the
+ * skip_bytes at `skip` (engine/code's dispatch table) are left out. The
+ * cart has no such check: it runs what the host proved. */
+void sys_code_aside_check(const void *unit,const void *skip,uint32_t skip_bytes);
+#endif
 /* Pad `port` (0..3) for the tick being run, due at b64_tick_due_us
  * (engine/core/frame.h; reads in tick order): the latest sample taken by
  * then, with the buttons held in any sample since the previous read (a tap
@@ -40,10 +48,26 @@ void sys_pad_boot(void);
 void sys_pad_read(unsigned port, b64_pad_t *pad);
 /* Bit k: a controller in port k at the last vertical blank. Host: 0. */
 uint32_t sys_pad_connected(void);
+#if B64_PC
+#include "b64/game.h"
+/* PC only (plat/sdl/input.c): what a pad cannot carry, added to port
+ * `port`'s game input of the tick after the pad's mapping (b64_input_game)
+ * and the turn and look options: the mouse's turn and look, a game
+ * controller's strafe stick, the number keys' weapons. Called only where
+ * the pad came from sys_pad_read (never for scripted pads). */
+void sys_pad_game(unsigned port, game_input_t *in);
+#endif
 /* The cart as one byte range addressed by ROM offset. Cart: the ROM's own
  * content extent, bound once at boot with no file system or heap work.
  * Host: the ROM file named on the command line. 0 when there is none. */
 uint32_t sys_cart_size(void);
+/* The custom-map slot (docs/specs/net-custommaps.md 4): ROM offset of the
+ * cart memory from the end of the ROM image (64 KiB aligned) to the SC64's
+ * save area at 0x03FE0000 (the IS-Viewer follows at 0x03FF0000); *bytes its
+ * size. Reads there are allowed (sys_read_start); the bridge writes it.
+ * Host: memory behind the ROM file (plat/host/sys.c host_slot_write). */
+#define B64_SLOT_END 0x03FE0000u
+uint32_t sys_slot(uint32_t *bytes);
 /* A read launches a single piece of at most B64_IO_PIECE bytes by one PI DMA
  * (host: a modelled read charged at 195 microseconds per KiB). Poll publishes
  * its completion: 0 pending, 1 done, -1 failed. */

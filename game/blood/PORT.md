@@ -182,7 +182,7 @@ Port status and lines remaining: section 6.
 | game entry points | `game_init`, `game_map_start(const game_map_t *)`, `game_tick(const game_input_t *, count)`, `game_new_match`, `game_match_stats`, `game_episode_flags`, `game_state_hash`, `game_save`/`game_load`, `game_stop_info`; `game_view(player, layout, out)`, `game_draw_2d` (M7: section 8) | declared; implemented in `blood.c`, `loadsave.c`, `endgame.c`, `levels.c`, `view*.c` |
 | map start | world tables bound by the loader; `game_map_t`: source version word, mark, revision, stored checksum, start, visibility, sky; the xsector/xwall/xsprite records in source layout (60/24/56 B, owner order); xsprite growth (map pack field, default 256) | host stand-in reads the source map (`test/`); cart: M1Lead.M1Link fills it from the map pack's records section (agreed) |
 | memory | `eng_game_state_alloc` (per-boot tables), `eng_map_alloc` (per-map tables) | stand-in; cart: eng.h (agreed) |
-| resources | `eng_res(type, id, &bytes)`: `SEQ` (source bytes), QAV simulation part (36-byte header + 12 bytes per frame), `COSINE` (512 x i32), surface kinds (1 byte per tile) | stand-in reads `BLOOD.RFF`, `surface.dat` |
+| resources | `eng_res(type, id, &bytes)`: `SEQ` (source bytes), QAV simulation part (36-byte header + 12 bytes per frame), `COSINE` (512 x i32), surface kinds (`surface.dat` as it is, 1 byte per tile for its first 4,096 tiles; `tileSurf` gives none past it, as the reference's zeroed table does) | stand-in reads `BLOOD.RFF`, `surface.dat` (unpadded, the cart's size) |
 | tile hints | `eng_tile_hint(tile)` at map start | no-op |
 | sound | `include/b64/snd.h` (Audio, M4): owner-tagged voices; the game keeps the reference's voice bookkeeping (sprite followed, channel, effect; replace / skip-if-busy / skip-if-same rules of `sfxPlay3DSound`) in `sfx.c` and moves voices once per tick (`sfxUpdate3DSounds` in ProcessFrame); ambient generators are LOOPALL+RAWVOL voices whose volume the game sets each tick; owner tags: voices 1..256, local channels 257..288, ambient 289..352; no reverb in M4 | in use |
 | view | `game_view` (camera, shake, delirium turn and pitch; `palette` = viewDrawScreen's base palette: invulnerability 4, reflective shots 1, under water by medium 1 water / 3 goo / 2 other, else 0; `tint_r/g/b/a` = UpdateDacs's tint as one rectangle: of the four terms of blood-view.md 4.4, pain (255, 0, 0) alpha min(255, 6 min(pain, 85)), pickup (255, 255, 0) 2 x pickup, blind (0, 0, 0) min(255, 2 x blind), choke (64, 0, 32) min(255, choke >> 4), the one with the largest alpha, the earlier of the table on equal alphas, all zero when none; `tilt` = gScreenTilt of viewUpdateDelirium), `game_view_sprites` (sprite pass on the renderer's copies), `game_draw_2d` (via `eng_rotatesprite`, layers ENG_2D_VIEW/HUD_*: weapon, overlays, mini HUD, choking hand, map title, "PAUSED"); `eng_res_read(ENG_RES_QAV)` for weapon and hand frames (QAV 518 in QAVSIM and QAV, cooked from m6-engine 315ca1f; absent: no hand) | in use (M1Link, play scene; palette, tint and messages drawn from m6-viewfx 4ecc79e); `blood-trace --view` |
@@ -223,7 +223,7 @@ Start from a copy of the reference file with the `NOONE_EXTENSIONS` blocks remov
 | flag unions (`BUTTONFLAGS` ...) | kept; the whole-value member is only cleared, tested and OR-ed |
 | `char` holding numbers | stays `char`; never widen or change signedness. Plain `char` is **unsigned** in the game on every target, as in the oracle (`docs/specs/oracle-fixtures.md` 1.1): the other 67 campaign runs, the 12 long sessions and the E1M1 traces are equal either way, but E4M3's sector 56 has filler 128, and `AlignSlopes` reads it through `qsector_filler` (`char`) as a wall offset: 386+128 has no next sector (the oracle: no tilt), 386-128 does (signed: the sector tilts from tick 1) |
 | the oracle's compiler settings (`docs/specs/oracle-fixtures.md` 1.1) | `game/blood` objects, host and cart, get `BLOOD_CFLAGS` (`module.mk`): `-funsigned-char` (above), `-fno-strict-aliasing` (the oracle's; the reference may rely on it) and `-fwrapv` (the oracle has neither `-fwrapv` nor `-ftrapv`; wrapping makes any 32-bit signed overflow the same on x86 and MIPS instead of leaving it to each optimiser). Engine code keeps the project's flags |
-| `dassert` | kept (`common_game.h`: active in host and test builds) |
+| `dassert` | kept (`common_game.h`): host builds stop with the expression, file and line (`__dassert`); cart test builds trap (`__builtin_trap`, no call, no text; the engine's fatal handler gives the address, the ELF's line table the file and line); shipping builds drop it |
 | `ThrowError`, `consoleSysMsg`, `viewSetSystemMessage`, `OSD_Printf`, `LOG_F` | `sys_error`, `eng_log` (integer conversions only) |
 | `gSysRes.Lookup(id, "SEQ")` as an existence test | `seqLookup(id)`; QAV: `qavLoad` |
 | file-scope arrays sized by `kMaxSprites`, `kMaxXSprites`, `kMaxSectors`, `kMaxXSectors`, `kMaxWalls`, `kMaxXWalls` | pool tables: `extern T *name;` in the module header, defined and allocated in `gamemem.c` (lead). Never define such an array in a module; `sizeof(table)` becomes count times element size. Exceptions sized by use (Main's decision): `baseWall` only for the walls of sectors the busy functions translate (types path..rotate with an extension record), `baseFloor`/`baseCeil`/`basePath` per extension record; reached through `baseWallAt`, `baseFloorAt`, `baseCeilAt`, `basePathAt`, fatal outside their set in host/test builds |
@@ -433,6 +433,17 @@ lookups (tile sizes 0 return first), `callback.c` and the busy rates of `trigger
 (`qav.c`, `weapon.c` `% at10`: every shipped QAV > 0, all 125 drawn by `blood-trace
 --view`), `trig.c` (constant series), and the constant divisors.
 
+Maps outside the stock set (custom maps, `CUSTOMMAPS.md` section 4): the port refuses, through
+the fatal path, a map whose records the game would use as indices past its tables. These are
+the sprite status and type pairs, owners, sectors, tiles and extension records; the run-time
+extension fields, drop and spawn types, the callback command, the slope wall, the start sector
+and pskybits; and slide, rotation, teleport and path sectors without their markers. The
+reference reads or writes past its tables there, or, for a path sector, only shows a message.
+The port also drops what the reference overruns: an event on a full queue (1,024), a new
+sequence on a full table (1,024), a start zone past 7, a message past 31, and gib list 31 of a
+gib wall. No stock map or run reaches any of them (`blood-trace --hostile` makes each one
+happen).
+
 Loading a saved game (D19, deliberate): the port restores the saved state exactly, and play
 continues as if uninterrupted (`blood-trace --save 300`: the walk/move/act runs saved, loaded
 and continued stay equal to the oracle to tick 600). The reference instead re-runs
@@ -461,6 +472,23 @@ no address and no compiler bit order: two builds or targets running the same inp
 same values in their own byte order (E1M1 m5 saves at ticks 101 and 201: 418 and 596 changed
 bytes on host and ares alike), and the state hash covers the AI state's number as well as its
 fields.
+
+Free records (build-world.md "Free slots and saved games"): a saved game need not keep what
+free records hold. `game_save_tables` names the stream's six such tables in stream order
+(sprite, keeping sectnum and statnum; xsprite; xvel; yvel; zvel; gSpriteHit), each one array
+of whole records by slot at an offset computed from the map's counts (`SaveTablesLayout`,
+checked by every save against the stream); `game_save_free` says which records are free: a
+sprite slot (and its velocities) with statnum MAXSTATUS, an extension record (and its hit
+record) on the free list (`dbXSpriteFreeMap`, a bitmap built per call; slot 0, the list's
+head, never). So `game_state_hash` hashes only what a save must keep: of a free sprite slot
+its sectnum and statnum, not its velocities, and no free extension record or its hit record
+(the oracle trace's hash covers only live sprites too); and a load counts the extension records
+in use from the free list (`dbCountXSprites`), as a loaded free record's reference may be 0.
+`blood-trace --save-dump` and `blood-camp` (`--save-tables`, ticks 600 to 2400 of every
+campaign run) check the tables against the stream and the live records, the free counts
+against the free sprite list and the unreferenced extension records, and that the stream
+with its free records zeroed loads to the saved state hash and, played on to the next point,
+to the run's; every harness tick checks the count of records in use three ways.
 
 A new game (`game_new`, deliberate): the per-boot tables are cleared to their boot state, so a
 map started after `game_new` starts as after a boot, which is what the oracle's runs record.

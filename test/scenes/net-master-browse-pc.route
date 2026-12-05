@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# The PC's server browser (docs/specs/net-master.md 3; test/run/net-master.py pc): b64-pc
+# from the title, START, UP (JOIN SERVER), A: the server screen (its cursor on ADDRESS),
+# UP: SERVER BROWSER, A: the PC's own search (plat/host/browse.c); a picture of the list
+# at 196; A at tick 202 (about 5 s later) joins the list's first row; then walked and
+# turned until the last tick
+# (the PC logs no end lines online: the world hash lines are the evidence). As
+# net-master-browse.route otherwise.
+scene net-master-browse-pc
+start boot
+map e1m1
+ticks 1200
+seed 0
+game blood front
+pads 1
+observe pools
+observe log '(?s)^qw-client: list end entries=.*^qw-client: connect 0 .*^qw-client: state=PLAYING.*^qw-hash: '
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x0800 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x0800 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x8000 0 0
+at 54 pad 0x0000 0 0
+at 196 shot browser
+at 202 pad 0x8000 0 0
+at 204 pad 0x0000 0 0
+at 420 pad 0x0000 0 50
+at 620 pad 0x0000 40 0
+at 650 pad 0x0000 0 50
+at 900 pad 0x0000 0 0

@@ -11,6 +11,8 @@
 #include "b64/build.h"
 #include "b64/mem.h"
 #include "b64/code.h"
+#include "b64/net.h"
+#include "b64/render.h"
 #include "engine/core/sys.h"
 #include "engine/core/log.h"
 #include "engine/code/boot.h"
@@ -22,6 +24,24 @@ static int loading,starting;
  * the arena; the rest are ignored and read on their first draw, leaving
  * the other half for what play asks for. Kept tiles are not hints. */
 static uint32_t hint_base,keep_base,hint_budget,hints_ignored;
+/* The map load's step-aside (docs/design/codefit.md): split and bake have
+ * no caller from b64_game_map to the end of b64_game_map_start, so their
+ * frames go to mapload, the game's closure and its transient units. */
+static const char *const aside_units[]={"split",
+#ifdef B64_BAKE
+ "bake"
+#endif
+};
+/* The frames the front end loads on top of a loaded map (engine/ui/ui.c):
+ * a single player's menus, front and save; in a match (unit split) or
+ * online (unit net) front, or save alone while a match's settings record
+ * is written (the settings swap). */
+static uint32_t pause_need(void)
+{
+ uint32_t front=code_pages("front"),save=code_pages("save");
+ if(code_is_loaded("split") || code_is_loaded("net"))return front>save ? front : save;
+ return front+save;
+}
 /* Both boots: code unit `init` (engine/res/init_glue.c, engine/code/init.c). */
 void b64_tables_bind(void) { (void)code_run("init",INIT_OP_TABLES_BIND); }
 void b64_game_boot(void) { (void)code_run("init",INIT_OP_GAME_BOOT); }
@@ -33,7 +53,10 @@ void b64_game_map_start(const game_map_t *map,void (*start)(const game_map_t *))
  hint_base=before.preload_bytes; keep_base=before.keep_bytes; hint_budget=before.arena_bytes/2u; hints_ignored=0;
  code_loading_begin();
  starting=1; start(map); starting=0;
+ code_aside_end();
+ b64_render_map_units();
  code_loading_end();
+ code_map_log(map->name,pause_need());
  /* The game's tile hints of its map start (eng_tile_hint: preloads): an
   * ignored or refused one is read on its first draw instead, and that
   * frame leaves it out. */
@@ -59,7 +82,11 @@ uint32_t eng_code_run(const char *unit,uint32_t arg)
 }
 void b64_game_map(const char *name,game_map_t *out)
 {
- /* Code unit `mapload` (engine/res/mapload_glue.c). */
+ /* Code unit `mapload` (engine/res/mapload_glue.c). The map's code-frame
+  * peak starts here: its load, then its b64_game_map_start; split and bake
+  * step aside until that start ends. */
+ code_loading_begin(); code_aside(aside_units,sizeof(aside_units)/sizeof(aside_units[0])); code_loading_end();
+ code_map_begin();
  mapload_call.name=name; mapload_call.out=out;
  (void)code_run("mapload",MAPLOAD_OP_GAME_MAP);
 }
@@ -85,5 +112,16 @@ void eng_tile_keep(int32_t tile)
 /* voxel.dat's table, from the pack's model section (n64-models.md). */
 int32_t eng_tile_model(int32_t tile) { return b64_tiles_model_of(tile); }
 void eng_music_play(int32_t episode,int32_t level)
-{ log_printf("game: music play episode=%ld level=%ld (music is M4)\n",(long)episode,(long)level); }
-void eng_music_stop(void) { log_printf("game: music stop (music is M4)\n"); }
+{
+#ifdef B64_HOST
+ if(b64_qw_capture)b64_qw_capture->music(episode,level);   /* the online server's engine state (net-qw.md 4.6) */
+#endif
+ log_printf("game: music play episode=%ld level=%ld (music is M4)\n",(long)episode,(long)level);
+}
+void eng_music_stop(void)
+{
+#ifdef B64_HOST
+ if(b64_qw_capture)b64_qw_capture->music(-1,-1);
+#endif
+ log_printf("game: music stop (music is M4)\n");
+}

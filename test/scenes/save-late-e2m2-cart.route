@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# M8 (SaveLate): the largest save of the M8 sweep (docs/formats/n64-save.md
+# 3.1: E2M2 at game tick 2700, 34,445 B on the host) saved and loaded on the
+# cart (ares at 4 MiB, with engine/test/save-slow.c: the SummerCart64's
+# FlashRAM timing), 30 ticks after the load; the state hash only at tick 0
+# and the last. The loaded state's hash must equal the saved one. The
+# session as save-late-e4m7's (no give1800), which is the sweep's run: its
+# saves every 100 ticks each start the map again, so its gifts never came.
+#   B64_GAME=blood B64_PACK=<pack with e2m2> \
+#   B64_SCENE_TEST_SOURCES="engine/test/scene-saveload.c engine/test/save-slow.c" \
+#   test/run/scene.sh --ares test/scenes/save-late-e2m2-cart.route
+scene save-late-e2m2-cart
+start boot
+map e2m2
+ticks 2730
+seed 0
+game blood play input input/camp-e2m2.txt
+session 4 god noexit
+hash every 0
+observe pools
+observe log '^saves: saveload tick=2700 map=e2m2 .* saved=([0-9a-f]{16}) loaded=\1 result=ok write_us=[0-9]+ pumps=[0-9]+$'

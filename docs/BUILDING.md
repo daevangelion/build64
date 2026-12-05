@@ -9,7 +9,7 @@ Blood 1.21 with Cryptic Passage. No game data is in this repository.
 | Component | Repository | Branch / commit |
 | --- | --- | --- |
 | build64 | this repository | `main` |
-| libdragon | [`daevangelion/libdragon`](https://github.com/daevangelion/libdragon/tree/tlbcode) | `tlbcode` (`dde6197a28aaa26b721685bfd5f2eabd32e89aa5`) |
+| libdragon | [`daevangelion/libdragon`](https://github.com/daevangelion/libdragon/tree/tlbcode) | `tlbcode` (`87ae4713d92227df32d9fee8fe2637786bd827c4`) |
 
 tiny3d is not used (architecture decision D4).
 
@@ -17,7 +17,7 @@ tiny3d is not used (architecture decision D4).
 
 ```bash
 # Debian / Ubuntu 24.04
-sudo apt install build-essential ca-certificates git make python3 python3-venv
+sudo apt install build-essential ca-certificates gcc-multilib git make python3 python3-venv
 ```
 
 - Python 3.12 or newer. `tools/build.py` cooks in a venv it makes from
@@ -26,8 +26,10 @@ sudo apt install build-essential ca-certificates git make python3 python3-venv
   that venv needs numpy and Pillow (`python3-numpy python3-pil`).
 - `ffmpeg`: only for registered data (its CD audio tracks become the
   cart's music).
-- `gcc-multilib`: only for the host build and tests (`make host`, `make
-  unit`), which compile with `-m32`. The ROM does not need it.
+- `gcc-multilib` (32-bit x86 C library for `cc -m32`): the ROMs need it.
+  The cook bakes each map's static lists with the engine's host build,
+  which compiles with `-m32` (as do `make host` and `make unit`);
+  `tools/build.py` checks `$HOST_CC -m32` (default `cc`) before it starts.
 
 ## 3. Toolchain and SDK (once)
 
@@ -84,16 +86,17 @@ The directory must hold (file names in any case):
 | `cryptic/` with `CRYPTIC.INI`, its maps and ART files | Cryptic Passage |
 
 The pack holds the campaign's 68 maps (every map less BB9,
-`docs/formats/n64-pack.md` 5). The shareware pack holds its eight maps
-(E1M1 to E1M8), no music.
+`docs/formats/n64-pack.md` 5; `test/run/ship.sh campaign`). The shareware
+pack holds its eight maps (E1M1 to E1M8), no music (`test/run/ship.sh
+shareware`).
 
 ### Flags
 
 - `--build-dir DIR`: intermediate files (default `$B64_WORK/builds/rom`)
 - `--n64-inst DIR`, `--n64-gccprefix DIR`: the SDK and toolchain prefixes
-- `--venv DIR`: the cook's venv (default `$B64_WORK/venv-cook`, made on
-  first use); `--python PY` cooks with another interpreter instead (not
-  reproducible, see 5)
+- `--venv DIR`: the cook's venv (default `$B64_COOK_VENV`, else
+  `$B64_WORK/venv-cook`, made on first use); `--python PY` cooks with
+  another interpreter instead (not reproducible, see 5)
 - `--jobs N`: parallel `make` jobs
 - `--dry-run`: print the steps without running them
 
@@ -101,22 +104,50 @@ The pack holds the campaign's 68 maps (every map less BB9,
 
 `tools/build.py` runs:
 
-1. **Cook** (`docs/formats/n64-pack.md` 5), with the venv's Python and
+1. **Cook** (`docs/formats/n64-pack.md` 5), as `test/run/ship.sh` cooks
+   (both through `tools/cook/venv.py`), with the venv's Python and
    `OPENBLAS_CORETYPE=Haswell OPENBLAS_NUM_THREADS=1
    B64_CONTENT=VENV/content`:
    ```bash
-   VENV/bin/python -m tools.cook.n64_pack --data-set shareware --data DIR \
-     --maps e1m1,e1m2,e1m3,e1m4,e1m5,e1m6,e1m7,e1m8 --tiles all --game --sound --ui -o BUILD/blood.pack
+   VENV/bin/python -m tools.cook.n64_pack --data DIR --data-set shareware \
+     --maps e1m1,e1m2,e1m3,e1m4,e1m5,e1m6,e1m7,e1m8 --game --tiles all --sound --ui --lists -o BUILD/shareware.pack
    ```
-   (registered: no `--data-set`, `--data DIR` and the 68 maps). The
+   (registered: no `--data-set`, the 68 maps of `test/run/campaign.py`,
+   `--art effect=rows:1`, `-o BUILD/campaign.pack`). The
    shareware cook reads only the data directory, the repository, Python and
-   its own caches, and only files that are the shareware's.
+   its own caches, and only files that are the shareware's. `--lists`
+   (`n64-pack.md` 7) adds each map's static lists, baked by the engine's
+   host build (`make host BAKE_COOK=1`, about a minute, in a scratch
+   directory of the cook's caches that it removes): that build links the
+   cart first, so it needs the SDK and toolchain, and `gcc-multilib`.
 2. **ROM**:
    ```bash
-   make -j"$(nproc)" rom BUILD_DIR=BUILD/rom B64_PACK=BUILD/blood.pack B64_GAME=blood \
+   make -j"$(nproc)" rom BUILD_DIR=BUILD/rom B64_PACK=BUILD/shareware.pack B64_GAME=blood \
      B64_TEST=0 ROUTE_PAD=4096 SCENE=test/scenes/cart-blood.route
    ```
-   The ROM is `BUILD/rom/build64.z64`.
+   The ROM is `BUILD/rom/build64.z64`, the same bytes as `test/run/ship.sh`'s
+   ROM of that data set.
+3. **ELF archive**: `tools/fatal/archive.py BUILD/rom/build64.elf` copies the
+   ROM's ELF to `$B64_WORK/elf/<build id>.elf` (as `test/run/ship.sh` and
+   `tools/net/hw-build.sh` do for theirs).
+
+### Reading a crash
+
+Every cart build's fatal screen shows the text of the crash on the left and
+a QR code of its full record on the right (libdragon `crashqr.h`; the build
+id on the screen's `ELF` row names the archived ELF). Photograph the screen
+(the code is 231 pixels of a 320 x 240 picture: fill most of the frame,
+square on, no glare), then either:
+
+- scan it with a phone's QR reader and paste the text (`LDCR.1....`):
+  `tools/fatal/decode.py 'LDCR.1....'`, or
+- copy the photo over: `tools/fatal/decode.py --image photo.jpg` (needs the
+  Python modules `zxing-cpp` or `opencv-python-headless`, and `pillow`).
+
+It finds the ELF in `$B64_WORK/elf` by the record's build id (`--elf FILE`
+names one) and prints the cause, the function and source line of the PC,
+of the RA's call site and of each frame, the code unit of any address in
+one, the registers, the CP0 values and the TLB entries.
 
 ### Reproducible ROMs
 
@@ -134,7 +165,8 @@ A ROM is reproducible byte for byte only with all of these:
   another version or another BLAS kernel change bytes of the tile store)
   and on the C library's `cbrt` (glibc 2.39 and 2.44 differ in the last
   bit), and the caches do not record which one made them;
-- the pack named `blood.pack` (the ROM's file table records the name).
+- the pack's file name (`shareware.pack`, `campaign.pack`: the ROM's file
+  table records it).
 
 The link (`make rom`) does not depend on the host: the same pack gives the
 same ROM on any host. To reproduce a released ROM, run the workflow's build
@@ -143,7 +175,7 @@ release's commit:
 
 ```bash
 mkdir -p out && podman run --rm -v "$PWD":/src:ro -v "$PWD/out":/out docker.io/library/ubuntu:24.04 bash -euxc '
-  apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates git make python3 python3-venv
+  apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates gcc-multilib git make python3 python3-venv
   git clone /src /build64 && cd /build64
   python3 plat/n64/build_sdk.py toolchain --prefix ~/sdks/mips64-toolchain
   python3 plat/n64/build_sdk.py sdk --prefix ~/sdks/n64-sdk-build64 --toolchain ~/sdks/mips64-toolchain
@@ -165,10 +197,72 @@ holds the unmodified installer and the shareware's terms
 | `N64_GCCPREFIX` | `$HOME/sdks/mips64-toolchain` | the toolchain prefix |
 | `BUILD_DIR` | `$B64_WORK/builds/default` | `make` output |
 | `TMPDIR` | `$BUILD_DIR/tmp` (under `make`) | scratch |
-| `B64_CONTENT` | `$B64_WORK/content` | the cook's caches (`tools/build.py` sets `VENV/content`) |
+| `B64_COOK_VENV` | `$B64_WORK/venv-cook` | the shipping cooks' venv (`tools/build.py`, `test/run/ship.sh`) |
+| `B64_CONTENT` | `$B64_WORK/content` | the cook's caches (`tools/build.py` and `test/run/ship.sh` set `VENV/content`) |
+| `HOST_CC` | `cc` | the host build's compiler (`-m32`) |
 | `B64_SND_CACHE` | `$B64_CONTENT/snd-codec` | encoded sound cache (registered data) |
 
 The cook's defaults for the data are `$B64_WORK/data/blood` (registered)
 and `$B64_WORK/data/blood-sw` (shareware); `--data` overrides them.
 
 For controls, menus, saving and multiplayer, see [MANUAL.md](MANUAL.md).
+
+## 7. PC build (`make pc`)
+
+`make pc` links the engine and the game of the host build (`-m32`, the
+same 4 MiB memory model) with `plat/sdl`: an SDL2 window, an OpenGL 3.3
+core (or OpenGL ES 3.0) back end of the cart's drawing interface, the
+keyboard, mouse and SDL game controllers, and the mixer's output on the
+audio device. It reads the game's data from a built ROM, the way the host
+build does, so it needs the cart toolchain and a cooked pack (section 4 or
+5). Extra packages: the 32-bit SDL2 and GL libraries (Debian/Ubuntu
+`libsdl2-dev:i386`, Arch `lib32-sdl2-compat lib32-mesa`).
+
+```bash
+make -j4 pc BUILD_DIR=BUILD B64_GAME=blood B64_PACK=BUILD/blood.pack
+BUILD/pc/b64-pc --cart BUILD/build64.z64
+```
+
+The ROM and the PC binary come from the same `make` (the host model is laid
+out from the cart's link). Without `--route` the PC runs the shipping
+cart's front end (`test/scenes/cart-blood.route`; `SCENE=` picks another)
+in real time at the 30 Hz tick, one picture per loop. Options:
+`--window WxH` (default 960x720), `--res WxH` (the picture's own size;
+default: the window's 4:3 area, which follows resizing), `--fullscreen`,
+`--vsync`, `--present-linear` (smooth scaling of the picture to the
+window), `--nosound`, `--mouse-sens UNITS` (angle units per mouse count,
+default 0.75), `--mouse-invert`. Saves and settings go to the user's data
+directory (`B64_SAVE_FILE` overrides). Headless: `SDL_VIDEODRIVER=offscreen`.
+
+Keys (pad equivalents, `plat/sdl/input.c`): W/S or Up/Down forward and back
+(menus up/down), Left/Right turn, A/D strafe, mouse turn and look, left
+mouse or right Ctrl fire, right mouse or F alt fire, Space jump, Enter
+select, E use, Backspace back, left Ctrl or C crouch, Q/Tab or the wheel
+previous/next weapon, 1-0 weapons, [ ] previous item / use item,
+PageUp/PageDown look, Home centre, Esc pause, F10 mouse capture.
+
+Online play (`docs/design/net-qw.md`, D26): JOIN SERVER, the main menu's
+last row, opens the server screen: ADDRESS (`HOST:PORT` of a
+`b64-server`, whose default port is 27464) and NAME (default PLAYER) are
+text fields (Enter on a row edits it, Enter or Esc ends), CONNECT joins.
+The link is direct UDP (`B64_NET_UDP`, no bridge). `--connect HOST:PORT
+[--name NAME]` joins at start without the menu (the default front-end
+route only; the address also fills the server screen). While joining the
+LOADING screen shows; Esc opens the online menu (RESUME, DISCONNECT) over
+the running game; a drop or DISCONNECT returns to the title, which shows
+the reason. Online the PC draws every loop pass (every refresh with
+`--vsync`), between ticks at the fraction of a tick.
+With `B64_NET_SOCKET=PATH` (and no `--connect`) the PC speaks the cart's
+SC64 byte stream to `tools/net/bridge.py --listen PATH` instead: JOIN
+SERVER joins at once, as on the cart, and `--join` joins from the start
+(the hardware rehearsal, `docs/design/net.md` 7.2). `--input-route FILE
+[--input-slot K]` (test tooling) plays a compiled route's input for player
+K, by each usercmd's server tick, in place of the keyboard and pads.
+
+`--route FILE` runs a compiled scene as the host does (no clock, pictures
+with `--shot`, a `pc-frames:` timing line; `--finish` waits for the GPU at
+each frame). `test/run/pc-compare.py --build BUILD --res 640x480 --res
+1280x960` (after `make host` in the same `BUILD_DIR` with
+`SCENE=test/scenes/cart-blood.route`) plays `test/scenes/pc-e1m1.route` on
+both builds, checks their state hashes are equal, compares the pictures
+with the host's software back end and times the PC's frames.

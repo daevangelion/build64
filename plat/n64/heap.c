@@ -63,12 +63,17 @@ static header_t *header(owner_t *o,void *ptr)
 }
 static void *allocate(owner_t *o,size_t align,size_t bytes)
 {
- uint32_t n;uint8_t *base;header_t *h;size_t payload=bytes ? bytes : 1;
+ uint32_t n,budget;uint8_t *base;header_t *h;size_t payload=bytes ? bytes : 1;
  allowed(o,bytes);initialize(o);
  if(align<16)align=16;
- if((align&(align-1)) || align>mem_budget(o->pool) || payload>mem_budget(o->pool)-sizeof(header_t))
-  sys_error("pool %s overflow allocation",o->name);
- n=(uint32_t)((payload+sizeof(header_t)+SLOT-1u)/SLOT);
+ budget=mem_budget(o->pool);
+ if(align&(align-1))sys_error("pool %s library allocation alignment %lu",o->name,(unsigned long)align);
+ /* A request the pool cannot hold is fatal, naming the pool and the
+  * request: the library pools are sized from measured peaks (4.1). */
+ n=payload>budget ? 0u : (uint32_t)((payload+sizeof(header_t)+SLOT-1u)/SLOT);
+ if(!n || align>budget || n>o->slots.count-o->slots.used)
+  sys_error("pool %s overflow: library allocation of %lu bytes (align %lu), %lu of %lu bytes in use",o->name,(unsigned long)bytes,
+            (unsigned long)align,(unsigned long)(o->slots.used*SLOT),(unsigned long)budget);
  base=mem_slots_take_offset(&o->slots,n,(uint32_t)align,sizeof(header_t));
  h=(header_t *)base;*h=(header_t){MAGIC,(uint32_t)(uintptr_t)base,n,(uint32_t)bytes};
  ++o->calls;return base+sizeof(header_t);

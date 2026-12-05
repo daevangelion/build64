@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# Local match (docs/architecture.md D23) on the Plasma Pak & Cryptic Passage
+# cart (the two-cart set, tools/cook/carts.py): the oracle's multiplayer
+# session cpbb03-dm4 (fixtures/mp/cpbb03-dm4, docs/specs/oracle-fixtures.md
+# 17; BloodBath type 2, as bb1-dm4) as an engine trace scene: 4 players on
+# their input runs, 3,000 ticks. The game's host harness (blood-trace
+# --mp-session cpbb03-dm4 --game-hashes FILE) gives the reference hashes;
+# test/run/trace.sh --ares compares host and cart (TRACE_PACK_ARGS="--cart
+# pp-cp" for the cart's closure).
+scene mp-cpbb03-dm4
+start boot
+map cpbb03
+ticks 3000
+seed 0
+game blood play input mp/cpbb03-dm4/input-p0.txt
+input 1 mp/cpbb03-dm4/input-p1.txt
+input 2 mp/cpbb03-dm4/input-p2.txt
+input 3 mp/cpbb03-dm4/input-p3.txt
+match bloodbath 4 skill 2 monsters 0 weapons 2 items 1 respawn 0 ff 1 keys 0
+observe trace

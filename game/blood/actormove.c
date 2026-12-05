@@ -29,6 +29,7 @@
 #include "aizomba.h"
 #include "aizombf.h"
 #include "blood.h"
+#include "bot.h"
 #include "callback.h"
 #include "config.h"
 #include "db.h"
@@ -294,25 +295,33 @@ void MoveDude(spritetype *pSprite)
             if (nSector == -1)
             {
                 nSector = pSprite->sectnum;
-                if (pSprite->statnum == kStatDude || pSprite->statnum == kStatThing)
+                if ((pSprite->statnum == kStatDude || pSprite->statnum == kStatThing) && !gNetPredict)
                     actDamageSprite(pSprite->index, pSprite, kDamageFall, 1000<<4);
+                BOT_PROBE_DAMAGE(pSprite, kDamageFall, 1000<<4);
             }
 
             if (sector[nSector].type >= kSectorPath && sector[nSector].type <= kSectorRotate)
             {
                 short nSector2 = nSector;
                 if (pushmove(&pSprite->x, &pSprite->y, &pSprite->z, &nSector2, wd, tz, bz, CLIPMASK0) == -1)
-                    actDamageSprite(nSprite, pSprite, kDamageFall, 1000 << 4);
+                {
+                    if (!gNetPredict)
+                        actDamageSprite(nSprite, pSprite, kDamageFall, 1000 << 4);
+                    BOT_PROBE_DAMAGE(pSprite, kDamageFall, 1000 << 4);
+                }
                 if (nSector2 != -1)
                     nSector = nSector2;
             }
             dassert(nSector >= 0);
             pSprite->cstat = bakCstat;
         }
+        /* prediction: of what the move hit only the wall bounce */
         switch (gSpriteHit[nXSprite].hit&0xc000)
         {
         case 0xc000:
         {
+            if (gNetPredict)
+                break;
             int nHitSprite = gSpriteHit[nXSprite].hit&0x3fff;
             spritetype *pHitSprite = &sprite[nHitSprite];
             XSPRITE *pHitXSprite = NULL;
@@ -341,11 +350,11 @@ void MoveDude(spritetype *pSprite)
             int nHitWall = gSpriteHit[nXSprite].hit&0x3fff;
             walltype *pHitWall = &wall[nHitWall];
             XWALL *pHitXWall = NULL;
-            if (pHitWall->extra > 0)
+            if (pHitWall->extra > 0 && !gNetPredict)
                 pHitXWall = &xwall[pHitWall->extra];
             if (pDudeInfo->lockOut && pHitXWall && pHitXWall->triggerPush && !pHitXWall->key && !pHitXWall->dudeLockout && !pHitXWall->state && !pHitXWall->busy && !pPlayer)
                 trTriggerWall(nHitWall, pHitXWall, kCmdWallPush, pSprite->index);
-            if (pHitWall->nextsector != -1)
+            if (pHitWall->nextsector != -1 && !gNetPredict)
             {
                 sectortype *pHitSector = &sector[pHitWall->nextsector];
                 XSECTOR *pHitXSector = NULL;
@@ -377,13 +386,13 @@ void MoveDude(spritetype *pSprite)
             pXSector = &xsector[nXSector];
         else
             pXSector = NULL;
-        if (pXSector && pXSector->Exit && (pPlayer || !pXSector->dudeLockout))
+        if (pXSector && pXSector->Exit && (pPlayer || !pXSector->dudeLockout) && !gNetPredict)
             trTriggerSector(pSprite->sectnum, pXSector, kCmdSectorExit, pSprite->index);
         ChangeSpriteSect(nSprite, nSector);
         
         nXSector = sector[nSector].extra;
         pXSector = (nXSector > 0) ? &xsector[nXSector] : NULL;
-        if (pXSector && pXSector->Enter && (pPlayer || !pXSector->dudeLockout)) {
+        if (pXSector && pXSector->Enter && (pPlayer || !pXSector->dudeLockout) && !gNetPredict) {
 
             if (sector[nSector].type == kSectorTeleport)
                 pXSector->data = pPlayer ? nSprite : -1;
@@ -404,9 +413,9 @@ void MoveDude(spritetype *pSprite)
     }
     int nUpperLink = gUpperLink[nSector];
     int nLowerLink = gLowerLink[nSector];
-    if (nUpperLink >= 0 && (sprite[nUpperLink].type == kMarkerUpWater || sprite[nUpperLink].type == kMarkerUpGoo))
+    if (nUpperLink >= 0 && (warpMarker(nUpperLink)->type == kMarkerUpWater || warpMarker(nUpperLink)->type == kMarkerUpGoo))
         bDepth = 1;
-    if (nLowerLink >= 0 && (sprite[nLowerLink].type == kMarkerLowWater || sprite[nLowerLink].type == kMarkerLowGoo))
+    if (nLowerLink >= 0 && (warpMarker(nLowerLink)->type == kMarkerLowWater || warpMarker(nLowerLink)->type == kMarkerLowGoo))
         bDepth = 1;
     if (pPlayer)
         wd += 16;
@@ -455,7 +464,7 @@ void MoveDude(spritetype *pSprite)
         if (playerAlive)
         {
             pPlayer->fallScream = 1;
-            sfxPlay3DSound(pSprite, 719, 0, 0);
+            playerMoveSound(pPlayer, 719, 0, 0);
         }
     }
     vec3_t const oldpos = pSprite->xyz;
@@ -463,14 +472,14 @@ void MoveDude(spritetype *pSprite)
     if (nLink)
     {
         GetZRange(pSprite, &ceilZ, &ceilHit, &floorZ, &floorHit, wd, CLIPMASK0, PARALLAXCLIP_CEILING|PARALLAXCLIP_FLOOR);
-        if (!IsUnderwaterSector(pSprite->sectnum)) // clear any bubble callbacks when transitioned out from an underwater sector
+        if (!IsUnderwaterSector(pSprite->sectnum) && !gNetPredict) // clear any bubble callbacks when transitioned out from an underwater sector
         {
             evKillCallback(nSprite, 3, pPlayer ? kCallbackPlayerBubble : kCallbackEnemeyBubble);
         }
         if (pPlayer)
         {
             playerCorrectInertia(pPlayer, &oldpos);
-            if (pPlayer == gMe) // if player is listener, update ear position so audio pitch of surrounding sfx does not freak out when transitioning between ror sectors
+            if (pPlayer == gMe && !gNetPredict) // if player is listener, update ear position so audio pitch of surrounding sfx does not freak out when transitioning between ror sectors
                 sfxCorrectListenerPos();
         }
         switch (nLink) {
@@ -487,12 +496,13 @@ void MoveDude(spritetype *pSprite)
             pXSprite->medium = kMediumNormal;
             if (pPlayer) {
                 pPlayer->posture = kPostureStand;
-                pPlayer->bubbleTime = 0;
+                if (!gNetPredict)
+                    pPlayer->bubbleTime = 0;
                 if (!pPlayer->cantJump && pPlayer->input.buttonFlags.jump) {
                     zvel[nSprite] = -0x6aaaa;
                     pPlayer->cantJump = 1;
                 }
-                sfxPlay3DSound(pSprite, 721, -1, 0);
+                playerMoveSound(pPlayer, 721, -1, 0);
             } else {
 
                 switch (pSprite->type) {
@@ -526,10 +536,13 @@ void MoveDude(spritetype *pSprite)
             {
 
                 pPlayer->posture = kPostureSwim;
-                pXSprite->burnTime = 0;
-                pPlayer->bubbleTime = klabs(zvel[nSprite]) >> 12;
-                evPostCallback(nSprite, 3, 0, kCallbackPlayerBubble);
-                sfxPlay3DSound(pSprite, 720, -1, 0);
+                if (!gNetPredict) /* burning, bubbles: the server's */
+                {
+                    pXSprite->burnTime = 0;
+                    pPlayer->bubbleTime = klabs(zvel[nSprite]) >> 12;
+                    evPostCallback(nSprite, 3, 0, kCallbackPlayerBubble);
+                }
+                playerMoveSound(pPlayer, 720, -1, 0);
             }
             else
             {
@@ -619,14 +632,22 @@ void MoveDude(spritetype *pSprite)
             {
                 pPlayer->fallScream = 0;
 
-                if (nDamage > (15<<4) && (pSprite->flags&4))
+                if (nDamage > (15<<4) && (pSprite->flags&4) && (!gNetPredict || gNetPredictFirst))
+                {
+                    if (!gNetPredict)
+                        eng_net_origin(pPlayer->nPlayer, 0);
                     playerLandingSound(pPlayer);
+                    if (!gNetPredict)
+                        eng_net_origin(-1, 0);
+                }
                 if (nDamage > (30<<4))
-                    sfxPlay3DSound(pSprite, 701, 0, 0);
+                    playerMoveSound(pPlayer, 701, 0, 0);
             }
             nDamage -= 100<<4;
-            if (nDamage > 0)
+            if (nDamage > 0 && !gNetPredict)
                 actDamageSprite(nSprite, pSprite, kDamageFall, nDamage);
+            if (nDamage > 0)
+                BOT_PROBE_DAMAGE(pSprite, kDamageFall, nDamage);
             zvel[nSprite] = v30;
             if (klabs(zvel[nSprite]) < 0x10000)
             {
@@ -637,7 +658,7 @@ void MoveDude(spritetype *pSprite)
             else
 
                 pSprite->flags |= 4;
-            switch (tileGetSurfType(floorHit, 0))
+            switch (gNetPredict ? 0 : tileGetSurfType(floorHit, 0)) /* splashes: the server's */
             {
             case kSurfWater:
                 gFX_fxSpawn(FX_9, pSprite->sectnum, pSprite->x, pSprite->y, floorZ, 0);
@@ -1035,6 +1056,53 @@ bool IsUnderWater(spritetype *pSprite)
 }
 
 void MakeSplash(spritetype *pSprite, XSPRITE *pXSprite);
+
+/* actProcessSprites' second dude loop, one dude's step: the conveyor's
+ * push, the drag and the move. Also a player's prediction (game_net_predict,
+ * gNetPredict). */
+void actMoveDudeStep(spritetype *pSprite)
+{
+    int nSprite = pSprite->index;
+    int nSector = pSprite->sectnum;
+    int nXSector = sector[nSector].extra;
+    XSECTOR *pXSector = NULL;
+    if (nXSector > 0)
+    {
+        dassert(nXSector > 0 && nXSector < kMaxXSectors);
+        dassert(xsector[nXSector].reference == nSector);
+        pXSector = &xsector[nXSector];
+    }
+    if (pXSector)
+    {
+        int top, bottom;
+        GetSpriteExtents(pSprite, &top, &bottom);
+        if (getflorzofslope(nSector, pSprite->x, pSprite->y) <= bottom)
+        {
+            int angle = pXSector->panAngle;
+            int speed = 0;
+            if (pXSector->panAlways || pXSector->state || pXSector->busy)
+            {
+                speed = pXSector->panVel << 9;
+                if (!pXSector->panAlways && pXSector->busy)
+                    speed = mulscale16(speed, pXSector->busy);
+            }
+            if (sector[nSector].floorstat&64)
+                angle = (angle+GetWallAngle(sector[nSector].wallptr)+512)&2047;
+            int dx = mulscale30(speed, Cos(angle));
+            int dy = mulscale30(speed, Sin(angle));
+            xvel[nSprite] += dx;
+            yvel[nSprite] += dy;
+        }
+    }
+    if (pXSector && pXSector->Underwater)
+        actAirDrag(pSprite, 5376);
+    else
+        actAirDrag(pSprite, 128);
+
+    if ((pSprite->flags&4) || xvel[nSprite] || yvel[nSprite] || zvel[nSprite] ||
+        velFloor[pSprite->sectnum] || velCeil[pSprite->sectnum])
+        MoveDude(pSprite);
+}
 
 void actProcessSprites(void)
 {
@@ -1506,46 +1574,8 @@ void actProcessSprites(void)
         int nXSprite = pSprite->extra;
         dassert(nXSprite > 0 && nXSprite < kMaxXSprites);
         UNREFERENCED_PARAMETER(nXSprite);
-        int nSector = pSprite->sectnum;
         viewBackupSpriteLoc(nSprite, pSprite);
-        int nXSector = sector[nSector].extra;
-        XSECTOR *pXSector = NULL;
-        if (nXSector > 0)
-        {
-            dassert(nXSector > 0 && nXSector < kMaxXSectors);
-            dassert(xsector[nXSector].reference == nSector);
-            pXSector = &xsector[nXSector];
-        }
-        if (pXSector)
-        {
-            int top, bottom;
-            GetSpriteExtents(pSprite, &top, &bottom);
-            if (getflorzofslope(nSector, pSprite->x, pSprite->y) <= bottom)
-            {
-                int angle = pXSector->panAngle;
-                int speed = 0;
-                if (pXSector->panAlways || pXSector->state || pXSector->busy)
-                {
-                    speed = pXSector->panVel << 9;
-                    if (!pXSector->panAlways && pXSector->busy)
-                        speed = mulscale16(speed, pXSector->busy);
-                }
-                if (sector[nSector].floorstat&64)
-                    angle = (angle+GetWallAngle(sector[nSector].wallptr)+512)&2047;
-                int dx = mulscale30(speed, Cos(angle));
-                int dy = mulscale30(speed, Sin(angle));
-                xvel[nSprite] += dx;
-                yvel[nSprite] += dy;
-            }
-        }
-        if (pXSector && pXSector->Underwater)
-            actAirDrag(pSprite, 5376);
-        else
-            actAirDrag(pSprite, 128);
-
-        if ((pSprite->flags&4) || xvel[nSprite] || yvel[nSprite] || zvel[nSprite] ||
-            velFloor[pSprite->sectnum] || velCeil[pSprite->sectnum])
-            MoveDude(pSprite);
+        actMoveDudeStep(pSprite);
     }
     for (nSprite = headspritestat[kStatFlare]; nSprite >= 0; nSprite = nextspritestat[nSprite])
     {
@@ -2123,7 +2153,7 @@ void actFireVector(spritetype *pShooter, int a2, int a3, int a4, int a5, int a6,
             if (sector[nSector].ceilingstat&1)
                 nSurf = kSurfNone;
             else
-                nSurf = surfType[sector[nSector].ceilingpicnum];
+                nSurf = tileSurf(sector[nSector].ceilingpicnum);
             break;
         }
         case 2:
@@ -2132,20 +2162,20 @@ void actFireVector(spritetype *pShooter, int a2, int a3, int a4, int a5, int a6,
             if (sector[nSector].floorstat&1)
                 nSurf = kSurfNone;
             else
-                nSurf = surfType[sector[nSector].floorpicnum];
+                nSurf = tileSurf(sector[nSector].floorpicnum);
             break;
         }
         case 0:
         {
             int nWall = gHitInfo.hitwall;
             dassert(nWall >= 0 && nWall < kMaxWalls);
-            nSurf = surfType[wall[nWall].picnum];
+            nSurf = tileSurf(wall[nWall].picnum);
             if (actCanSplatWall(nWall))
             {
                 int x = gHitInfo.hitx-mulscale14(a4, 16);
                 int y = gHitInfo.hity-mulscale14(a5, 16);
                 int z = gHitInfo.hitz-mulscale14(a6, 256);
-                int nSurf = surfType[wall[nWall].picnum];
+                int nSurf = tileSurf(wall[nWall].picnum);
                 dassert(nSurf < kSurfMax);
                 if (pVectorData->surfHit[nSurf].fx1 >= 0)
                 {
@@ -2163,7 +2193,7 @@ void actFireVector(spritetype *pShooter, int a2, int a3, int a4, int a5, int a6,
         {
             int nWall = gHitInfo.hitwall;
             dassert(nWall >= 0 && nWall < kMaxWalls);
-            nSurf = surfType[wall[nWall].overpicnum];
+            nSurf = tileSurf(wall[nWall].overpicnum);
             int nXWall = wall[nWall].extra;
             if (nXWall > 0)
             {
@@ -2176,7 +2206,7 @@ void actFireVector(spritetype *pShooter, int a2, int a3, int a4, int a5, int a6,
         case 3:
         {
             int nSprite = gHitInfo.hitsprite;
-            nSurf = surfType[sprite[nSprite].picnum];
+            nSurf = tileSurf(sprite[nSprite].picnum);
             dassert(nSprite >= 0 && nSprite < kMaxSprites);
             spritetype *pSprite = &sprite[nSprite];
             x -= mulscale14(a4, 112);
@@ -2253,7 +2283,7 @@ void actFireVector(spritetype *pShooter, int a2, int a3, int a4, int a5, int a6,
                                 int x = gHitInfo.hitx - mulscale14(a4, 16);
                                 int y = gHitInfo.hity - mulscale14(a5, 16);
                                 int z = gHitInfo.hitz - mulscale14(a6, 16<<4);
-                                int nSurf = surfType[wall[nWall].picnum];
+                                int nSurf = tileSurf(wall[nWall].picnum);
                                 VECTORDATA *pVectorData = &gVectorData[19];
                                 FX_ID t2 = pVectorData->surfHit[nSurf].fx2;
                                 FX_ID t3 = pVectorData->surfHit[nSurf].fx3;

@@ -45,6 +45,9 @@ static const char *const unit_a[]={"tgame_a"},*const unit_ab[]={"tgame_a","tgame
 static const char *const unit_aa[]={"tgame_a","tgame_a"},*const unit_ac[]={"tgame_a","tgame_c"},*const unit_c[]={"tgame_c"};
 #endif
 static const char *const unit_engine[]={"test"};
+/* The step-aside's planted pointer: resident data pointing into unit test. */
+extern uint32_t b64_unit_test(uint32_t);
+static uint32_t (*volatile planted)(uint32_t);
 /* Run one operation in a child; it must die through sys_error (exit 1) with
  * the stated reason on stderr. */
 static int operation_rejected(int operation,const char *reason)
@@ -76,6 +79,11 @@ static int operation_rejected(int operation,const char *reason)
   case 17: code_closure(NULL,0,0);break;
   case 18: code_loading_begin();code_closure(unit_engine,1,0);break;
   case 19: eng_code_units(NULL,0);break;
+  /* The step-aside (code_aside): a resident pointer into the unit, a second
+   * open one; the map start's pause guard (code_map_log). */
+  case 30: code_loading_begin();code_load("test");planted=b64_unit_test;code_aside(unit_engine,1);break;
+  case 31: code_loading_begin();code_aside(unit_engine,1);code_aside(unit_engine,1);break;
+  case 32: code_map_log("e6m5",B64_BYTES_code/4096u+1u);break;
   /* The tile arena lent to engine/save: never inside a frame, before boot, or returned unlent. */
   case 26: { b64_gpu_view_t v; uint32_t n; v.horizon_q8=120*256; v.clear=1; b64_gpu_frame_begin(&v); (void)b64_tiles_borrow(&n); break; }
   case 27: { uint32_t n; (void)b64_tiles_borrow(&n); break; }
@@ -121,12 +129,13 @@ int b64_selftest(void)
   if(p.kind==B64_CARVE) { if(end)CHECK(end==p.base); end=p.base+p.budget; }
  }
  /* docs/architecture.md section 4.1, row by row. */
- CHECK(B64_BYTES_image==672u*1024u && B64_BYTES_code==128u*1024u && B64_BYTES_stack==64u*1024u);
+ CHECK(B64_BYTES_image==704u*1024u && B64_BYTES_code==128u*1024u && B64_BYTES_stack==64u*1024u);
  CHECK(B64_BYTES_fb==300u*1024u && B64_BYTES_zbuf==150u*1024u && B64_BYTES_gpu==192u*1024u);
- CHECK(B64_BYTES_audio==128u*1024u && B64_BYTES_libheap==64u*1024u && B64_BYTES_map==664u*1024u);
- CHECK(B64_BYTES_tiles==1076u*1024u && B64_BYTES_state==256u*1024u && B64_BYTES_io==48u*1024u);
+ CHECK(B64_BYTES_audio==128u*1024u && B64_BYTES_libheap==4u*1024u && B64_BYTES_map==664u*1024u);
+ CHECK(B64_BYTES_tiles==1008u*1024u && B64_BYTES_lists==128u*1024u);
+ CHECK(B64_BYTES_state==256u*1024u && B64_BYTES_io==48u*1024u);
  CHECK(B64_BYTES_gameres==112u*1024u && B64_BYTES_render==196u*1024u);
- CHECK(B64_MEM_COUNT==14 && total==4050u*1024u && B64_RDRAM_BYTES-total==46u*1024u);
+ CHECK(B64_MEM_COUNT==15 && total==4082u*1024u && B64_RDRAM_BYTES-total==14u*1024u);
  CHECK(B64_BYTES_fb==2u*B64_WIDTH*B64_HEIGHT*2u && B64_BYTES_zbuf==B64_WIDTH*B64_HEIGHT*2u);
  CHECK(sizeof(void *)==4);
  {
@@ -182,7 +191,7 @@ int b64_selftest(void)
  CHECK(operation_rejected(10,"pool fb not an arena"));
  CHECK(operation_rejected(11,"pool map owned by library allocator"));
  CHECK(operation_rejected(12,"memory: duplicate mem_boot_carve"));
- CHECK(operation_rejected(13,"memory: invalid pool 14"));
+ CHECK(operation_rejected(13,"memory: invalid pool 15"));
  CHECK(operation_rejected(14,"pool map invalid limit"));
  CHECK(operation_rejected(15,"pool stack cannot reset"));
  CHECK(operation_rejected(16,"code: repeated frame transition point"));
@@ -204,6 +213,15 @@ int b64_selftest(void)
  CHECK(operation_rejected(17,"code: closure outside loading state"));
  CHECK(operation_rejected(18,"code unit test is the engine's, not a game unit"));
  CHECK(operation_rejected(19,"eng_code_units outside game_map_start"));
+ /* A unit steps aside and comes back; a planted pointer into it, a second
+  * step-aside and a pause that cannot fit are refused. */
+ code_loading_begin(); code_load("test"); code_aside(unit_engine,1);
+ CHECK(!code_is_loaded("test") && code_aside_active());
+ code_aside_end(); CHECK(code_is_loaded("test") && !code_aside_active() && code_pages("test")>0);
+ code_unload("test"); code_loading_end();
+ CHECK(operation_rejected(30,"code unit test steps aside while resident data at"));
+ CHECK(operation_rejected(31,"code: step-aside already open"));
+ CHECK(operation_rejected(32,"code: map e6m5 keeps 0 frames and its pause needs 33 more"));
  CHECK(operation_rejected(26,"tiles: borrow inside a frame"));
  CHECK(operation_rejected(27,"tiles: borrow before boot"));
  CHECK(operation_rejected(28,"tiles: return without borrow"));
@@ -215,32 +233,6 @@ int b64_selftest(void)
  CHECK(r_model_view(1920<<16,0)==0 && r_model_view((1919<<16)+65535,0)==7 && r_model_view(0,-512)==2);
  CHECK(r_model_view(5<<16,2047)==0 && r_model_view(1024<<16,256)==3 && r_model_view(0x7ffffff,0)==0);
  CHECK(eng_tile_model(558)==-1 && b64_tiles_model_of(-1)==-1);
-#if B64_GAME_IS_TEST
- /* A closure per map start: {a, b}, then {b, c} keeps b, then nothing. */
- code_loading_begin();
- code_closure(unit_ab,2,ENG_CODE_FRAMES_FREE);
- CHECK(code_is_loaded("tgame_a") && code_is_loaded("tgame_b") && !code_is_loaded("tgame_c"));
- CHECK(code_call("tgame_b",2)==10u+0u);
- /* Exactly fits only when a's frames are counted free: 1 + 3 pages beside 28. */
- code_closure(unit_bc,2,28);
- CHECK(!code_is_loaded("tgame_a") && code_is_loaded("tgame_b") && code_is_loaded("tgame_c"));
- code_closure(NULL,0,ENG_CODE_FRAMES_FREE);
- CHECK(!code_is_loaded("tgame_a") && !code_is_loaded("tgame_b") && !code_is_loaded("tgame_c"));
- code_loading_end();
- /* A transient unit is loaded, called and unloaded; a closure's unit is just called. */
- CHECK(eng_code_run("tgame_c",4999)==35035u && !code_is_loaded("tgame_c"));
- code_loading_begin(); code_closure(unit_c,1,ENG_CODE_FRAMES_FREE); code_loading_end();
- CHECK(eng_code_run("tgame_c",0)==40u && code_is_loaded("tgame_c"));
- code_loading_begin(); code_closure(NULL,0,ENG_CODE_FRAMES_FREE); code_loading_end();
- CHECK(!code_is_loaded("tgame_c"));
- CHECK(operation_rejected(20,"code unit tgame_a named twice in a closure"));
- CHECK(operation_rejected(21,"code unit tgame_c is loaded outside the closure"));
- CHECK(operation_rejected(22,"code unit tgame_c does not fit"));
- CHECK(operation_rejected(23,"code unit tgame_c does not fit"));
- CHECK(operation_rejected(24,"code: the closure keeps 2 frames"));
- CHECK(operation_rejected(25,"code unit tgame_a belongs to the game's closure"));
- CHECK(operation_rejected(29,"eng_code_run: code unit test is the engine's, not a game unit"));
-#endif
  for(i=0;i<B64_MEM_COUNT;++i) {
   char reason[64];
   b64_mem_stats((int)i,&p);
@@ -268,6 +260,10 @@ int b64_selftest(void)
  CHECK(!r.map && r.ticks==60 && r.seed==1 && in.buttons==1 && in.x==16 && in.y==-16);
  wr(route+28,B64_PROBE_CLOCK_WRAP);CHECK(!b64_route_open(&r,route,sizeof(route)) && r.probe==B64_PROBE_CLOCK_WRAP);
  wr(route+28,B64_PROBE_COUNT);CHECK(b64_route_open(&r,route,sizeof(route))<0);wr(route+28,B64_PROBE_NONE);
+ /* The retired probe 9 is refused; a scene without a game runs up to 600 ticks. */
+ wr(route+28,B64_PROBE_NET_RETIRED);CHECK(b64_route_open(&r,route,sizeof(route))<0);wr(route+28,B64_PROBE_NONE);
+ wr(route+12,B64_SCENE_TICKS_MAX+1u);CHECK(b64_route_open(&r,route,sizeof(route))<0);
+ wr(route+12,60);
  for(i=0;i<sizeof(route);++i)CHECK(b64_route_open(&r,route,i)<0);
  route[B64_ROUTE_HEADER+6]=81;seal(route,sizeof(route));CHECK(b64_route_open(&r,route,sizeof(route))<0);
  route[B64_ROUTE_HEADER+6]=16;memcpy(route+32,"e1m1",5);seal(route,sizeof(route));
@@ -354,7 +350,9 @@ int b64_selftest(void)
   wr(mb+16,5);seal(g,sizeof(g));CHECK(!b64_route_open(&v,g,sizeof(g)) && split_route(&v,&m)<0);wr(mb+16,2); /* skill */
   wr(mb+56,3);wr(mb+60,0);seal(g,sizeof(g));CHECK(!b64_route_open(&v,g,sizeof(g)) && split_route(&v,&m)<0); /* no run */
   wr(mb+56,2);wr(mb+60,1);
-  wr(mb+72,1);seal(g,sizeof(g));CHECK(!b64_route_open(&v,g,sizeof(g)) && split_route(&v,&m)<0);wr(mb+72,0); /* reserved */
+  wr(mb+72,1);seal(g,sizeof(g));CHECK(!b64_route_open(&v,g,sizeof(g)) && !split_route(&v,&m) && m.drop_packs==1); /* drop packs */
+  wr(mb+72,2);seal(g,sizeof(g));CHECK(!b64_route_open(&v,g,sizeof(g)) && split_route(&v,&m)<0);wr(mb+72,0);
+  wr(mb+76,1);seal(g,sizeof(g));CHECK(!b64_route_open(&v,g,sizeof(g)) && split_route(&v,&m)<0);wr(mb+76,0); /* reserved */
   wr(mb+4,5);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0);wr(mb+4,2);     /* players */
   wr(g+88,B64_ROUTE_SESSION|2u<<8);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0);wr(g+88,0); /* and a session */
   seal(g,sizeof(g));CHECK(!b64_route_open(&v,g,sizeof(g)) && !split_route(&v,&m));
@@ -414,6 +412,34 @@ int b64_selftest(void)
   wr(f+84,B64_ROUTE_GAME_PLAY|B64_ROUTE_GAME_FRONT);seal(f,sizeof(f)-24);
   CHECK(!b64_route_open(&v,f,sizeof(f)-24) && !v.pads && b64_route_endless(&v,0) && !b64_route_endless(&v,1));
  }
+#if B64_GAME_IS_TEST
+ /* After the route checks: a closure ends boot, and b64_route_open's check
+  * runs in code unit init, which loads during boot only. */
+ /* A closure per map start: {a, b}, then {b, c} keeps b, then nothing. */
+ code_loading_begin();
+ code_closure(unit_ab,2,ENG_CODE_FRAMES_FREE);
+ CHECK(code_is_loaded("tgame_a") && code_is_loaded("tgame_b") && !code_is_loaded("tgame_c"));
+ CHECK(code_call("tgame_b",2)==10u+0u);
+ /* Exactly fits only when a's frames are counted free: 1 + 3 pages beside 28. */
+ code_closure(unit_bc,2,28);
+ CHECK(!code_is_loaded("tgame_a") && code_is_loaded("tgame_b") && code_is_loaded("tgame_c"));
+ code_closure(NULL,0,ENG_CODE_FRAMES_FREE);
+ CHECK(!code_is_loaded("tgame_a") && !code_is_loaded("tgame_b") && !code_is_loaded("tgame_c"));
+ code_loading_end();
+ /* A transient unit is loaded, called and unloaded; a closure's unit is just called. */
+ CHECK(eng_code_run("tgame_c",4999)==35035u && !code_is_loaded("tgame_c"));
+ code_loading_begin(); code_closure(unit_c,1,ENG_CODE_FRAMES_FREE); code_loading_end();
+ CHECK(eng_code_run("tgame_c",0)==40u && code_is_loaded("tgame_c"));
+ code_loading_begin(); code_closure(NULL,0,ENG_CODE_FRAMES_FREE); code_loading_end();
+ CHECK(!code_is_loaded("tgame_c"));
+ CHECK(operation_rejected(20,"code unit tgame_a named twice in a closure"));
+ CHECK(operation_rejected(21,"code unit tgame_c is loaded outside the closure"));
+ CHECK(operation_rejected(22,"code unit tgame_c does not fit"));
+ CHECK(operation_rejected(23,"code unit tgame_c does not fit"));
+ CHECK(operation_rejected(24,"code: the closure keeps 2 frames"));
+ CHECK(operation_rejected(25,"code unit tgame_a belongs to the game's closure"));
+ CHECK(operation_rejected(29,"eng_code_run: code unit test is the engine's, not a game unit"));
+#endif
  {
   /* docs/controls.md: jump and use are separate buttons. A held jumps and
    * never uses; B's press uses and never jumps (held, it does nothing more);

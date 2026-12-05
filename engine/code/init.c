@@ -26,6 +26,11 @@ uint32_t b64_unit_init(uint32_t op)
   if(!b64_pack_present())sys_error("game: a game needs a pack and this ROM has none");
   init_tables_bind(); init_tiles_boot(); init_res_boot();
   return 0;
+ case INIT_OP_ROUTE_OPEN: return (uint32_t)init_route_open();
+ case INIT_OP_SND_BOOT: init_snd_boot(); return 0;
+ case INIT_OP_PLAY_CHECK: init_play_check(); return 0;
+ case INIT_OP_FRONT_TABLES: init_front_tables(); return 0;
+ case INIT_OP_MSG_BEGIN: init_msg_begin(); return 0;
  default: sys_error("init: operation %lu",(unsigned long)op);
  }
 }

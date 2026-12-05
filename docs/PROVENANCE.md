@@ -109,6 +109,14 @@ Game agents port from it into `game/blood/`. Clean agents never open it.
 Game agents never open the rest of the NBlood tree: what an engine function
 does is defined by `docs/specs/`, not by NBlood's `source/build`.
 
+`$B64_WORK/ref/sw-game/` holds the Shadow Warrior game sources (the GPL-2.0
+3D Realms release of 2005 as maintained in jonof/jfsw, pinned at befcdd0;
+vault copy `~/.build64-dirty/sw/jfsw`), `src/` only, with the editor stub, PC
+startup, console and config files removed (`ref/sw-game/MANIFEST`,
+`excluded.txt`). Game agents port from it into `game/sw/`. Clean agents never
+open it. Nobody opens the fork's jfbuild, jfmact or jfaudiolib, or any other
+port of the game (VoidSW, SWP, Raze and the eduke32-based trees).
+
 ## 6. What a spec may contain
 
 Specs state layouts, units, value ranges, orderings, rounding rules, state

@@ -246,6 +246,18 @@ extern bool gRedFlagDropped;
 extern int         gPlayerScores[kMaxPlayers];
 extern ClockTicks  gPlayerScoreTicks[kMaxPlayers];
 extern AMMOINFO    gAmmoInfo[];
+/* What an armour item gives (player.c; read by the server bots too): per
+ * kind 0, 1, 2 the amount added and the cap (<<4): at0/at4, at8/atc,
+ * at10/at14 for kinds 0, 1, 2 as PickupItem applies them. */
+typedef struct ARMORDATA {
+    int at0;
+    int at4;
+    int at8;
+    int atc;
+    int at10;
+    int at14;
+} ARMORDATA;
+extern ARMORDATA armorData[5];
 extern POWERUPINFO gPowerUpInfo[kMaxPowerUps];
 
 /* The reference overloads IsTargetTeammate:
@@ -314,6 +326,13 @@ void        CheckPickUp(PLAYER *pPlayer);
 int         ActionScan(PLAYER *pPlayer, int *a2, int *a3);
 void        ProcessInput(PLAYER *pPlayer);
 void        playerProcess(PLAYER *pPlayer);
+/* Online play (player.c): set while game_net_predict runs the player's own
+ * movement; the usercmd's first prediction (movement sounds). */
+extern int gNetPredict, gNetPredictFirst;
+void        playerLatchInput(PLAYER *pPlayer, const GINPUT *pInput);
+void        playerMoveSound(PLAYER *pPlayer, int nSound, int a3, int a4);
+/* Whether slot nPlayer is in the match (the connect list). */
+bool        playerSlotActive(int nPlayer);
 spritetype *playerFireMissile(PLAYER *pPlayer, int a2, int a3, int a4, int a5, int a6);
 spritetype *playerFireThing(PLAYER *pPlayer, int a2, int a3, int thingType, int a5);
 void        playerFrag(PLAYER *pKiller, PLAYER *pVictim);

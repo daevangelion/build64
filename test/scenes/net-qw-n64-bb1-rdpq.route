@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MIT
+# The RDP validator over online play (test/run/rdpq-online.sh): the first 1,110
+# ticks of net-qw-n64-bb1.route (the front end from the title, JOIN SERVER
+# through the bridge, then pad 1 from tick 60), the server on BB1
+# (net-qw-server-bb1.route). No pools observation: a B64_RDPQ_DEBUG=1 build
+# carves its own table (plat/n64/module.mk).
+scene net-qw-n64-bb1-rdpq
+start boot
+map bb1
+ticks 1110
+seed 0
+game blood front
+pads 1
+observe log '(?s)^qw-client: state=PLAYING.*^qw-client-stats: '
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x0800 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 60 pad 0x0000 0 40
+at 103 pad 0xa000 -15 40
+at 127 pad 0x0100 0 60
+at 128 pad 0x0000 0 60
+at 158 pad 0x2101 0 40
+at 159 pad 0x2001 0 40
+at 186 pad 0xc000 0 80
+at 187 pad 0x8000 0 80
+at 232 pad 0x0100 -42 80
+at 233 pad 0x0000 -42 80
+at 274 pad 0x2010 0 80
+at 303 pad 0x0000 47 40
+at 338 pad 0x6000 0 -40
+at 339 pad 0x2000 0 -40
+at 360 pad 0x4000 7 60
+at 361 pad 0x0000 7 60
+at 397 pad 0x6000 0 40
+at 398 pad 0x2000 0 40
+at 443 pad 0x6000 0 80
+at 444 pad 0x2000 0 80
+at 483 pad 0x2002 0 60
+at 524 pad 0x4010 -64 -40
+at 525 pad 0x0010 -64 -40
+at 573 pad 0x0101 0 60
+at 574 pad 0x0001 0 60
+at 622 pad 0x8000 46 80
+at 658 pad 0x2100 0 60
+at 659 pad 0x2000 0 60
+at 685 pad 0x0100 0 40
+at 686 pad 0x0000 0 40
+at 714 pad 0x2000 0 -40
+at 742 pad 0x6000 -57 80
+at 743 pad 0x2000 -57 80
+at 786 pad 0x2010 0 0
+at 823 pad 0x2100 70 80
+at 824 pad 0x2000 70 80
+at 851 pad 0x0100 0 60
+at 852 pad 0x0000 0 60
+at 898 pad 0x0100 -45 -40
+at 899 pad 0x0000 -45 -40
+at 918 pad 0x0100 0 -40
+at 919 pad 0x0000 0 -40
+at 951 pad 0x0000 0 80
+at 988 pad 0x2000 -43 40
+at 1021 pad 0x2000 -70 0
+at 1046 pad 0x2000 0 -40
+at 1090 pad 0x0000 -38 60

@@ -15,4 +15,6 @@ at 0 pad 0 0 0
 at 20 pad 1 16 -16
 at 40 pad 0 0 0
 expect-state b84a49c7
-expect-shot 35e281d496f06eaefd90c4e5bff637be09f271369c0daa99583abe12d3cd433a
+# Boot card golden since 52d9fe3 (pools.def gained the lists row, D25: one
+# more pool line, LISTS 0, on the card; the numbers are masked).
+expect-shot 2f6319c19d697b10be86f1fe0e03e1ec33692a0be5fe2a2a84aea99dabd23745

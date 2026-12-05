@@ -18,22 +18,34 @@ PATH is one of:
     Cryptic Passage in a cryptic/ subdirectory with its CRYPTIC.INI (names
     in any case). Its music needs ffmpeg.
 
-The pack is cooked as docs/formats/n64-pack.md 5 says for the data set
-(shareware: its eight maps; registered: the campaign's 68 maps) to
-BUILD/blood.pack, then the shipping ROM is linked (make rom B64_GAME=blood
-B64_TEST=0 ROUTE_PAD=4096 SCENE=test/scenes/cart-blood.route) in BUILD/rom
-and copied to ROM. The ROM's file table records the pack's file name, so
-the same commit, toolchain, SDK and data give the same ROM bytes.
-Cook caches go under $B64_WORK/content (default $HOME/work/build64).
+The pack is cooked exactly as test/run/ship.sh cooks it, with its maps'
+static lists (--lists, docs/formats/n64-pack.md 7): shareware, its eight
+maps, to BUILD/shareware.pack (ship.sh shareware); registered, the
+campaign's 68 maps (test/run/campaign.py MAPS, --art effect=rows:1) to
+BUILD/campaign.pack (ship.sh campaign). Then the shipping ROM is linked
+(make rom B64_GAME=blood B64_TEST=0 ROUTE_PAD=4096
+SCENE=test/scenes/cart-blood.route) in BUILD/rom, its code-frame fit proof
+run (make codefit: every map of the pack started on the same build's host,
+tools/cook/codefit.py; a map that cannot fit stops the build) and the ROM
+copied to ROM. The
+ROM's file table records the pack's file name, so the same commit,
+toolchain, SDK and data give the same ROM bytes as ship.sh.
+Its ELF is archived as $B64_WORK/elf/<build id>.elf (tools/fatal/archive.py),
+where tools/fatal/decode.py finds it from a fatal screen's QR code.
 
-The cook runs in a venv with the pinned packages of
-tools/requirements-cook.txt (made on first use, default
-$B64_WORK/venv-cook) and one fixed OpenBLAS kernel
-(OPENBLAS_CORETYPE=Haswell, one thread), with its caches in the venv
-(B64_CONTENT=VENV/content): the tile encoder's float results depend on the
-numpy and BLAS build, and the caches do not record it. --python cooks with
-another interpreter and the default caches instead (its packs can differ
-in the tile bytes).
+The lists are baked by the engine's host build (make host BAKE_COOK=1,
+tools/cook/n64_lists.py, in a scratch directory of the cook's caches): it
+links the cart first, so the SDK and toolchain are needed before the cook,
+and it compiles with $HOST_CC -m32 (default cc; Debian/Ubuntu package
+gcc-multilib), which is checked before anything runs.
+
+The cook runs in ship.sh's venv (tools/cook/venv.py: the pinned packages
+of tools/requirements-cook.txt, made on first use, default $B64_COOK_VENV,
+else $B64_WORK/venv-cook; one fixed OpenBLAS kernel; its caches in
+VENV/content): the tile encoder's float results depend on the numpy and
+BLAS build, and the caches do not record it. --python cooks with another
+interpreter and the default caches instead (its packs can differ in the
+tile bytes).
 """
 import argparse
 import os
@@ -45,22 +57,20 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(1, str(ROOT / "test/run"))
+import campaign                                     # noqa: E402
 from tools.cook import WORK                         # noqa: E402
+from tools.cook import venv                         # noqa: E402
 from tools.cook.blood import shareware              # noqa: E402
 
-REQUIREMENTS = ROOT / "tools/requirements-cook.txt"
-COOK_ENV = {"OPENBLAS_CORETYPE": "Haswell", "OPENBLAS_NUM_THREADS": "1"}
-SHAREWARE_MAPS = "e1m1,e1m2,e1m3,e1m4,e1m5,e1m6,e1m7,e1m8"
-CAMPAIGN_MAPS = (   # n64-pack.md 5: the 69 maps of the extract less BB9
-    "e1m1,e1m2,e1m3,e1m4,e1m5,e1m6,e1m7,e1m8,"
-    "e2m1,e2m2,e2m3,e2m4,e2m5,e2m6,e2m7,e2m8,e2m9,e3m1,e3m2,e3m4,e3m5,e3m7,e3m3,e3m6,"
-    "e3m8,e4m1,e4m2,e4m3,e4m5,e4m6,e4m8,e4m7,e4m9,e4m4,bb2,bb3,bb4,bb1,bb5,bb6,bb7,bb8,"
-    "e6m1,e6m3,e6m8,e6m2,e6m4,e6m9,e6m5,e6m6,e6m7,dm1,dm2,dm3,cp01,cp02,cp03,cp04,"
-    "cp05,cp06,cp07,cp08,cp09,cpbb01,cpbb02,cpbb03,cpbb04,cpsl")
+# test/run/ship.sh's cook of each data set: (pack name, n64_pack arguments)
+COOK = {"shareware": ("shareware", ["--data-set", "shareware", "--maps", ",".join(campaign.SHAREWARE_MAPS)]),
+        "registered": ("campaign", ["--maps", ",".join(campaign.MAPS), "--art", campaign.EFFECT_ART])}
 REGISTERED = ["blood.rff", "sounds.rff", "gui.rff", "blood.ini", "surface.dat", "tables.dat", "voxel.dat",
               "cryptic/cryptic.ini", *(f"tiles{n:03d}.art" for n in range(18)),
               *(f"blood{t:02d}.ogg" for t in range(2, 10))]
 SHARE_ART = "share000.art"
+WORK_ELF = WORK / "elf"
 
 
 def files(root):
@@ -92,20 +102,27 @@ def step(argv, dry_run, **kw):
         subprocess.run([str(a) for a in argv], check=True, cwd=ROOT, **kw)
 
 
-def cook_python(venv, dry_run):
-    """The venv's interpreter with the pinned packages installed (made or
-    brought up to date when its copy of the requirements differs)."""
-    python = venv / "bin/python"
-    stamp = venv / REQUIREMENTS.name
-    want = REQUIREMENTS.read_text()
-    if stamp.is_file() and stamp.read_text() == want:
-        return python
-    if not python.exists():
-        step([sys.executable, "-m", "venv", venv], dry_run)
-    step([python, "-m", "pip", "install", "--quiet", "--require-hashes", "--no-deps", "-r", REQUIREMENTS], dry_run)
-    if not dry_run:
-        stamp.write_text(want)
-    return python
+def check_host_cc(build, env, dry_run):
+    """Fail early unless $HOST_CC -m32 links a C program: the lists cook's
+    host build needs it."""
+    cc = shlex.split(env.get("HOST_CC", "cc"))
+    probe = build / "m32-probe"
+    argv = [*cc, "-m32", "-x", "c", "-", "-o", str(probe)]
+    print("+", shlex.join(argv), "<<< 'int main(void) { return 0; }'", flush=True)
+    if dry_run:
+        return
+    build.mkdir(parents=True, exist_ok=True)
+    try:
+        run = subprocess.run(argv, input="int main(void) { return 0; }\n", text=True, capture_output=True, env=env)
+        why = run.stderr.strip().splitlines()[:1] if run.returncode else None
+    except OSError as error:
+        why = [str(error)]
+    probe.unlink(missing_ok=True)
+    if why is not None:
+        raise SystemExit(f"build: `{shlex.join(argv[:-5])}` cannot build a 32-bit x86 program ({' '.join(why) or 'failed'}). "
+                         "The pack's static lists are baked by the engine's host build, which compiles with -m32: "
+                         "install gcc-multilib (Debian/Ubuntu: sudo apt install gcc-multilib) or set HOST_CC to a "
+                         "compiler that can.")
 
 
 def main(argv=None):
@@ -117,8 +134,9 @@ def main(argv=None):
     ap.add_argument("--n64-gccprefix", type=pathlib.Path,
                     help="toolchain prefix (default: $N64_GCCPREFIX, else the Makefile's)")
     python = ap.add_mutually_exclusive_group()
-    python.add_argument("--venv", type=pathlib.Path, default=WORK / "venv-cook",
-                        help="the cook's venv, made from tools/requirements-cook.txt (default $B64_WORK/venv-cook)")
+    python.add_argument("--venv", type=pathlib.Path, default=venv.DEFAULT,
+                        help="the cook's venv, made from tools/requirements-cook.txt "
+                             "(default $B64_COOK_VENV, else $B64_WORK/venv-cook)")
     python.add_argument("--python", type=pathlib.Path, help="cook with this interpreter, not the pinned venv")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--dry-run", action="store_true", help="print the steps without running them")
@@ -127,7 +145,17 @@ def main(argv=None):
         ap.error("--jobs must be positive")
     kind, data = data_set(ns.input.resolve())
     build = ns.build_dir.resolve()
-    pack = build / "blood.pack"
+    name, args = COOK[kind]
+    pack = build / f"{name}.pack"
+    env = dict(os.environ)
+    # what test/run/ship.sh leaves out of its make: the builds' variables come from the command lines below
+    for name in ("MAKEFLAGS", "SCENE", "ROUTE_PAD", "B64_PACK", "B64_GAME", "B64_TEST"):
+        env.pop(name, None)
+    if ns.n64_inst:
+        env["N64_INST"] = str(ns.n64_inst.resolve())
+    if ns.n64_gccprefix:
+        env["N64_GCCPREFIX"] = str(ns.n64_gccprefix.resolve())
+    check_host_cc(build, env, ns.dry_run)
     if data is None:
         data = build / "shareware"
         print(f"+ unpack {ns.input} -> {data}", flush=True)
@@ -136,20 +164,15 @@ def main(argv=None):
                 unpacked = shareware.unpack(ns.input.read_bytes())
             except (OSError, ValueError) as error:
                 raise SystemExit(f"build: {error}")
-            for name, blob in sorted(unpacked.items()):
-                shareware.write(data / name, blob)
-    env = dict(os.environ)
-    env.pop("MAKEFLAGS", None)
-    extra = dict(COOK_ENV)
-    if ns.python is None:
-        extra["B64_CONTENT"] = str(ns.venv.absolute() / "content")
-    cook = [ns.python or cook_python(ns.venv.absolute(), ns.dry_run), "-m", "tools.cook.n64_pack", "--data", data]
-    cook += (["--data-set", "shareware", "--maps", SHAREWARE_MAPS] if kind == "shareware" else
-             ["--maps", CAMPAIGN_MAPS])
-    cook += ["--tiles", "all", "--game", "--sound", "--ui", "-o", pack]
-    print("+ export", " ".join(f"{k}={v}" for k, v in sorted(extra.items())), flush=True)
+            for file, blob in sorted(unpacked.items()):
+                shareware.write(data / file, blob)
+    extra = dict(venv.BLAS) if ns.python else venv.settings(ns.venv)
+    cook = [ns.python or venv.python(ns.venv, ns.dry_run), "-m", "tools.cook.n64_pack", "--data", data, *args]
+    cook += ["--game", "--tiles", "all", "--sound", "--ui", "--lists", "-o", pack]
+    shown = dict(extra, **{k: env[k] for k in ("N64_INST", "N64_GCCPREFIX") if k in env})
+    print("+ export", " ".join(f"{k}={v}" for k, v in sorted(shown.items())), flush=True)
     step(cook, ns.dry_run, env=dict(env, **extra))
-    make = ["make", f"-j{ns.jobs}", "rom", f"BUILD_DIR={build / 'rom'}", f"B64_PACK={pack}", "B64_GAME=blood",
+    make = ["make", f"-j{ns.jobs}", "rom", "codefit", f"BUILD_DIR={build / 'rom'}", f"B64_PACK={pack}", "B64_GAME=blood",
             "B64_TEST=0", "ROUTE_PAD=4096", "SCENE=test/scenes/cart-blood.route"]
     if ns.n64_inst:
         make.append(f"N64_INST={ns.n64_inst.resolve()}")
@@ -161,6 +184,8 @@ def main(argv=None):
         ns.out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(build / "rom/build64.z64", ns.out)
         print(f"build: {kind} ROM {ns.out} ({ns.out.stat().st_size} bytes)")
+    # The fatal screen's ELF archive: tools/fatal/decode.py finds the ELF by the QR record's build id.
+    step([sys.executable, "tools/fatal/archive.py", build / "rom/build64.elf", "--dir", WORK_ELF], ns.dry_run)
     return 0
 
 

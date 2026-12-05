@@ -3,20 +3,28 @@
 behind one file table (docs/formats/n64-pack.md).
 
     python3 -m tools.cook.n64_pack [--data-set retail|shareware] [--data EXTRACT]
-        --maps e1m1,cp09 -o PACK
+        --maps e1m1,cp09 -o PACK  |  --cart blood|pp-cp -o PACK
         [--tiles used|all] [--report JSON] [--cache DIR] [--limit 4.0]
         [--no-intensity]
         [--art CLASS=RULE,... [--fixtures DIR]]
         [--snapshot MAP=SNAP ...]
         [--game] [--xsprite-growth MAP=N ...]
         [--sound] [--ui]
+        [--lists [MAPS]]
         [--no-models]
         [--lz-cache DIR]
         [--break missing-tile=N | --break map-version | --break no-map=NAME |
-         --break lz-stored | --break lz-stream | --break lz-raw | --break oversize]
+         --break lz-stored | --break lz-stream | --break lz-raw | --break oversize |
+         --break absent-weapons]
 
 --tiles used   store only the tiles the named maps draw (scene packs)
 --tiles all    store every tile of both tile sets (the whole-game store)
+--cart         one cart of the two-cart set (tools/cook/carts.py; retail
+               data): its maps (the default of --maps; others refused) and,
+               with --tiles all, the cart's closure instead of the whole
+               game: only the tile sets its maps use (each whole), the
+               masks of those sets, the CD tracks its maps name, the UI
+               section with the cart's look and cart id
 --no-intensity surface versions are CI4 or CI8 only (the cart measurement
                of I4/IA4 against CI4; not for shipping packs)
 --art          store the tiles of a use class reduced, or not at all
@@ -43,6 +51,13 @@ behind one file table (docs/formats/n64-pack.md).
                n64-music.md; tools/cook/n64_snd.py, n64_music.py)
 --ui           add the front end's UI section (docs/formats/n64-ui.md;
                tools/cook/n64_ui.py)
+--lists        add each map's static lists section (n64-pack.md section 7;
+               tools/cook/n64_lists.py): the engine's host build with the
+               cook's bake (make host BAKE_COOK=1, about a minute) loads
+               every map from this pack without them and bakes the lists
+               of its rule-B sectors with the hashes the cart checks;
+               --lists MAPS (comma-separated): those maps' only (measurement
+               packs; the others draw without lists)
 --no-models    leave out the voxel model section (docs/formats/n64-models.md):
                the game then draws the models' tiles (the control of the
                model path's cost)
@@ -54,6 +69,9 @@ behind one file table (docs/formats/n64-pack.md).
                words recomputed: the decoder, then the decoded check word,
                refuse them), oversize adds a filler section so that the
                pack at ROM offset 2 MiB ends 16 bytes past the 64 MiB cart
+               absent-weapons (with --cart): the closure without the
+               first-person weapons' tiles (QAV ids below 256) that no map
+               of the pack names (the campaign's resource-miss control)
 --lz-cache     where compressed sections are kept by content
                (default $B64_WORK/content)
 
@@ -84,10 +102,12 @@ Section ids of the file table:
    32..35    B64G  game resources SEQ, QAVSIM, COSINE, SURFACE (--game)
    38       B64U  front-end fonts, pictures and strings (--ui)
   256 + 2m   map m core                 257 + 2m  map m game records
+  0x4000 + m map m static lists (--lists)
 
 Sections read whole behind a loading screen are stored compressed when
 that saves cart bytes (n64-pack.md section 4): MAPS, TPAL, TDIR, TMET,
-MDIR, B64M, the resident game resources and every map core and records section.
+MDIR, B64M, the resident game resources and every map core and records section
+(the static lists are read by byte range, each sector's lists compressed).
 """
 import argparse
 import dataclasses
@@ -99,12 +119,13 @@ import pathlib
 import site
 import struct
 import sys
+import tempfile
 import zlib
 
 import numpy as np
 
-from . import (CONTENT, DATA, WORK, artbudget, blood_map, n64_game, n64_map, n64_masks, n64_models, n64_music, n64_snd,
-               n64_tiles, n64_ui, tilefmt, tilescale)
+from . import (CONTENT, DATA, WORK, artbudget, blood_map, blood_qav, carts, n64_game, n64_lists, n64_map, n64_masks,
+               n64_models, n64_music, n64_snd, n64_tiles, n64_ui, tilefmt, tilescale)
 from .blood import fire, shareware
 from .blood.source import Extract
 
@@ -112,7 +133,7 @@ ID_PALETTES, ID_TABLES, ID_TEXELS, ID_MAPS, ID_TILEDIR, ID_TILEMETA, ID_MAP = 1,
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CACHE = CONTENT
 ROM_PACK_OFFSET, CART_BYTES = 2 * 1024 * 1024, 64 * 1024 * 1024
-BREAKS = ("missing-tile", "map-version", "no-map", "lz-stored", "lz-stream", "lz-raw", "oversize")
+BREAKS = ("missing-tile", "map-version", "no-map", "lz-stored", "lz-stream", "lz-raw", "oversize", "absent-weapons")
 ID_FILLER = 0x7fff0000    # --break oversize
 
 
@@ -194,7 +215,7 @@ def compressible(ident):
     nor TABL and the UI section, read into buffers of a fixed size."""
     return ident in (ID_PALETTES, ID_MAPS, ID_TILEDIR, ID_TILEMETA, ID_TILEDIR + 2, ID_TILEMETA + 2,
                      n64_masks.ID_DIR, n64_masks.ID_DIR + 2, n64_models.SECTION_ID, 32, 33, 34, 35,
-                     37) or ID_MAP <= ident < ID_FILLER
+                     37) or ID_MAP <= ident < n64_lists.ID_BASE
 
 
 def _restab():
@@ -260,13 +281,17 @@ def map_directory(rows):
 
 def cook(extract, names, tiles_mode="used", limit=n64_tiles.ERROR_LIMIT, cache=None, broken=None, snapshots=None,
          game=False, growth=None, sound=False, intensity=True, ui=False, lz_cache=CACHE, models=True, art=None,
-         fixtures=None, music=True, look="retail", snd_cache=n64_snd.CACHE):
+         fixtures=None, music=True, look="retail", snd_cache=n64_snd.CACHE, lists=(), cart=None):
     """The pack and its report. Tile set t is extract.games()[t]; --sound
-    adds music only with `music`; the UI section takes the `look`'s pictures."""
+    adds music only with `music`; the UI section takes the `look`'s pictures;
+    `lists` (map names) adds those maps' static lists sections (n64_lists:
+    the engine's host build bakes them from this pack without them).
+    `cart` (carts.Plan) with tiles_mode "all": the cart's closure."""
     colours = extract.colours()
     looks = {pal: tilefmt.Lookup(colours.shade0(pal)) for pal in colours.lookups}
     games = extract.games()
     sets = [extract.tileset(name).tiles for name in games]
+    closed = cart is not None and tiles_mode == "all"
     maps, links = [], {}
     for name in names:
         m = blood_map.load_rules(blood_map.load(extract, name))
@@ -282,10 +307,14 @@ def cook(extract, names, tiles_mode="used", limit=n64_tiles.ERROR_LIMIT, cache=N
         named[tileset] |= set(per_map[name].tiles())
     if tiles_mode == "all":
         for name, source, data in blood_map.all_maps(extract):
+            if closed and name.lower() not in cart.maps:
+                continue
             tileset = 1 if source == "CP" else 0
             usage[tileset].merge(n64_map.Usage().scan(blood_map.read(data, name), sets[tileset]))
     store = n64_tiles.Store(looks, limit, cache, intensity)
     sections, report = {}, {"maps": {}, "tilesets": {}}
+    if closed:
+        report["cart"] = cart.report
     plan = None
     if art:
         plan = artbudget.Plan(extract, fixtures, art)
@@ -347,11 +376,18 @@ def cook(extract, names, tiles_mode="used", limit=n64_tiles.ERROR_LIMIT, cache=N
         return None if item is None else (item[0], dataclasses.replace(item[1], src_width=width, src_height=height))
 
     usage_weights = np.zeros(256)    # source index use over the stored tiles: weights of the shade levels' brightness
-    used_sets = sorted({t for _, t, _ in maps}) if tiles_mode == "used" else list(range(len(games)))
+    used_sets = sorted({t for _, t, _ in maps}) if tiles_mode == "used" else \
+        sorted(cart.keep) if closed else list(range(len(games)))
+    keep = dict(cart.keep) if closed else None
+    if closed and broken and broken[0] == "absent-weapons":
+        weapons = {int(num) for ident, name, data in blood_qav.all_qavs(extract) if ident < artbudget.WEAPON_QAVS
+                   for num in blood_qav.tiles(blood_qav.read(data, name))}
+        keep = {t: tiles - (weapons - named[t]) for t, tiles in keep.items()}
     for tileset in used_sets:
         tiles = sets[tileset]
         count = max(tiles) + 1
-        wanted = tiles if tiles_mode == "all" else {n: tiles[n] for n in usage[tileset].tiles()}
+        wanted = {n: tiles[n] for n in sorted(keep[tileset])} if closed else \
+            tiles if tiles_mode == "all" else {n: tiles[n] for n in usage[tileset].tiles()}
         # Tiles the maps draw on repeating surfaces get the surface version
         # (one TMEM load, wraps); tiles drawn otherwise, or not by any map,
         # the sprite version; a tile drawn both ways gets both. A star-field
@@ -462,10 +498,14 @@ def cook(extract, names, tiles_mode="used", limit=n64_tiles.ERROR_LIMIT, cache=N
         if not (broken and broken[0] == "no-map" and broken[1] == name):
             rows.append((name, ident, tileset))
     sections[ID_MAPS] = map_directory(rows)
-    # The simulation's texel query (n64-masks.md): every tile of every set, one bitmaps section.
-    masks, stats = n64_masks.sections(sets)
+    # The simulation's texel query (n64-masks.md): every tile of every set, one bitmaps section
+    # (a cart: of the sets it stores, which begin with set 0).
+    masked = len(sets) if not closed else max(used_sets) + 1
+    if masked != len(used_sets) and closed:
+        raise ValueError(f"cart {cart.cart.name}: tile sets {used_sets} do not begin with set 0")
+    masks, stats = n64_masks.sections(sets[:masked])
     sections.update(masks)
-    report["masks"] = {**{games[t]: stats[t] for t in range(len(games))}, "bits": stats["bits"]}
+    report["masks"] = {**{games[t]: stats[t] for t in range(masked)}, "bits": stats["bits"]}
     if game:
         resources = n64_game.sections(extract)
         sections.update(resources)
@@ -473,13 +513,26 @@ def cook(extract, names, tiles_mode="used", limit=n64_tiles.ERROR_LIMIT, cache=N
     if sound:
         audio = dict(n64_snd.sections(extract.root, cache=snd_cache))
         if music:
-            audio.update(n64_music.sections(extract.root, cache=snd_cache))
+            audio.update(n64_music.sections(extract.root, cache=snd_cache,
+                                            **({"tracks": cart.tracks} if cart is not None else {})))
         sections.update(audio)
         report["sound"] = {str(ident): len(data) for ident, data in sorted(audio.items())}
     if ui:
-        sections[n64_ui.SECTION_ID] = n64_ui.section(extract, look)
+        if cart is not None:
+            sections[n64_ui.SECTION_ID] = n64_ui.section(extract, cart.cart.look, cart.cart.ident,
+                                                         [games[t] for t in used_sets] if closed else None)
+        else:
+            sections[n64_ui.SECTION_ID] = n64_ui.section(extract, look)
         report["ui"] = len(sections[n64_ui.SECTION_ID])
     restab = _restab()
+    if lists:
+        _, base = restab.build(sections.items(), {i for i in sections if compressible(i)}, lz_cache)
+        directory = {row[0] for row in rows} & set(lists)
+        listed = [(index, name, blood_map.load(extract, name)) for index, (name, _, _) in enumerate(maps) if name in directory]
+        # One scratch directory per cook: concurrent cooks share lz_cache.
+        made, report["lists"] = n64_lists.sections(base, listed, extract.root,
+                                                   tempfile.mkdtemp(prefix="lists-work-", dir=lz_cache))
+        sections.update(made)
     if broken and broken[0] == "oversize":
         # A filler that leaves the pack at ROM offset 2 MiB ending 16 bytes past the cart.
         table, pack = restab.build(list(sections.items()) + [(ID_FILLER, b"\0")], {i for i in sections if compressible(i)},
@@ -527,6 +580,8 @@ def cook(extract, names, tiles_mode="used", limit=n64_tiles.ERROR_LIMIT, cache=N
 
 def section_kind(ident):
     """The report's name for a section id's kind (n64-pack.md section 2)."""
+    if n64_lists.ID_BASE <= ident < ID_FILLER:
+        return "static lists"
     if ident >= ID_MAP:
         return "map cores" if ident % 2 == 0 else "map records"
     names = {ID_PALETTES: "TPAL", ID_TABLES: "TABL", ID_TEXELS: "TEXL", ID_MAPS: "MAPS", 5: "sound effects",
@@ -540,7 +595,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-set", choices=sorted(DATA_SETS), default="retail")
     ap.add_argument("--data", type=pathlib.Path, help="the extract (default: the data set's)")
-    ap.add_argument("--maps", required=True, help="comma-separated map names, lower case")
+    ap.add_argument("--maps", help="comma-separated map names, lower case (with --cart: default the cart's)")
+    ap.add_argument("--cart", choices=sorted(carts.CARTS), help="one cart of the two-cart set (tools/cook/carts.py)")
     ap.add_argument("--tiles", choices=("used", "all"), default="used")
     ap.add_argument("--limit", type=float, default=n64_tiles.ERROR_LIMIT)
     ap.add_argument("--cache", type=pathlib.Path, help="tile cache (default: the data set's tiles-v<version>)")
@@ -551,6 +607,7 @@ def main(argv=None):
     ap.add_argument("--xsprite-growth", action="append", default=[], metavar="MAP=N")
     ap.add_argument("--sound", action="store_true")
     ap.add_argument("--ui", action="store_true")
+    ap.add_argument("--lists", nargs="?", const="", default=None, metavar="MAPS")
     ap.add_argument("--no-intensity", dest="intensity", action="store_false")
     ap.add_argument("--no-models", dest="models", action="store_false")
     ap.add_argument("--art", default="", metavar="CLASS=RULE,...")
@@ -564,37 +621,56 @@ def main(argv=None):
         if ns.snapshot or ns.art:
             ap.error(f"--data-set {ns.data_set}: --snapshot and --art read data outside the set")
         data_set = dataclasses.replace(data_set, root=pathlib.Path(data))
+    if ns.cart and ns.data_set != "retail":
+        ap.error("--cart: the two-cart set is of the retail data")
+    if not ns.maps and not ns.cart:
+        ap.error("--maps or --cart is required")
     tile_cache = ns.cache or data_set.cache / f"tiles-v{n64_tiles.TEXEL_VERSION}"
     lz_cache = ns.lz_cache or data_set.cache
     snd_cache = n64_snd.CACHE if data_set.cache == CACHE else data_set.cache / "snd-codec"
-    names = [n for n in ns.maps.split(",") if n]
+    names = [n for n in (ns.maps or "").split(",") if n]
     broken = None
     if ns.broken:
         kind, _, value = ns.broken.partition("=")
         if kind not in BREAKS:
             ap.error("unknown --break")
         broken = (kind, value)
-    snapshots = {}
-    for item in ns.snapshot:
-        name, _, path = item.partition("=")
-        if not path or name not in names:
-            ap.error(f"--snapshot {item}: expected MAP=PATH for a map in --maps")
-        snapshots[name] = pathlib.Path(path)
-    growth = {}
-    for item in ns.xsprite_growth:
-        name, _, count = item.partition("=")
-        if not count.isdigit() or name not in names:
-            ap.error(f"--xsprite-growth {item}: expected MAP=N for a map in --maps")
-        growth[name] = int(count)
     inputs = None
     try:
         if data_set.confined:
             shareware_files(data)
             inputs = confine(allowed_roots(data_set), data)
+        extract = Extract(data)
+        cart = carts.plan(extract, ns.cart) if ns.cart else None
+        if cart:
+            names = names or list(cart.maps)
+            if set(names) - set(cart.maps):
+                ap.error(f"--cart {ns.cart}: maps not on the cart: {sorted(set(names) - set(cart.maps))}")
+        snapshots = {}
+        for item in ns.snapshot:
+            name, _, path = item.partition("=")
+            if not path or name not in names:
+                ap.error(f"--snapshot {item}: expected MAP=PATH for a map in --maps")
+            snapshots[name] = pathlib.Path(path)
+        growth = {}
+        for item in ns.xsprite_growth:
+            name, _, count = item.partition("=")
+            if not count.isdigit() or name not in names:
+                ap.error(f"--xsprite-growth {item}: expected MAP=N for a map in --maps")
+            growth[name] = int(count)
+        lists = ()
+        if ns.lists is not None:
+            lists = [n for n in ns.lists.split(",") if n] or names
+            if set(lists) - set(names):
+                ap.error(f"--lists: maps not in --maps: {sorted(set(lists) - set(names))}")
+        if lists and snapshots:
+            ap.error("--lists: the lists are of the maps as stored, not of --snapshot tables")
+        if lists and not ns.game:
+            ap.error("--lists needs --game: the lists' hashes are of the world as the game starts the map")
         art = artbudget.parse_art(ns.art)
-        pack, report = cook(Extract(data), names, ns.tiles, ns.limit, tile_cache, broken, snapshots, ns.game, growth,
+        pack, report = cook(extract, names, ns.tiles, ns.limit, tile_cache, broken, snapshots, ns.game, growth,
                             ns.sound, ns.intensity, ns.ui, lz_cache, ns.models, art, ns.fixtures,
-                            data_set.music, data_set.look, snd_cache)
+                            data_set.music, data_set.look, snd_cache, lists, cart)
         if inputs is not None:      # read before the output is written: the output may lie below the data
             report["inputs"] = {os.path.relpath(p, os.path.realpath(data)):
                                 hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() for p in sorted(inputs)}
@@ -621,6 +697,9 @@ def main(argv=None):
     for kind, totals in sorted(report["kinds"].items()):
         print(f"n64_pack: {kind}: {totals['sections']} sections, {totals['raw']} bytes as used, "
               f"{totals['stored']} stored ({totals['cart']} on the cart)")
+    for name, row in (report.get("lists") or {}).items():
+        print(f"n64_pack: lists {name}: {row['sectors']} sectors, {row['raw']} bytes raw, {row['stored']} stored, "
+              f"section {row['bytes']} bytes ({row['bake']})")
     print(f"n64_pack: pack {len(pack)} bytes at ROM offset {ROM_PACK_OFFSET}: the cart ends at {report['rom_end']} "
           f"of {CART_BYTES} ({CART_BYTES - report['rom_end']} free)")
     for name, digest in (report.get("inputs") or {}).items():

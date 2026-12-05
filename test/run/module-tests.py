@@ -47,17 +47,18 @@ with tempfile.TemporaryDirectory(prefix="module-tests-", dir=os.environ["TMPDIR"
         raise AssertionError("ROM file / unit test module hooks missing")
     make(str(build / "generated/module-extra.h"), str(build / "generated/units.h"))
     units = json.loads((build / "units.json").read_text())
-    if list(units) != ["init", "test", "front", "save", "split", "mapload", "fixture"] or \
-            units["init"] != ["*engine/code/init.o", "*engine/res/init_*.o", "*engine/world/init_*.o"] or \
+    if list(units) != ["init", "test", "front", "save", "split", "mapload", "net", "fixture"] or \
+            units["init"] != ["*engine/code/init.o", "*engine/res/init_*.o", "*engine/world/init_*.o", "*engine/test/init_*.o",
+                              "*engine/snd/init_*.o", "*engine/ui/init_*.o"] or \
             units["fixture"] != ["*fixture.o", "*fixture-more.o"]:
         raise AssertionError("unit fragments were not merged")
     header = (build / "generated/units.h").read_text()
-    if "X(fixture)" not in header or "#define B64_UNITS_ENGINE 6u" not in header or "#define B64_UNITS_MAX 32u" not in header:
+    if "X(fixture)" not in header or "#define B64_UNITS_ENGINE 7u" not in header or "#define B64_UNITS_MAX 32u" not in header:
         raise AssertionError("fragment unit missing from dispatch list")
-    # libdragon's tlbcode takes 32 units: the engine's 6 and 26 more fit, 27 do not;
+    # libdragon's tlbcode takes 32 units: the engine's 7 and 25 more fit, 26 do not;
     # a fragment may not extend an engine unit.
-    for text, fits, reason in [("".join(f"g{i} *g{i}.o\n" for i in range(26)), True, ""),
-                               ("".join(f"g{i} *g{i}.o\n" for i in range(27)), False, "at most 32"),
+    for text, fits, reason in [("".join(f"g{i} *g{i}.o\n" for i in range(25)), True, ""),
+                               ("".join(f"g{i} *g{i}.o\n" for i in range(26)), False, "at most 32"),
                                ("init *extra-init.o\n", False, "unit init is the engine's")]:
         (root / "engine/test/many.def").write_text(text)
         result = subprocess.run([sys.executable, ROOT / "engine/code/units.py", ROOT / "engine/code/units.def", build / "many.json",
@@ -70,6 +71,6 @@ with tempfile.TemporaryDirectory(prefix="module-tests-", dir=os.environ["TMPDIR"
         raise AssertionError("malformed unit fragment escaped")
     (root / "engine/test/module.mk").unlink()
     make(str(build / "generated/units.h"))
-    if list(json.loads((build / "units.json").read_text())) != ["init", "test", "front", "save", "split", "mapload"]:
+    if list(json.loads((build / "units.json").read_text())) != ["init", "test", "front", "save", "split", "mapload", "net"]:
         raise AssertionError("removed module left stale code units")
 print("module fragments PASS (common/host/cart/unit sources, game tree, SDK/libs, ROM files, headers, unit tests, merged/removed units, 32-unit limit, cook wildcard, malformed control)")

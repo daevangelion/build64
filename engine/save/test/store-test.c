@@ -1,10 +1,13 @@
 /* SPDX-License-Identifier: MIT */
-/* save-unit: the slot store (engine/save/save_store.c) over the host medium
+/* save-unit: the slot store (engine/save/save_store.c) and the settings
+ * record (engine/save/save_settings.c) over the host medium
  * (plat/host/save.c) at $B64_SAVE_FILE: empty medium, sizes, overwrites,
  * a power cut at every operation of safe overwrites and of an overwrite
  * that reclaims the slot's own copy, corruption, forged and damaged
- * headers, refusals. Prints `save-unit: PASS (N checks)`; exit 1 on the
- * first failing group. log_printf and sys_time_us are stand-ins here. */
+ * headers, refusals; the settings record: none, round trip, damaged,
+ * another cart or version, and the save slots' bytes left as they were.
+ * Prints `save-unit: PASS (N checks)`; exit 1 on the first failing group.
+ * log_printf and sys_time_us are stand-ins here. */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -349,6 +352,110 @@ static void headers(void)
  CHECK(write_slot(1, 801, 2000, 0, 0) == 0 && seq_of(1) == 0x7FFFFFF1u, "next sequence above every valid header");
  group_end("headers");
 }
+/* The settings record: 16 bytes of `seed` for cart `cart`, written whole. */
+static int write_settings(uint32_t cart, uint32_t seed)
+{
+ uint8_t d[B64_SAVE_SETTINGS_BYTES];
+ pattern(d, sizeof(d), seed, 0);
+ if (settings_write(cart, d)) return -2;
+ return pump_all();
+}
+static int settings_hold(uint32_t cart, uint32_t seed)
+{
+ uint8_t d[B64_SAVE_SETTINGS_BYTES], want[B64_SAVE_SETTINGS_BYTES];
+ pattern(want, sizeof(want), seed, 0); memset(d, 0xA5, sizeof(d));
+ return settings_read(cart, d) == 0 && !memcmp(d, want, sizeof(d));
+}
+/* The sectors of slot `slot`'s current copy (its header lists them). */
+static uint32_t copy_mask(const uint8_t *m, uint32_t slot)
+{
+ int s = header_sector(m, slot, seq_of(slot)); uint32_t i, mask = 0;
+ if (s < 0) return 0;
+ for (i = 0; i < m[s * SECTOR + 24]; ++i) mask |= 1u << m[s * SECTOR + 25 + i];
+ return mask;
+}
+/* The sector of the newest settings header on medium image m, or -1. */
+static int settings_sector(const uint8_t *m)
+{
+ int s, best = -1;
+ for (s = 0; s < 8; ++s) {
+  const uint8_t *h = m + s * SECTOR;
+  if (!memcmp(h, "B64S", 4) && be32(h + 8) == B64_SAVE_SETTINGS && (best < 0 || be32(h + 12) > be32(m + best * SECTOR + 12)))
+   best = s;
+ }
+ return best;
+}
+static void settings(void)
+{
+ uint8_t d[B64_SAVE_SETTINGS_BYTES], h[PAGE]; int s; uint32_t i, saves;
+ /* None: a fresh medium, and a medium of saves only (as written before
+  * the record existed), read as no record. */
+ fresh();
+ CHECK(mount() == 0 && settings_read(7, d) == -1, "fresh medium: no record");
+ CHECK(logged("save: settings state=empty seq=0\n"), "settings log line");
+ file_put(snap);
+ CHECK(mount() == 0 && known_holds() && settings_read(7, d) == -1, "saves only: no record, both slots hold");
+ /* Round trip, newest wins, before and after a mount. */
+ CHECK(write_settings(7, 1000) == 0 && settings_hold(7, 1000), "record written");
+ CHECK(logged("save: write slot 2 committed"), "settings commit log line");
+ CHECK(mount() == 0 && settings_hold(7, 1000) && known_holds(), "record and saves after mount");
+ CHECK(write_settings(7, 1001) == 0 && mount() == 0 && settings_hold(7, 1001), "rewritten record after mount");
+ /* The save slots untouched: their copies' sectors byte-equal to the
+  * medium before any record, and the record in a sector of neither. */
+ file_get(image);
+ saves = copy_mask(snap, 0) | copy_mask(snap, 1);
+ CHECK(saves && copy_mask(image, 0) == copy_mask(snap, 0) && copy_mask(image, 1) == copy_mask(snap, 1), "slots' sectors kept");
+ for (i = 0; i < 8; ++i)
+  if (saves >> i & 1u) CHECK(!memcmp(image + i * SECTOR, snap + i * SECTOR, SECTOR), "save sector %u unchanged", (unsigned)i);
+ s = settings_sector(image);
+ CHECK(s >= 0 && !(saves >> s & 1u) && be32(image + s * SECTOR + 16) == 0 && image[s * SECTOR + 24] == 1,
+  "record: one sector of its own, no payload");
+ /* Another cart's record: none for this cart. */
+ CHECK(settings_read(8, d) == -1, "another cart's record refused");
+ /* Saves after the record: written and kept beside it, also when both
+  * slots hold 3 sectors (a rewrite then reclaims its own copy). */
+ CHECK(write_slot(0, 1100, MAX, 0, 0) == 0 && write_slot(1, 1101, MAX, 1, 0) == 0 && write_slot(0, 1102, MAX, 0, 0) == 0,
+  "3-sector saves beside the record");
+ CHECK(mount() == 0 && holds(0, 1102, MAX, 0) && holds(1, 1101, MAX, 0) && settings_hold(7, 1001), "saves and record after mount");
+ CHECK(write_settings(7, 1002) == 0 && mount() == 0 && settings_hold(7, 1002) && holds(0, 1102, MAX, 0) && holds(1, 1101, MAX, 0),
+  "record rewritten beside full slots");
+ /* Damaged: a header byte (header CRC fails) with no older record left:
+  * none. A record whose own CRC fails under a good header CRC: none. */
+ fresh();
+ CHECK(mount() == 0 && write_settings(7, 1200) == 0, "single record");
+ file_get(image);
+ s = settings_sector(image);
+ CHECK(s >= 0, "record header found");
+ if (s >= 0) {
+  memcpy(h, image + s * SECTOR, PAGE);
+  image[s * SECTOR + 36 + 10] ^= 0x10;
+  file_put(image);
+  CHECK(mount() == 0 && settings_read(7, d) == -1, "damaged record header: no record");
+  memcpy(h + 36 + 10, image + s * SECTOR + 36 + 10, 1); put32(h + 124, b64_crc32(0, h, 124));
+  memcpy(image + s * SECTOR, h, PAGE);
+  file_put(image);
+  CHECK(mount() == 0 && settings_read(7, d) == -1, "record CRC fails under a good header CRC: no record");
+  /* Another version, its CRCs good: none. Positive control: the
+   * untouched record reads. */
+  memcpy(h, image + s * SECTOR, PAGE); h[36 + 10] ^= 0x10; h[36 + 4] = 2;
+  put32(h + 36 + 76, b64_crc32(0, h + 36, 76)); put32(h + 124, b64_crc32(0, h, 124));
+  memcpy(image + s * SECTOR, h, PAGE);
+  file_put(image);
+  CHECK(mount() == 0 && settings_read(7, d) == -1, "record of version 2: no record");
+  h[36 + 4] = 1; put32(h + 36 + 76, b64_crc32(0, h + 36, 76)); put32(h + 124, b64_crc32(0, h, 124));
+  memcpy(image + s * SECTOR, h, PAGE);
+  file_put(image);
+  CHECK(mount() == 0 && settings_hold(7, 1200), "control: the restored record reads");
+ }
+ /* A damaged newest record with an older one standing: the older one. */
+ CHECK(write_settings(7, 1201) == 0, "newer record");
+ file_get(image);
+ s = settings_sector(image);
+ if (s >= 0) image[s * SECTOR + 124] ^= 0x01;
+ file_put(image);
+ CHECK(s >= 0 && mount() == 0 && settings_hold(7, 1200), "damaged newest record: the older record stands");
+ group_end("settings");
+}
 int main(void)
 {
  static char def[1024];
@@ -366,6 +473,7 @@ int main(void)
  power_cuts();
  corruption();
  headers();
+ settings();
  remove(path);
  printf("save-unit: PASS (%u checks)\n", checks);
  return 0;

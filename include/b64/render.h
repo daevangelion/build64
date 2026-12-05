@@ -52,6 +52,9 @@ typedef struct {
 void b64_render_boot(void);
 /* After a map is loaded: per-map scratch from the map pool. */
 void b64_render_map(void);
+/* At the end of a game map start (engine/res/glue.c, after the step-aside):
+ * the map's work of the renderer's units that stood aside (bake's map op). */
+void b64_render_map_units(void);
 void b64_render_frame(const b64_view_t *view, b64_render_stats_t *stats);
 /* Split screen (docs/architecture.md D23): `count` views (2..B64_RENDER_VIEWS)
  * in one frame, each through the whole pipeline into its viewport with its
@@ -94,6 +97,23 @@ typedef struct {
  void (*overlay)(uint32_t view, int32_t horizon_q8);
 } b64_render_hooks_t;
 void b64_render_set_hooks(const b64_render_hooks_t *hooks);
+/* Player options the renderer applies from the next frame it draws (the
+ * front end's TEXTURES and SCREEN EDGE, include/b64/ui.h; 0 = the
+ * defaults). b64_render_sharp 1: every world surface and sprite point
+ * sampled (docs/design/render.md 5, Filtering). b64_draw2d_edge 0..6: the
+ * 2D layer's edge-anchored pictures moved inward by 4 pixels across and 3
+ * down per step, toward the screen's outer edges only (render.md 6.3). */
+extern uint8_t b64_render_sharp, b64_draw2d_edge;
+/* Or'ed into eng_rotatesprite's layer by the engine's own text (the front
+ * end, the message lines): no automatic inset; the caller places it with
+ * b64_draw2d_inset. */
+#define B64_DRAW2D_PLACED 0x100
+/* Inside an open 2D layer: the current view's inset in pixels, left, top,
+ * right, bottom (0 on an edge between split views). */
+void b64_draw2d_inset(int32_t out[4]);
+/* Inside an open 2D layer: draws the pictures so far, so that what the
+ * back end draws next (b64_gpu_tint) lies over them. */
+void b64_draw2d_flush(void);
 /* The 2D layer (eng_rotatesprite) is open between these two, inside the
  * overlay hook: horizon_q8 as given to it, clock for tile animation. */
 void b64_draw2d_begin(int32_t horizon_q8, int32_t clock);

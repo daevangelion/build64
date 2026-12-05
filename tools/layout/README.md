@@ -36,8 +36,67 @@ Prerequisites (once per host):
   `$B64_WORK/content/layout/t2070.snap`: E1M1's
   world as the campaign autopilot left it at tick 2070, 342 sprites; game
   data, never in the repository);
-- the campaign pack and host reference of `measure.sh` (`MEASURE_PACK`,
-  `MEASURE_REF`).
+- the campaign pack and host reference (`MEASURE_PACK`, `MEASURE_REF`;
+  required, no defaults: next section).
+
+### The campaign pack and host reference
+
+The campaign scenes (`LAYOUT_CAMP`, `LAYOUT_TICKS`) run through
+`test/run/campaign.sh --pack MEASURE_PACK --reference MEASURE_REF`, and the
+split scenes (`LAYOUT_SPLIT`) link with `LAYOUT_SPLIT_PACK` (default
+`MEASURE_PACK`). `hotld.sh` checks all three before it traces anything and
+stops naming the one missing; `trace.sh` (camp:, tick:, split: specs) and
+`measure.sh` (unless `MEASURE_MAPS=` is empty) check theirs. There are no
+defaults: both are scratch of the agent that made them, so make your own
+from the tree you anneal, under your own `builds/<name>`:
+
+- `MEASURE_PACK`: the 68 campaign maps cooked as `campaign.py` cooks them,
+  in the pinned venv (`python3 -m tools.cook.venv` prints the cook's `env`
+  arguments, settings then interpreter; docs/BUILDING.md 5). About 6
+  minutes, 63 MB:
+
+  ```
+  export B64_COOK_VENV=$B64_WORK/builds/<name>/venv-cook
+  mapfile -t cookpy < <(python3 -m tools.cook.venv)
+  maps=$(python3 -c "import sys; sys.path.insert(0,'test/run'); import campaign; print(','.join(campaign.MAPS))")
+  env "${cookpy[@]}" -m tools.cook.n64_pack --data $B64_WORK/data/blood --maps "$maps" \
+    --art effect=rows:1 --game --tiles all --sound --ui --lists \
+    -o $B64_WORK/builds/<name>/packs/camp.pack --report $B64_WORK/builds/<name>/packs/camp.json
+  ```
+
+- `MEASURE_REF`: the host reference of the same tree, `blood-host/camp`
+  of `make blood-camp` (the game's host harness on the oracle sessions:
+  `<map>.txt` and `<map>.hashes` per map; about 20 minutes). Copy it out of
+  the build directory so a later gate run cannot change it:
+
+  ```
+  make -j4 BUILD_DIR=$B64_WORK/builds/<name>/g blood-camp
+  cp -r $B64_WORK/builds/<name>/g/blood-host/camp $B64_WORK/builds/<name>/gref/camp
+  ```
+
+Then `MEASURE_PACK=.../packs/camp.pack MEASURE_REF=.../gref/camp
+tools/layout/hotld.sh TREE OUT`.
+
+The campaign build links with the tree's hot.ld as it is, so that hot.ld
+must already pass the size gate: when a merge has pushed the image over
+the row through the data pads (`layout.py blocks MAP pads`), first move
+the `.bss` pad's constant in hot.ld so both builds' pads are small (the
+trace says `no trace for camp:...` and names the campaign log's
+`size_gate OVER` line). The trace step then starts from that hot.ld and
+the d step chooses both pads again.
+
+dsplit chooses the pads from the shipping build's `.data` end, but the
+test build (`B64_TEST=1`) ends its `.data` elsewhere and is the larger
+image: when no seed passes both, bound the pads by the test build. With
+`layout.py blocks MAP game` of `OUT/game` and `OUT/game-test` giving the
+two ends, `LAYOUT_MINPAD` = (test end - shipping end) mod 8192, rounded up
+to 16, puts the test build's `.sdata` pad near 0; `LAYOUT_MAXPAD` =
+MINPAD + R : MINPAD + R, with R the test build's room (712,704 less its
+unpadded image), caps both of its pads; then `LAYOUT_STEPS=d` alone with
+`OUT/hot-window.ld` copied back to the tree's hot.ld. On m8-netengine
+(2026-12-04): ends 0x9e128 and 0x9f9b8, MINPAD 6288; MAXPAD 8176:8176 gave
+15,557 transfers a frame and a test room of 184 B, 6800:7000 gave 15,706
+and 1,432 B (kept).
 
 ### The play snapshot
 

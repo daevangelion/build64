@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Test builds of the static sectors' cooked lists (B64_BAKE=1,
+# engine/render/bake.c): their reads, decodes and checks and the draw
+# overlay's images, loaded with the map and kept for it.
+bake *engine/render/bake_unit.o *plat/n64/gpu-bake-unit.o *plat/n64/rsp_bakedraw.o

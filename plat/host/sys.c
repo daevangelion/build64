@@ -5,7 +5,9 @@
 #include <stdarg.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include "engine/core/sys.h"
+#include "engine/core/race.h"
 #include "engine/core/log.h"
 #include "engine/core/fmt.h"
 #include "b64/mem.h"
@@ -17,11 +19,17 @@
 static uint8_t rdram[B64_RDRAM_BYTES] __attribute__((aligned(4096)));
 static uint16_t *pixels;
 static FILE *cart;
+static char cart_path[1024];
 static uint32_t cart_size,frame_bus_us;
 static uint64_t total_bus_us;
 static uint32_t clock_offset;
-static int read_result,presented;
+static int read_result;
 static const char *shot_base;
+#if !B64_PC
+static int presented;
+static b64_pad_t pads[4];
+static uint32_t pads_connected;
+#endif
 void sys_error(const char *fmt,...)
 {
  va_list ap;char line[256];int n;log_flush();va_start(ap,fmt);
@@ -54,9 +62,19 @@ void sys_heap_freeze(void) { }
 void sys_heap_check(void) { }
 void sys_heap_report(void) { log_printf("libheap: host-libc outside cart SDK model\n"); }
 void sys_test_probe(unsigned probe) { sys_error("host unsupported cart probe %u",probe); }
+#if !B64_PC
+/* The PC build (plat/sdl) has its own pads, picture and shots. */
 void sys_pad_boot(void) { }
-void sys_pad_read(unsigned port,b64_pad_t *p) { (void)port; memset(p,0,sizeof(*p)); }
-uint32_t sys_pad_connected(void) { return 0; }
+void sys_pad_read(unsigned port,b64_pad_t *p) { if(port<4u)*p=pads[port]; else memset(p,0,sizeof(*p)); }
+uint32_t sys_pad_connected(void) { return pads_connected; }
+/* The online server's clients' pads (plat/host/server.c). */
+void host_pad_set(unsigned port,uint16_t buttons,int8_t x,int8_t y)
+{
+ if(port>=4u)return;
+ pads[port].buttons=buttons; pads[port].x=x; pads[port].y=y; pads_connected|=1u<<port;
+}
+#endif
+void host_nap(void) { struct timespec t={0,200000}; nanosleep(&t,NULL); }
 int sys_cart_open(const char *path)
 {
  long n;
@@ -67,13 +85,60 @@ int sys_cart_open(const char *path)
   if(cart)fclose(cart);
   cart=NULL; return -1;
  }
+ /* absolute: the cook (plat/host/custom.c) runs in the repository */
+ {
+  char here[512];
+  if(path[0]!='/' && getcwd(here,sizeof(here)))snprintf(cart_path,sizeof(cart_path),"%s/%s",here,path);
+  else snprintf(cart_path,sizeof(cart_path),"%s",path);
+ }
  cart_size=(uint32_t)n; rewind(cart); return (int)cart_size;
 }
+const char *host_cart_path(void) { return cart ? cart_path : NULL; }
 uint32_t sys_cart_size(void) { return cart ? cart_size : 0; }
+/* The custom-map slot (sys_slot): memory behind the ROM file, allocated at
+ * the first write. */
+#define HOST_SLOT_MAX (64u*1024u*1024u)
+static uint8_t *slot_mem;
+static uint32_t slot_base(void) { return (cart_size+0xffffu)&~0xffffu; }
+uint32_t sys_slot(uint32_t *bytes)
+{
+ *bytes=cart ? HOST_SLOT_MAX : 0u;
+ return cart ? slot_base() : 0u;
+}
+int host_slot_write(uint32_t offset,const void *bytes,uint32_t count)
+{
+ uint32_t base=slot_base();
+ if(!cart || offset<base || count>HOST_SLOT_MAX || offset-base>HOST_SLOT_MAX-count)return -1;
+ if(!slot_mem && !(slot_mem=calloc(1,HOST_SLOT_MAX)))return -1;
+ memcpy(slot_mem+(offset-base),bytes,count);
+ return 0;
+}
+int host_slot_load(const char *path,uint32_t *rom,uint32_t *bytes)
+{
+ FILE *f=fopen(path,"rb"); uint8_t chunk[65536]; size_t got; uint32_t at;
+ if(!f)return -1;
+ *rom=slot_base(); at=*rom;
+ while((got=fread(chunk,1,sizeof(chunk),f))>0) {
+  if(host_slot_write(at,chunk,(uint32_t)got)) { fclose(f); return -1; }
+  at+=(uint32_t)got;
+ }
+ fclose(f);
+ *bytes=at-*rom;
+ return 0;
+}
 int sys_read_start(void *dst,uint32_t offset,uint32_t n)
 {
  uint32_t us;
- if(!cart || n>B64_IO_PIECE || n>cart_size || offset>cart_size-n || read_result)return -1;
+ if(!cart || n>B64_IO_PIECE || read_result)return -1;
+ if(n>cart_size || offset>cart_size-n) {
+  uint32_t base=slot_base();
+  if(!slot_mem || offset<base || offset-base>HOST_SLOT_MAX-n)return -1;
+  B64_RACE_WRITE(dst,n,"cart read");
+  us=(n*195u+1023u)/1024u; frame_bus_us+=us; total_bus_us+=us;
+  memcpy(dst,slot_mem+(offset-base),n); read_result=1;
+  return 0;
+ }
+ B64_RACE_WRITE(dst,n,"cart read");
  us=(n*195u+1023u)/1024u; frame_bus_us+=us; total_bus_us+=us;
  read_result=fseek(cart,(long)offset,SEEK_SET) || fread(dst,1,n,cart)!=n ? -1 : 1;
  return 0;
@@ -82,6 +147,7 @@ int sys_read_poll(void) { int result=read_result; read_result=0; return result; 
 void sys_io_frame_begin(void) { frame_bus_us=0; }
 uint32_t sys_io_frame_us(void) { return frame_bus_us; }
 uint64_t sys_io_total_us(void) { return total_bus_us; }
+#if !B64_PC
 void sys_present(const uint16_t *p) { memcpy(pixels,p,B64_WIDTH*B64_HEIGHT*2u); presented=1; }
 int sys_shot(const char *path)
 {
@@ -98,6 +164,7 @@ int sys_shot(const char *path)
  if(fclose(f))failed=1;
  return failed?-1:0;
 }
+#endif
 void sys_quit(int status) { if(cart)fclose(cart); exit(status); }
 void sys_shot_base(const char *path) { shot_base=path; }
 int sys_shot_index(unsigned index)
@@ -165,3 +232,41 @@ void sys_code_probe(const void *unit,int loaded)
 }
 void sys_code_before_call(const void *unit)
 { const model_t *u=unit; if(!u->loaded)sys_error("code unit %s not loaded",u->name); }
+/* The step-aside's pointer check. The host build puts the code and
+ * read-only data of each unit that steps aside in a section of its own
+ * (b64u_NAME, engine/render/module.mk), so its range is known here. The
+ * words scanned: the image's data and bss without the RDRAM model's
+ * carved rows (texels and map words would match by chance), plus the game
+ * state row, where the game keeps its tables; `skip` (the engine's
+ * dispatch table, the one allowed reference) is left out. */
+extern char __data_start[],_end[];
+#define ASIDE(n) extern const char __start_b64u_##n[] __attribute__((weak)),__stop_b64u_##n[] __attribute__((weak));
+ASIDE(test) ASIDE(split) ASIDE(bake)
+#undef ASIDE
+static void aside_scan(const char *name,const uint8_t *lo,const uint8_t *hi,uintptr_t a,uintptr_t b,
+                       const uint8_t *skip,uint32_t skip_bytes)
+{
+ const uint8_t *p;
+ for(p=(const uint8_t *)(((uintptr_t)lo+3u)&~(uintptr_t)3u);p+4<=hi;p+=4) {
+  uintptr_t v;
+  if(p>=skip && p<skip+skip_bytes)continue;
+  memcpy(&v,p,sizeof(v));
+  if(v>=a && v<b)sys_error("code unit %s steps aside while resident data at %p points into it (%p)",name,(const void *)p,(void *)v);
+ }
+}
+void sys_code_aside_check(const void *unit,const void *skip,uint32_t skip_bytes)
+{
+ static const struct { const char *name; const char *lo,*hi; } ranges[]={
+#define ASIDE(n) {#n,__start_b64u_##n,__stop_b64u_##n},
+  ASIDE(test) ASIDE(split) ASIDE(bake)
+#undef ASIDE
+ };
+ const model_t *u=unit; b64_mem_stats_t s; unsigned i;
+ for(i=0;i<sizeof(ranges)/sizeof(ranges[0]);++i)if(!strcmp(ranges[i].name,u->name))break;
+ if(i==sizeof(ranges)/sizeof(ranges[0]) || !ranges[i].lo || ranges[i].hi<=ranges[i].lo)
+  sys_error("code unit %s steps aside and the host build has no section b64u_%s for its check",u->name,u->name);
+ aside_scan(u->name,(const uint8_t *)__data_start,rdram,(uintptr_t)ranges[i].lo,(uintptr_t)ranges[i].hi,skip,skip_bytes);
+ aside_scan(u->name,rdram+sizeof(rdram),(const uint8_t *)_end,(uintptr_t)ranges[i].lo,(uintptr_t)ranges[i].hi,skip,skip_bytes);
+ b64_mem_stats(B64_MEM_state,&s);
+ aside_scan(u->name,s.base,s.base+s.used,(uintptr_t)ranges[i].lo,(uintptr_t)ranges[i].hi,skip,skip_bytes);
+}

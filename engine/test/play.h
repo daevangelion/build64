@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "b64/route.h"
 #include "b64/game.h"
+#include "b64/net.h"
 /* The play loop's parts (engine/test/trace.c), for a front-end scene
  * (engine/ui/ui.c) that runs them itself. A trace or play scene uses them
  * through b64_trace_begin / b64_trace_tick / b64_trace_draw. */
@@ -64,4 +65,26 @@ void b64_play_loops(void);
  * picture when the tick asked for one, the scene's summary on its last. */
 void b64_trace_draw(const b64_route_t *route, uint32_t tick);
 void b64_front_draw(const b64_route_t *route, uint32_t tick);
+/* Online play as a QW client (docs/design/net-qw.md 9.2), for the PC and
+ * N64 loops and the host test client. begin: boot the game resources and
+ * game_init if no scene did, then b64_qw_client_start (0 started, -1 no
+ * link); the join advances in receive. tick: one client tick
+ * (b64_qw_client_cmd). receive: b64_net_pump, b64_qw_client_receive, and
+ * the map load the server names (bound for drawing, the thin map start);
+ * every loop pass, never inside a draw. draw: the local player's view at
+ * the render time (frac_q16: the PC's fraction of a tick, 0 on the N64)
+ * with the game's 2D layer, the messages (the "CONNECTION PROBLEM" line
+ * while interrupted) and `ui`; until the join is installed a frame of `ui`
+ * alone. end: b64_qw_client_stop (BYE), then the game back in local mode
+ * (b64_qw_local: the link closed, the row reset, the game's local state,
+ * unit net unloaded); call it with the menu units off, after every
+ * online session, also one whose begin failed. */
+int b64_play_online_begin(const b64_qw_join_t *join);
+void b64_play_online_tick(const game_input_t *in);
+/* before_load (or NULL): called before the server's map loads, so that
+ * the caller's own units (the front end's menus) leave their frames to the
+ * map's closure (the net unit stays). */
+void b64_play_online_receive(void (*before_load)(void));
+void b64_play_online_draw(uint32_t tick, int32_t frac_q16, void (*ui)(void));
+void b64_play_online_end(void);
 #endif

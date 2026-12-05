@@ -24,6 +24,7 @@
 #include <libdragon.h>
 #include "engine/save/medium.h"
 #include "engine/core/log.h"
+#include "engine/core/sys.h"
 #define FL_BASE 0x08000000u
 #define FL_CMD (FL_BASE|0x00010000u)
 #define FL_TYPE_ID 0x11118001u /* silicon ID word 0 of every known part */
@@ -60,7 +61,8 @@ static const model_t models[] = {
  {0x0032,0x00F1,0,"MN63F8MPN"},
 };
 enum { OP_NONE, OP_ERASE, OP_PROGRAM };
-static struct { uint8_t present, word, op; } fl;
+/* t0, hold: the test scenes' real-chip timing (sys_save_test_busy_us). */
+static struct { uint8_t present, word, op; uint32_t t0, hold; } fl;
 static uint32_t id_buf[4] __attribute__((aligned(16)));
 static void fl_settle(void) { while (*FL_PI_STATUS & FL_PI_BUSY) { } }
 static void fl_cmd(uint32_t cmd) { io_write(FL_CMD, cmd); }
@@ -140,6 +142,7 @@ int sys_save_erase(uint32_t sector)
  fl_cmd(FL_CMD_ERASE);
  fl_settle();
  fl.op = OP_ERASE;
+ if (sys_save_test_busy_us) { fl.t0 = sys_time_us(); fl.hold = sys_save_test_busy_us(1); }
  return 0;
 }
 /* The chip loads its page buffer from src at the DMA (ares: when the
@@ -157,12 +160,14 @@ int sys_save_program(uint32_t page, const void *src)
  fl_cmd(FL_CMD_PROGRAM | page);
  fl_settle();
  fl.op = OP_PROGRAM;
+ if (sys_save_test_busy_us) { fl.t0 = sys_time_us(); fl.hold = sys_save_test_busy_us(0); }
  return 0;
 }
 int sys_save_poll(void)
 {
  uint32_t busy, ok, st;
  if (fl.op == OP_NONE) return 0;
+ if (fl.hold && sys_time_us() - fl.t0 < fl.hold) return 1;
  busy = fl.op == OP_ERASE ? FL_ST_ERASE_BUSY : FL_ST_PROG_BUSY;
  ok = fl.op == OP_ERASE ? FL_ST_ERASE_OK : FL_ST_PROG_OK;
  dma_wait();
@@ -173,6 +178,12 @@ int sys_save_poll(void)
  io_write(FL_BASE, 0);
  fl_cmd(FL_CMD_READ);
  fl_settle();
+ if ((st & ok) != ok) {
+  log_printf("save: flash %s ended without its ok bit status=%02lx\n", fl.op == OP_ERASE ? "erase" : "program",
+   (unsigned long)st);
+  fl.op = OP_NONE;
+  return -1;
+ }
  fl.op = OP_NONE;
- return (st & ok) == ok ? 0 : -1;
+ return 0;
 }

@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# Floors and ceilings over moved wall points (docs/specs/build-render.md
+# 1.1, engine/render/flatlive.c). E1M1 stores the funeral home's front
+# doors (sectors 50, 51) open, as loops of corridor 55's outline; the
+# game's map start swings them closed (B64_GAME=blood, a pack cooked from
+# the map file with --game, not a snapshot). Poses a, b, c are the oracle's
+# doors-55-a/b/c (fixtures/pic/e1m1-doors, tick 40, doors closed): 55's
+# floor and ceiling whole up to the doors. With the cooked polygons the
+# floor and ceiling in front of the doors had black wedges and showed the
+# yard (oracle-bands fails on b and c). The other poses look along, up and
+# down at the doors from 55 and at them from the yard (65).
+#   test/run/scene.sh --host|--ares --checks test/run/m1-checks.py
+#     --checks test/run/flat-checks.py test/scenes/flat-doors-e1m1.route
+scene flat-doors-e1m1
+start boot
+map e1m1
+ticks 120
+seed 1
+observe pools
+observe m1-poses
+observe oracle-bands a pic/e1m1-doors/doors-55-a-320x200.png b pic/e1m1-doors/doors-55-b-320x200.png c pic/e1m1-doors/doors-55-c-320x200.png
+at 0 pose 10790 36200 12424 33554432 5898240 55 shot a
+at 10 pose 10790 35500 12424 33554432 5898240 55 shot b
+at 20 pose 10790 34500 12424 33554432 5898240 55 shot c
+at 30 pose 10790 33300 12424 33554432 5898240 55 shot d
+at 40 pose 10300 35000 12424 28835840 5898240 55 shot e
+at 50 pose 11300 35000 12424 38666240 5898240 55 shot f
+at 60 pose 10790 36200 12424 25165824 5898240 55 shot g
+at 70 pose 10790 36200 12424 41943040 5898240 55 shot h
+at 80 pose 10790 35500 4424 33554432 1179648 55 shot i
+at 90 pose 10790 37200 14472 100663296 5898240 65 shot j
+at 100 pose 10790 38000 14472 100663296 5898240 65 shot k

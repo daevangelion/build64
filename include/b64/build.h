@@ -236,6 +236,31 @@ int build_sprite_status_passive(int16_t statnum);
  * from the sector lists. Before the next engine call. Host builds stop on
  * a walk whose per-sector list differs from its sector list. */
 void build_sprites_restored(void);
+/* Online client only (docs/design/net-qw.md 4.2.3-4.2.5, 9.4). After
+ * build_bind_world: slots below `first_local` belong to the network;
+ * insertsprite hands out only slots first_local..spritepool-1. Each
+ * reserved slot is present (in its sector's chain and status list) or
+ * absent (in no list, not on the free list); they start as bound. `keys`
+ * (the caller's, [first_local], kept until the next bind) are the slots'
+ * entry keys, which order the sector chains of reserved slots. */
+void build_net_reserve(int32_t first_local, const uint32_t *keys);
+/* Make reserved slot `index` present, or move it: into sectnum's chain at
+ * the position keys[index] gives (the caller sets it first; chains ordered
+ * by key, ascending: after the last member with a smaller key, found by a
+ * scan from the tail) and into statnum's list; sets sprite[index].sectnum
+ * and .statnum. Keeps the per-sector lists of passive statuses. Fatal for
+ * an unreserved slot, a sector or status out of range. */
+void build_net_sprite_set(int16_t index, int16_t sectnum, int16_t statnum);
+/* Make reserved slot `index` absent: unlinked from both lists. */
+void build_net_sprite_clear(int16_t index);
+/* After a join image was written into the sprite table and keys: relink
+ * every reserved slot from present[] (bit per slot) with the stored
+ * sectnum and statnum, chains in key order; client slots go to the free
+ * list in index order. Then the caller runs build_walls_moved; this
+ * rebuilds the passive lists itself. */
+void build_net_relink(const uint8_t *present);
+/* 1 when the slot is a reserved slot that is present. */
+int build_net_present(int16_t index);
 
 /* ---- tile metadata (build-tiles.md) ---- */
 typedef struct { uint8_t num; int8_t xofs, yofs; uint8_t sf; uint8_t extra; } picanm_t;

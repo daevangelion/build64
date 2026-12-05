@@ -70,8 +70,8 @@ def resample(pcm, src, dst):
                       ["-f", "s16le", "-ar", str(src), "-ac", "1", "-i", "pipe:0", "-ar", str(dst)])
 
 
-def oggs(extract):
-    return {t: extract.file(f"blood{t:02d}.ogg") for t in TRACKS}
+def oggs(extract, tracks=TRACKS):
+    return {t: extract.file(f"blood{t:02d}.ogg") for t in tracks}
 
 
 def decode_tracks(ogg, rate, workers):
@@ -112,17 +112,19 @@ def read_musd(musd):
     return {"codec": codec, "bits": bits, "rate": rate, "tracks": count, "piece": piece}, entries
 
 
-def cook(extract_dir, bits=DEFAULT_BITS, rate=None, cache=n64_snd.CACHE, workers=n64_snd.WORKERS):
-    """-> ({7: MUSD, 8: MUSB}, report) for a data extract."""
+def cook(extract_dir, bits=DEFAULT_BITS, rate=None, cache=n64_snd.CACHE, workers=n64_snd.WORKERS, tracks=TRACKS):
+    """-> ({7: MUSD, 8: MUSB}, report) for a data extract: the CD tracks
+    `tracks` (a cart's: tools/cook/carts.py; the engine counts a track it
+    lacks and stays silent)."""
     rate = rate or DEFAULT_RATES[bits]
-    pcms = decode_tracks(oggs(Extract(extract_dir)), rate, workers)
+    pcms = decode_tracks(oggs(Extract(extract_dir), tracks), rate, workers)
     parts, report, _ = build(pcms, bits, rate, cache, workers)
     return parts, report
 
 
-def sections(extract_dir, bits=DEFAULT_BITS, rate=None, cache=n64_snd.CACHE, workers=n64_snd.WORKERS):
+def sections(extract_dir, bits=DEFAULT_BITS, rate=None, cache=n64_snd.CACHE, workers=n64_snd.WORKERS, tracks=TRACKS):
     """{7: MUSD bytes, 8: MUSB bytes}; `cook` also returns the report."""
-    return cook(extract_dir, bits, rate, cache, workers)[0]
+    return cook(extract_dir, bits, rate, cache, workers, tracks)[0]
 
 
 def _window(pcm, rate, before=0, after=0):

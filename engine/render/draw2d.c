@@ -148,6 +148,28 @@ void b64_draw2d_end(void)
  flush();
  prefetch();
 }
+void b64_draw2d_flush(void) { flush(); }
+uint8_t b64_draw2d_edge;
+void b64_draw2d_inset(int32_t out[4])
+{
+ int32_t x=4*b64_draw2d_edge,y=3*b64_draw2d_edge;
+ out[0]=d2.vx ? 0 : x; out[1]=d2.vy ? 0 : y;
+ out[2]=d2.vx+d2.vw<B64_WIDTH ? 0 : x; out[3]=d2.vy+d2.vh<B64_HEIGHT ? 0 : y;
+}
+/* SCREEN EDGE for the game's HUD pictures (top and bottom layers; the view
+ * layer and the centred titles stay): across by where the picture's centre
+ * lies, cx (16.16 from the view's left), in the view's width: its left
+ * quarter moves right by the left inset, its right quarter left by the
+ * right inset, so the mini HUD's corner groups move whole; down by the
+ * layer's anchor, the top layer by the top inset, the bottom layer up by
+ * the bottom inset. In pixels into d[0], d[1]. */
+__attribute__((noinline,cold)) static void game_inset(int32_t layer,int32_t cx,int32_t d[2])
+{
+ int32_t e[4],q=d2.vw<<14;
+ b64_draw2d_inset(e);
+ d[0]=cx<q ? e[0] : cx>3*q ? -e[2] : 0;
+ d[1]=layer==ENG_2D_HUD_TOP ? e[1] : -e[3];
+}
 void r_draw2d_hold(int on)
 {
  if(d2.open || !on==!d2.held)sys_error("draw2d: hold %d",on);
@@ -343,11 +365,17 @@ static pmemo_t *memo_of(int32_t raw,unsigned pal)
 void eng_rotatesprite(int32_t layer,int32_t sx,int32_t sy,int32_t zoom,int32_t angle,int32_t picnum,int32_t shade,
                       int32_t pal,int32_t stat,int32_t cx1,int32_t cy1,int32_t cx2,int32_t cy2)
 {
- pic_t p; pmemo_t *m; unsigned i;
+ pic_t p; pmemo_t *m; unsigned i; int placed=layer&B64_DRAW2D_PLACED;
  if(!d2.open)sys_error("eng_rotatesprite outside game_draw_2d");
+ layer&=~B64_DRAW2D_PLACED;
  if(layer<ENG_2D_VIEW || layer>ENG_2D_HUD_CENTRE)sys_error("eng_rotatesprite: layer %ld",(long)layer);
  m=memo_of(picnum,(unsigned)pal&255u);
  if(m->state!=1u || !zoom)return;
+ if(b64_draw2d_edge && !placed && (layer==ENG_2D_HUD_TOP || layer==ENG_2D_HUD_BOTTOM)) {
+  int32_t d[2];
+  game_inset(layer,sx+(stat&16 ? m->w/2 : -m->xofs)*zoom,d);
+  sx+=d[0]<<16; sy+=d[1]<<16; cx1+=d[0]; cx2+=d[0]; cy1+=d[1]; cy2+=d[1];
+ }
  picnum=m->pic; p.w=m->w; p.h=m->h;
  /* x moves to the viewport (as screen_y does y) */
  p.layer=layer; p.sx=sx+(d2.vx<<16); p.sy=sy; p.zoom=zoom; p.picnum=picnum; p.pal=pal; p.tile=&m->tile; p.memo=m;

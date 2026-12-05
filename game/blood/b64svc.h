@@ -12,4 +12,9 @@
 #include "b64/build.h"
 #include "b64/eng.h"
 #include "b64/game.h"
+/* Online play: alive and in control (1) or dead (0, from the killing blow
+ * until the respawned body is under control). On the server the player's
+ * state; on a thin client the last applied global record's alive bit. The
+ * game's implementation (net.c) ahead of its declaration in b64/game.h. */
+int32_t game_net_player_alive(int32_t player);
 #endif

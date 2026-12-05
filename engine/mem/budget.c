@@ -9,7 +9,7 @@
 #define BOOT_CARD_BYTES ((uint32_t)B64_WIDTH*B64_HEIGHT*2u)
 static b64_mem_stats_t pools[] = {
 #define B64_POOL(id, kib, kind) {#id, B64_##kind, NULL, kib * 1024u, 0, 0},
-#include "b64/pools.def"
+#include B64_POOLS_DEF
 #undef B64_POOL
 };
 static int booted;

@@ -21,7 +21,7 @@
 #   LAYOUT_POSED_WEIGHT 3 (a posed frame's misses count this many times)
 #   LAYOUT_SPLIT  "split-bb1-4:100 split-bb1-2:250" (split frames of local
 #                 matches, tools/layout/NAME.route, game build; trace.sh)
-#   LAYOUT_SPLIT_WEIGHT 1, LAYOUT_SPLIT_PACK (trace.sh's default)
+#   LAYOUT_SPLIT_WEIGHT 1, LAYOUT_SPLIT_PACK (default MEASURE_PACK)
 #   LAYOUT_TICKS  "cp05:1269 e4m5:590 e2m4:747 e6m9:2561" (late heavy ticks; a tick is
 #                 2-4M I-line records, about ten render frames: anneal time grows with them)
 #                 (campaign game ticks, 0-based, game build: game_tick to
@@ -29,7 +29,11 @@
 #   LAYOUT_TICK_WEIGHT 1 (a tick's misses count as a campaign frame's)
 #   LAYOUT_PACKS  OUT/packs (posed packs, cooked by TREE's cook when missing)
 #   LAYOUT_PLAY_SNAP  $B64_WORK/content/layout/t2070.snap
-#   MEASURE_PACK, MEASURE_REF: the campaign pack and host reference (measure.sh)
+# Required for the trace step when LAYOUT_CAMP, LAYOUT_TICKS or LAYOUT_SPLIT
+# is not empty (no defaults; README "The campaign pack and host reference"):
+#   MEASURE_PACK  the campaign pack (the 68 maps, cooked in the pinned venv)
+#   MEASURE_REF   the campaign host reference (blood-host/camp of make blood-camp)
+# Optional:
 #   LAYOUT_ITERS 150000, LAYOUT_SEEDS "31 32 33 34" (window anneal)
 #   LAYOUT_DITERS 12000, LAYOUT_DSEEDS "1 2 3 4" (data placement)
 #   LAYOUT_MINPAD 0, LAYOUT_MAXPAD 1024 (bytes of the .sdata and .bss pads)
@@ -52,6 +56,19 @@ export TMPDIR=$OUT/t
 mkdir -p "$OUT/bin" "$TMPDIR"
 STEPS=" ${LAYOUT_STEPS:-trace i d} "
 step() { [[ $STEPS == *" $1 "* ]]; }
+# Checked before anything is traced: the campaign scenes run after the posed ones.
+if step trace && [[ -n $CAMP$TICKS$SPLIT ]]; then
+ export LAYOUT_SPLIT_PACK=${LAYOUT_SPLIT_PACK:-${MEASURE_PACK:-}}
+ need() {
+  [[ -n ${!1:-} ]] && test "$2" "${!1}" && return 0
+  echo "hotld: set $1 to $3 (now '${!1:-}'): MEASURE_PACK and MEASURE_REF are required when LAYOUT_CAMP," \
+   "LAYOUT_TICKS or LAYOUT_SPLIT is not empty (tools/layout/README.md, \"The campaign pack and host reference\")" >&2
+  exit 2
+ }
+ need MEASURE_PACK -f "the campaign pack file"
+ need MEASURE_REF -d "the campaign host reference directory (blood-host/camp of make blood-camp)"
+ need LAYOUT_SPLIT_PACK -f "a pack file holding the BloodBath maps (default MEASURE_PACK)"
+fi
 cp "$HOT" "$OUT/hot-before-${LAYOUT_STEPS:-trace i d}.ld"
 cc -O2 -std=c99 -Wall -o "$OUT/bin/place" "$HERE/place.c" -lm
 cc -O2 -std=c99 -Wall -o "$OUT/bin/dsplit" "$HERE/dsplit.c" -lm

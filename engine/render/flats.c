@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Floors and ceilings (docs/specs/build-render.md sections 1.2, 1.3, 3):
- * the cook's convex polygons over the sector's wall points, lifted to the
+ * convex polygons over the sector's wall points (the cook's, or made from
+ * the live points where the game moved them: flatlive.c), lifted to the
  * live heights, textured from the map plane. */
 #include "engine/render/rintern.h"
 #include "b64/mem.h"
@@ -187,14 +188,16 @@ static void corner_full(const draw_t *d,uint32_t index,const cvert_t *c,rvert_t 
  a[AD]=depth; a[AL]=wide+c->a[CS]; a[AR]=wide-c->a[CS];
  a[AT]=(int32_t)(r_mul(depth,rf.ktop_q8)>>8)+a[AZ]+16; a[AB]=(int32_t)(r_mul(depth,rf.kbottom_q8)>>8)-a[AZ]+16;
 }
-void r_flat_draw(int32_t sect,int ceiling,const rsurf_t *s,uint16_t columns)
+/* The terms texture() takes for the flat described in f: the first wall's
+ * plane (relative alignment) and the stretch of a sloped one, the periods,
+ * the cooked size's scales and the divisions they take. Shared by the draw
+ * and the cook's bake (r_flat_bake), so the lists hold the u, v the draw
+ * gives: until M8 M64Render the bake left the divisions unset and every
+ * relatively aligned flat (stat bit 6, most sloped ones) was baked with
+ * the last drawn flat's (E1M1's coffin lid 9: one colour from the lists,
+ * textured when drawn today's way from on top of it). */
+static void flat_setup(flat_t *f,int32_t sect,const rsurf_t *s)
 {
- flat_t *f=&kept; draw_t d; const b64_map_t *map=rf.map; uint32_t at,end,count,k,n;
- const uint8_t *p8=map->polys; const uint16_t *p16=(const uint16_t *)(const void *)map->polys;
- uint8_t planes[CORNERS]; uint32_t textured[CORNERS/32];
- if((sect!=kept_sect || ceiling!=kept_ceiling) && !describe(sect,ceiling,f))return;
- kept_sect=-1;
- /* the first wall's plane (relative alignment) */
  f->length_q8=f->stretch_q16=0;
  if(f->stat&64) {
   const walltype *w=&wall[sector[sect].wallptr],*b=&wall[w->point2];
@@ -212,6 +215,17 @@ void r_flat_draw(int32_t sect,int ceiling,const rsurf_t *s,uint16_t columns)
  if(f->length_q8)r_recip(&f->length_r,f->length_q8);
  if(f->usize_k<0 && f->usize>0 && s->tile.width!=f->usize)r_recip(&f->usize_r,(uint64_t)f->usize);
  if(f->rows_k<0 && f->rows>0 && s->tile.height!=f->rows)r_recip(&f->rows_r,(uint64_t)f->rows);
+}
+void r_flat_draw(int32_t sect,int ceiling,const rsurf_t *s,uint16_t columns)
+{
+ flat_t *f=&kept; draw_t d; const b64_map_t *map=rf.map; uint32_t at,end,count,k,n; rpolys_t list;
+ const uint8_t *p8; const uint16_t *p16;
+ uint8_t planes[CORNERS]; uint32_t textured[CORNERS/32];
+ if((sect!=kept_sect || ceiling!=kept_ceiling) && !describe(sect,ceiling,f))return;
+ kept_sect=-1;
+ flat_setup(f,sect,s);
+ r_flat_polys(sect,&list);
+ p8=list.base; p16=(const uint16_t *)(const void *)list.base;
  d.f=f; d.s=s; d.ceiling=ceiling; d.first=sector[sect].wallptr;
  heights_of(f,sect,ceiling,&d.h);
  /* columns: lo / 2 << 8 | ceil(hi / 2) of the hull (render.c), 0xffff
@@ -222,8 +236,9 @@ void r_flat_draw(int32_t sect,int ceiling,const rsurf_t *s,uint16_t columns)
  if(n>CORNERS)n=CORNERS;
  for(k=0;k<n;++k)planes[k]=(uint8_t)corner_back(&d,k,&corner[k]);
  for(k=0;k<CORNERS/32;++k)textured[k]=0;
- /* the loader checked every count (3..B64_MAP_POLY_MAX) and wall number */
- for(at=map->polyfirst[sect],end=map->polyfirst[sect+1];at<end;at+=count) {
+ /* the loader checked every count (3..B64_MAP_POLY_MAX) and wall number;
+  * flatcut.c makes them so */
+ for(at=list.at,end=list.end;at<end;at+=count) {
   unsigned out=0,all=~0u; cpoly_t c;
   count=map->polywide ? p16[at] : p8[at];
   ++at;
@@ -256,3 +271,33 @@ void r_flat_draw(int32_t sect,int ceiling,const rsurf_t *s,uint16_t columns)
  }
  r_draw_end(s);
 }
+#ifdef B64_BAKE_COOK
+/* The cook's bake (engine/render/bake_unit.c): every polygon of the flat r_flat_surface
+ * just described (listed), its corners in world terms (x, y in map units
+ * x 16 and z relative to the origin in place of side, up and depth; u, v
+ * as r_flat_draw takes them), through r_draw_c and r_draw_end (the bake's
+ * sink takes the strips). */
+__attribute__((noinline,cold)) void r_flat_bake(int32_t sect,int ceiling,const rsurf_t *s,int32_t ox,int32_t oy,int32_t oz)
+{
+ flat_t *f=&kept; heights_t h; const b64_map_t *map=rf.map; uint32_t at,end,count,k;
+ const uint8_t *p8=map->polys; const uint16_t *p16=(const uint16_t *)(const void *)map->polys;
+ int32_t first=sector[sect].wallptr;
+ if((sect!=kept_sect || ceiling!=kept_ceiling) && !describe(sect,ceiling,f))return;
+ kept_sect=-1;
+ flat_setup(f,sect,s);
+ heights_of(f,sect,ceiling,&h);
+ for(at=map->polyfirst[sect],end=map->polyfirst[sect+1];at<end;at+=count) {
+  cpoly_t c;
+  count=map->polywide ? p16[at] : p8[at];
+  ++at;
+  for(k=0;k<count;++k) {
+   const walltype *w=&wall[first+(int32_t)(map->polywide ? p16[at+k] : p8[at+k])]; int32_t *a=c.v[k].a;
+   a[CS]=(w->x-ox)*16; a[CUP]=(w->y-oy)*16; a[CD]=height_at(&h,w->x,w->y)-oz;
+   texture(f,&s->tile,w->x,w->y,&a[CU],&a[CV]);
+  }
+  c.n=(int)count;
+  r_draw_c(&c,s);
+ }
+ r_draw_end(s);
+}
+#endif

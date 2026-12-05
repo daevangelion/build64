@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+# The PC build's picture check (plat/sdl, test/run/pc-compare.py): 60 s of
+# E1M1 (1,800 ticks) on the oracle's campaign session input
+# (fixtures/input/camp-e1m1.txt) with the campaign scenes' session, one
+# frame per tick, a picture every 5 s. The host (software back end) and the
+# PC (OpenGL) run the same simulation (equal state hashes) and draw the
+# same submissions; the script compares the pictures. B64_GAME=blood.
+scene pc-e1m1
+start boot
+map e1m1
+ticks 1800
+seed 0
+game blood play input input/camp-e1m1.txt
+session 4 god give1800 noexit
+render every-tick
+hash every 150
+at 150 shot t0150
+at 300 shot t0300
+at 450 shot t0450
+at 600 shot t0600
+at 750 shot t0750
+at 900 shot t0900
+at 1050 shot t1050
+at 1200 shot t1200
+at 1350 shot t1350
+at 1500 shot t1500
+at 1650 shot t1650
+at 1799 shot t1799
+observe pools
+observe trace

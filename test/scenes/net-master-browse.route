@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# The server browser (docs/specs/net-master.md 3; test/run/net-master.py): the front end
+# from the title, START, UP (JOIN SERVER, the main menu's last row), A: the SERVER
+# BROWSER, fed by the bridge (B64_NET_SOCKET on the host, the SummerCart64 on the cart)
+# or by the PC's in-process search (B64_NET_BROWSE); a picture of the list at 180; A at
+# tick 186 (about 5 s later) joins the list's first row (this protocol's answering server
+# with the best ping); then
+# walked and turned until the last tick, where the front logs the client's end and
+# stats lines (qw-client: end, qw-client-stats:). The map line is the front scene's form;
+# the map played is the server's.
+scene net-master-browse
+start boot
+map e1m1
+ticks 1200
+seed 0
+game blood front
+pads 1
+observe pools
+observe log '(?s)^qw-client: list end entries=.*^qw-client: connect 0 .*^qw-client: state=PLAYING.*^qw-client-stats: '
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x0800 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 180 shot browser
+at 186 pad 0x8000 0 0
+at 188 pad 0x0000 0 0
+at 420 pad 0x0000 0 50
+at 620 pad 0x0000 40 0
+at 650 pad 0x0000 0 50
+at 900 pad 0x0000 0 0

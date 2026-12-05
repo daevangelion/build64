@@ -13,51 +13,33 @@
 #include "b64/ui.h"
 #include "b64/mem.h"
 #include "b64/tiles.h"
+#include "b64/render.h"
+#include "b64/net.h"
 #include "engine/ui/front.h"
 #include "engine/ui/msg.h"
 #include "engine/core/sys.h"
 #include "engine/core/log.h"
+#include "b64/code.h"
+#include "engine/code/boot.h"
 #define STORE 32u
 #define TEXT 81u        /* 80 characters (5.7) and the NUL */
-#define LINES_MAX 16u   /* the message-count option's range (5.7) */
 #define HEADER 32u
-#define FONT 104u
-#define GLYPHS 96u
-#define STYLE 8u
 #define TEXT_STAT 26    /* 16 + 8 + 2: corner origin (blood-view.md 5.1, 6) */
 enum { EMPTY, WAITING, LIVE };   /* WAITING: added, no frame drawn since */
 /* to: the player whose view shows it, ALL for every view (eng_msg_to). */
 #define ALL 0xffu
 typedef struct { int32_t priority, added; uint32_t seq; uint8_t pal, state, to; char text[TEXT]; } msg_t;
 static msg_t *store;
-static struct { uint32_t next, seq; const uint8_t *font; int32_t x, y, lines, time, top, step, spread; } mq;
+static msg_queue_t mq;
+msg_queue_t *msg_queue(void) { return &mq; }
 static uint32_t be16(const uint8_t *p) { return (uint32_t)p[0]<<8|p[1]; }
 void b64_msg_boot(void)
 {
  store=b64_mem_alloc(B64_MEM_render,STORE*sizeof(*store));
  memset(store,0,STORE*sizeof(*store));
 }
-void b64_msg_begin(void)
-{
- const uint8_t *s=b64_ui.section; uint32_t bytes,fonts,styles,layout; const uint8_t *st,*lay;
- mq.font=NULL;
- if(!s) { log_printf("msg: the pack has no UI section: messages are logged, not drawn\n"); return; }
- bytes=be16(s+6); fonts=be16(s+10); styles=be16(s+18); layout=be16(s+22);
- if(memcmp(s,"B64U",4) || be16(s+4)!=1u || bytes>b64_ui.section_bytes || styles<=ST_MESSAGE || layout<=L_MSG_SHADE_SPREAD ||
-    be16(s+16)+STYLE*styles>bytes || be16(s+20)+2u*layout>bytes || be16(s+8)+FONT*fonts>bytes)
-  sys_error("msg: bad UI section for messages");
- st=s+be16(s+16)+STYLE*ST_MESSAGE; lay=s+be16(s+20);
- if(st[0]>=fonts)sys_error("msg: bad UI section for messages");
- mq.font=s+be16(s+8)+FONT*st[0];
- if(mq.font[2]>GLYPHS)sys_error("msg: bad UI section for messages");
-#define L(id) ((int32_t)(int16_t)be16(lay+2u*(id)))
- mq.x=L(L_MSG_X); mq.y=L(L_MSG_Y); mq.lines=L(L_MSG_LINES); mq.time=L(L_MSG_TIME);
- mq.top=L(L_MSG_SHADE_TOP); mq.step=L(L_MSG_SHADE_STEP); mq.spread=L(L_MSG_SHADE_SPREAD);
-#undef L
- if(mq.lines<1 || mq.lines>(int32_t)LINES_MAX || mq.time<1 || mq.spread<0)sys_error("msg: bad UI section for messages");
- log_printf("msg: font first=%lu lines=%ld time=%ld at %ld,%ld\n",(unsigned long)be16(mq.font),(long)mq.lines,(long)mq.time,
-            (long)mq.x,(long)mq.y);
-}
+/* Boot only (b64_play_boot, the server's): code unit init. */
+void b64_msg_begin(void) { (void)code_run("init",INIT_OP_MSG_BEGIN); }
 void b64_msg_clear(void)
 {
  uint32_t i;
@@ -74,7 +56,13 @@ void eng_msg_to(int32_t player,const char *text,int32_t pal,int32_t priority)
 {
  msg_t *m; uint32_t n=0;
  if(!store)sys_error("eng_msg before the engine's boot");
- if(player<-1 || player>=GAME_PLAYERS_MAX)sys_error("eng_msg_to: player %ld",(long)player);
+ /* Online matches have up to 8 players; split screen keeps 4. */
+ if(player<-1 || player>=(b64_qw_online ? GAME_NET_PLAYERS_MAX : GAME_PLAYERS_MAX))
+  sys_error("eng_msg_to: player %ld",(long)player);
+#ifdef B64_HOST
+ /* the online server (host only) sends it to that player's client (net-qw.md 4.6) */
+ if(b64_qw_capture)b64_qw_capture->msg(player,text,pal,priority);
+#endif
  m=&store[mq.next];
  mq.next=(mq.next+1u)%STORE;
  if(text)while(n<TEXT-1u && text[n]) { m->text[n]=text[n]; ++n; }
@@ -94,7 +82,7 @@ static int above(const msg_t *a,const msg_t *b)
 }
 void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
 {
- const msg_t *pick[LINES_MAX]; int32_t n=0,k,shade,first,lines=mq.lines; uint32_t i;
+ const msg_t *pick[MSG_LINES_MAX]; int32_t n=0,k,shade,first,lines=mq.lines,e[4]; uint32_t i;
  /* A split view shows fewer lines (D23's compact and small HUDs): 2 in a
   * half, 1 in a quarter. Each glyph is a picture of the view's 2D layer,
   * every view draws its own: bb1 4 views spent 2.6 ms a frame on 2
@@ -113,6 +101,8 @@ void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
   if(k<lines)pick[k]=m;
  }
  if(!mq.font || !n)return;
+ /* SCREEN EDGE: the lines' top-left corner moves in by the view's inset */
+ b64_draw2d_inset(e);
  /* Shown oldest at the top: the picks by add time. */
  for(i=1;i<(uint32_t)n;++i) {
   const msg_t *m=pick[i];
@@ -122,12 +112,12 @@ void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
  first=(int32_t)be16(mq.font);
  shade=mq.step*n<mq.top ? mq.step*n : mq.top;
  for(k=0;k<n;++k,shade-=mq.spread/n) {
-  const unsigned char *c=(const unsigned char *)pick[k]->text; int32_t x=mq.x,y=mq.y+k*mq.font[4];
+  const unsigned char *c=(const unsigned char *)pick[k]->text; int32_t x=mq.x+e[0],y=mq.y+e[1]+k*mq.font[4];
   for(;*c;++c) {
    unsigned g=((unsigned)*c-32u)&127u;
    if(g>=mq.font[2] || !mq.font[8+g])continue;
-   eng_rotatesprite(ENG_2D_HUD_TOP,x<<16,y<<16,65536,0,first+(int32_t)g,shade<-128 ? -128 : shade,pick[k]->pal,TEXT_STAT,
-                    0,0,319,239);
+   eng_rotatesprite(ENG_2D_HUD_TOP|B64_DRAW2D_PLACED,x<<16,y<<16,65536,0,first+(int32_t)g,shade<-128 ? -128 : shade,
+                    pick[k]->pal,TEXT_STAT,0,0,319,239);
    x+=mq.font[8+g]+mq.font[3];
   }
  }

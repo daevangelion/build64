@@ -88,7 +88,8 @@ bytes as shipped; against the shipped ELF, 196 functions between
 - Host check: game ticks 0..4334 equal the play route's host trace (Int8's
   `trace-1cd9b2c`); the level ends after game tick 4335 (kills 17/18,
   secrets 2/11), where the play scene instead loads E1M2.
-- Cart: `tick 0 26231c4510569961` (the trace's), `ui: level end map e1m1
+- Cart: `tick 0 dd7afdc3e8dfd958` (the trace's; `26231c4510569961` before
+  the game's free-slot hash, m8-savelate), `ui: level end map e1m1
   reason=1 kills=17/18 secrets=2/11 time=4335 game_tick=4335`; pace 4,741
   ticks, 4,627 frames, 0 dropped, batches 4513/114/0/0 over 158.76 s; AI 0
   underruns. Capture 694 MB (4,518 distinct frames), 159.5 s.

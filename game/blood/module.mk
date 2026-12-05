@@ -20,7 +20,10 @@
 #                    negative controls); then the save stream (--save-dump: the
 #                    sink's pieces are game_save's bytes, the fixed part at
 #                    the same offsets at ticks 0, 300 and 600 of E1M1's act
-#                    run and CP09's first session; --new-game: game_new and
+#                    run and CP09's first session, game_save_tables' records
+#                    the stream's and the live state's, and the stream with
+#                    its free records zeroed loads to the same state hash;
+#                    --new-game: game_new and
 #                    map start give the same stream on a fresh boot, after
 #                    a played game and after a level end with a carried
 #                    player), written to $(BUILD_DIR)/blood-host/saves;
@@ -35,7 +38,12 @@
 #                    in the options, the profile, the player's and an
 #                    enemy's damage tables and one known hit, at every
 #                    skill, and a negative control (the player's table the
-#                    enemies': must be caught)
+#                    enemies': must be caught); then --hostile: crafted bad
+#                    maps (CUSTOMMAPS.md 3, 4), one record past a limit
+#                    each: refused through the fatal path with the check's
+#                    own message, or (a full event queue or sequence table,
+#                    a message, gib list or start zone past its table) the
+#                    excess dropped and play going on
 #   blood-long       the oracle's 12 long play sessions (4 maps x 3, 9,000
 #                    ticks) against their per-tick hashes and key records;
 #                    one summary line each, the details in
@@ -46,7 +54,14 @@
 #                    input/camp-MAP.txt, 3,000 ticks, the long sessions'
 #                    settings) the same way, one summary line each; the
 #                    port's game_state_hash per tick in
-#                    $(BUILD_DIR)/blood-host/camp/<map>.hashes
+#                    $(BUILD_DIR)/blood-host/camp/<map>.hashes; at ticks
+#                    600, 1200, 1800 and 2400 (the spec's points,
+#                    build-world.md "Free slots and saved games") the save's
+#                    tables against its stream, and the stream with its free
+#                    records zeroed loaded and played on to the next point
+#                    (or the end) must give the run's state hash; then its
+#                    negative control (E1M7 with a live sprite's velocities
+#                    overwritten in the zeroed stream: must be caught)
 #   blood-mp         M7 local matches (D23): the oracle's multiplayer
 #                    sessions (fixtures/mp, manifest/mp.json: co-op,
 #                    BloodBath and teams, 2-4 players, 3,000 ticks) against
@@ -63,7 +78,31 @@
 #                    linked cart ELF of `make rom` (page budgets, no
 #                    reference into them but the engine's dispatch, none
 #                    between units) and its negative control
+#   blood-bots       server bots (BOTS.md), on every BloodBath map:
+#                    game_bot_probe's proof at the server's map start (no
+#                    other player's body blocks, nor the ones slots left;
+#                    then 10,000 random probes each: world state hash,
+#                    generators, events and sound requests unchanged, the
+#                    same probe twice equal, the movement without the
+#                    restore caught); the movers (--bot-movers: doors,
+#                    lifts, slides and rotating doors to both end states
+#                    and back, one at a time and all at once, the hash
+#                    kept, one of each left set caught, each slide's and
+#                    rotating door's end against the game's own run of it;
+#                    teleport destinations); swimming
+#                    (--bot-swim: JUMP up, CROUCH down, out at a surface,
+#                    in from one); the
+#                    rest of the interface (--bot-api: spawns, items taken
+#                    and respawned, self, the brain's goals all plannable,
+#                    inventory wanted, a death and respawn, the calls
+#                    leaving the state hash);
+#                    summary lines, details in $(BUILD_DIR)/blood-host/bots/
 BLOOD_SOURCES := $(sort $(wildcard game/blood/*.c))
+# Server bots (docs/specs/blood-bots.md): the host objects only (b64-server,
+# b64-host, the harness); never the cart or the PC client, whose links then
+# fail on any reference into them.
+BLOOD_SERVER_SOURCES := game/blood/bot.c game/blood/botbrain.c
+BLOOD_SHARED_SOURCES := $(filter-out $(BLOOD_SERVER_SOURCES),$(BLOOD_SOURCES))
 # The oracle's build settings (docs/specs/oracle-fixtures.md 1.1) the game
 # mirrors on every target: plain char unsigned (e4m3: sector 56's filler 128
 # names its wall 386+128, as unsigned; signed it would be 386-128, a wall of
@@ -72,7 +111,9 @@ BLOOD_SOURCES := $(sort $(wildcard game/blood/*.c))
 # Engine code keeps the project's flags.
 BLOOD_CFLAGS := -funsigned-char -fno-strict-aliasing -fwrapv
 ifeq ($(B64_GAME),blood)
-B64_SOURCES += $(BLOOD_SOURCES)
+B64_SOURCES += $(BLOOD_SHARED_SOURCES)
+B64_HOST_SOURCES += $(BLOOD_SERVER_SOURCES)
+B64_PC_REPLACES += $(BLOOD_SERVER_SOURCES)
 B64_CODE_UNIT_FRAGMENTS += game/blood/units.def
 # The game's cart code is optimised for size (all game objects: -O2 465,857
 # bytes of text and read-only data, -Os 338,053): the resident image row is
@@ -83,6 +124,14 @@ B64_CODE_UNIT_FRAGMENTS += game/blood/units.def
 $(BUILD_DIR)/cart/game/blood/%.o: N64_CFLAGS += -Os $(BLOOD_CFLAGS)
 BLOOD_CART_O2 := fx asound eventq seq actormove
 $(foreach f,$(BLOOD_CART_O2),$(eval $(BUILD_DIR)/cart/game/blood/$(f).o: N64_CFLAGS += -O2))
+# A test build's failed dassert traps where it stands (common_game.h): the
+# trap's address gives its file and line. Tail merging would let a
+# function's checks share one trap, all with the first one's line (seq.o:
+# 27 of 38 traps on line 322); without it each keeps its own, at no cost in
+# size.
+ifeq ($(B64_TEST),1)
+$(BUILD_DIR)/cart/game/blood/%.o: N64_CFLAGS += -fno-tree-tail-merge
+endif
 $(BUILD_DIR)/host/game/blood/%.o: COMMON += $(BLOOD_CFLAGS)
 endif
 BLOOD_TEST_SOURCES := $(sort $(wildcard game/blood/test/*.c))
@@ -95,23 +144,19 @@ BLOOD_HOST_DIR := $(BUILD_DIR)/blood-host
 BLOOD_CART_DIR := $(BUILD_DIR)/blood-cart
 BLOOD_HOST_OBJECTS := $(addprefix $(BLOOD_HOST_DIR)/,$(BLOOD_SOURCES:.c=.o))
 BLOOD_HARNESS_OBJECTS := $(addprefix $(BLOOD_HOST_DIR)/,$(BLOOD_TEST_SOURCES:.c=.o) $(BLOOD_WORLD_TEST:.c=.o) $(WORLD_SOURCES:.c=.o))
-BLOOD_CART_OBJECTS := $(addprefix $(BLOOD_CART_DIR)/,$(BLOOD_SOURCES:.c=.o))
+BLOOD_CART_OBJECTS := $(addprefix $(BLOOD_CART_DIR)/,$(BLOOD_SHARED_SOURCES:.c=.o))
 # The enemy families (code units, aiunit.h). In the harness build each is
 # instrumented and its code moved to section aifam_<family> for the unit
 # guard (test/guard.c).
 BLOOD_FAMILIES := bat beast boneel burn caleb cerber cult garg ghost gilbst hand hound innoc pod rat spid tchern zomba zombf
 BLOOD_FAMILY_HOST_OBJECTS := $(foreach f,$(BLOOD_FAMILIES),$(BLOOD_HOST_DIR)/game/blood/ai$(f).o)
-# On the cart the families' objects are code units: their test-build asserts
-# leave out the expression's text (common_game.h dassert), so that a test
-# build's closures fit the frames a shipping build's do.
-$(foreach f,$(BLOOD_FAMILIES),$(BUILD_DIR)/cart/game/blood/ai$(f).o $(BLOOD_CART_DIR)/game/blood/ai$(f).o): N64_CFLAGS += -DBLOOD_CODE_UNIT=1
 # The match unit (units.def `mp`) likewise, in section unit_mp.
-BLOOD_MP_HOST_OBJECT := $(BLOOD_HOST_DIR)/game/blood/viewmp.o
+BLOOD_MP_HOST_OBJECT := $(BLOOD_HOST_DIR)/game/blood/viewmp.o $(BLOOD_HOST_DIR)/game/blood/droppack.o
 # The transient units (gameunit.h): UNIT_CODE names each unit's section
 # unit_<unit>; every game file is instrumented so that the guard sees each
 # entry into one.
 $(BLOOD_HOST_OBJECTS): COMMON += -finstrument-functions
-.PHONY: blood-objs blood-cart-objs blood-host blood-trace blood-units blood-long blood-camp blood-mp
+.PHONY: blood-objs blood-cart-objs blood-host blood-trace blood-units blood-long blood-camp blood-mp blood-droppack
 $(BLOOD_HOST_DIR)/game/blood/%.o: COMMON += $(BLOOD_CFLAGS)
 $(BLOOD_CART_DIR)/game/blood/%.o: N64_CFLAGS += $(BLOOD_CFLAGS)
 $(BLOOD_HOST_DIR)/%.o: %.c | $(GEN)/build_id.h
@@ -149,6 +194,7 @@ blood-trace: $(BLOOD_HOST_DIR)/blood-trace
 	$< --data $(BLOOD_DATA) --new-game $(BLOOD_HOST_DIR)/saves
 	$< --data $(BLOOD_DATA) --reset
 	$< --data $(BLOOD_DATA) --skill
+	$< --data $(BLOOD_DATA) --hostile
 # D18: the families each of the 69 maps can need (every map must start),
 # then the oracle's 12 play sessions and the three E1M1 inputs with the
 # unit guard on, then the negative control: a family the E1M6 session runs
@@ -201,7 +247,13 @@ blood-camp: $(BLOOD_HOST_DIR)/blood-trace
 	@mkdir -p $(BLOOD_HOST_DIR)/camp
 	@fail=0; for f in $(BLOOD_FIXTURES)/input/camp-*.txt; do m=$$(basename $$f .txt); m=$${m#camp-}; \
 	 $< --fixtures $(BLOOD_FIXTURES) --data $(BLOOD_DATA) --camp $$m --game-hashes $(BLOOD_HOST_DIR)/camp/$$m.hashes \
-	  > $(BLOOD_HOST_DIR)/camp/$$m.txt 2>&1; code=$$?; tail -1 $(BLOOD_HOST_DIR)/camp/$$m.txt; [ $$code -eq 0 ] || fail=1; done; exit $$fail
+	  --save-tables 600,1200,1800,2400 > $(BLOOD_HOST_DIR)/camp/$$m.txt 2>&1; code=$$?; tail -1 $(BLOOD_HOST_DIR)/camp/$$m.txt; \
+	 [ $$code -eq 0 ] || { grep -h "FAIL\|differ:" $(BLOOD_HOST_DIR)/camp/$$m.txt | head -3; fail=1; }; done; \
+	 $< --fixtures $(BLOOD_FIXTURES) --data $(BLOOD_DATA) --camp e1m7 --save-tables 1800 --zero-live \
+	  > $(BLOOD_HOST_DIR)/camp/negative.txt 2>&1; code=$$?; \
+	 if [ $$code -eq 1 ] && grep -q "save tables checked at 1 ticks, 1 failed" $(BLOOD_HOST_DIR)/camp/negative.txt; \
+	 then echo "camp save tables negative control: PASS (the overwritten live record was caught)"; \
+	 else echo "camp save tables negative control: FAIL (exit $$code)"; fail=1; fi; exit $$fail
 blood-mp: $(BLOOD_HOST_DIR)/blood-trace
 	@mkdir -p $(BLOOD_HOST_DIR)/mp
 	@fail=0; for d in $(BLOOD_FIXTURES)/mp/*/mp.hashes; do s=$$(basename $$(dirname $$d)); \
@@ -213,4 +265,49 @@ blood-mp: $(BLOOD_HOST_DIR)/blood-trace
 	 if [ $$code -eq 1 ]; then echo "mp negative control: PASS (the delayed input was caught)"; \
 	 else echo "mp negative control: FAIL (exit $$code)"; fail=1; fi; exit $$fail
 	$< --data $(BLOOD_DATA) --mp-rules
+blood-droppack: $(BLOOD_HOST_DIR)/blood-trace
+	$< --data $(BLOOD_DATA) --drop-packs
+# D26 online play (NET.md 9): on E1M1's and CP09's campaign runs and BB1's
+# 4-player match, the prediction through game_net_predict against the full
+# tick and the prototype (--predict-api), every tick's record and extra
+# round trips (--net-records), a thin client's view, sprites and 2D layer
+# against the full game's every 250 ticks and N1 (--net-thin), and in the
+# match slots emptied and filled (--net-slots); each run starts with a thin
+# map start and the switch back to local play, both after the client's reset
+# of the game state row, the thin start taking no more of the map row than
+# local play's map start (--net-reset); at tick 100 a prediction past every
+# link plane of the map on a thin client without the link marker sprites
+# against the full game's, the link tables against the server's, a frame
+# and a prediction with the body absent from the client's table
+# (--net-links); records whose words are of different ticks (--net-mixed);
+# in a match, game_net_player_alive's deaths and respawns and a thin client
+# given each tick's global record agreeing with the server (--net-alive),
+# and at tick 100 another player's body slot on a thin client holding an
+# earlier occupant's content with the own body's record index, then the
+# body, the own prediction unaffected (--net-bodies); one summary block
+# each in $(BLOOD_HOST_DIR)/net/<session>.txt. A server cmdlog runs again
+# with `blood-trace --data DIR --qw-cmdlog FILE` (its state hashes, and
+# --net-bodies' clients wherever its bodies met such a slot).
+BLOOD_NET_RUNS := --camp=e1m1 --camp=cp09 --mp-session=bb1-dm4 --mp-session=cpbb03-dm4
+.PHONY: blood-net
+blood-net: $(BLOOD_HOST_DIR)/blood-trace
+	@mkdir -p $(BLOOD_HOST_DIR)/net
+	@fail=0; for r in $(BLOOD_NET_RUNS); do o=$$(echo $$r | tr '=' ' '); n=$${r#*=}; \
+	 $< --fixtures $(BLOOD_FIXTURES) --data $(BLOOD_DATA) $$o --predict-api --net-records --net-thin --net-slots --net-reset --net-links --net-mixed --net-alive --net-bodies \
+	  > $(BLOOD_HOST_DIR)/net/$$n.txt 2>&1; code=$$?; \
+	 grep -h "predict: [0-9]\|game_net_predict\|net records\|net thin\|N1:\|net slots\|net reset\|net links\|net mixed\|net alive\|net bodies\|bodies:\|sys_error\|equal$$" $(BLOOD_HOST_DIR)/net/$$n.txt; \
+	 [ $$code -eq 0 ] || fail=1; done; exit $$fail
 -include $(BLOOD_HOST_OBJECTS:.o=.d) $(BLOOD_HARNESS_OBJECTS:.o=.d) $(BLOOD_CART_OBJECTS:.o=.d)
+BLOOD_BOT_MAPS := BB1 BB2 BB3 BB4 BB5 BB6 BB7 BB8 CPBB01 CPBB02 CPBB03 CPBB04
+.PHONY: blood-bots
+blood-bots: $(BLOOD_HOST_DIR)/blood-trace
+	@mkdir -p $(BLOOD_HOST_DIR)/bots
+	@fail=0; for m in $(BLOOD_BOT_MAPS); do \
+	 $< --data $(BLOOD_DATA) --bot-probe $$m > $(BLOOD_HOST_DIR)/bots/$$m.txt 2>&1; code=$$?; \
+	 grep -h "probes\|bodies:" $(BLOOD_HOST_DIR)/bots/$$m.txt; [ $$code -eq 0 ] || fail=1; \
+	 $< --data $(BLOOD_DATA) --bot-movers $$m > $(BLOOD_HOST_DIR)/bots/$$m-movers.txt 2>&1; code=$$?; \
+	 grep -h "mover_set" $(BLOOD_HOST_DIR)/bots/$$m-movers.txt; [ $$code -eq 0 ] || fail=1; \
+	 $< --data $(BLOOD_DATA) --bot-swim $$m > $(BLOOD_HOST_DIR)/bots/$$m-swim.txt 2>&1; code=$$?; \
+	 grep -h "bot swim" $(BLOOD_HOST_DIR)/bots/$$m-swim.txt; [ $$code -eq 0 ] || fail=1; \
+	 $< --data $(BLOOD_DATA) --bot-api $$m > $(BLOOD_HOST_DIR)/bots/$$m-api.txt 2>&1; code=$$?; \
+	 grep -h "inventory goal\|bot api" $(BLOOD_HOST_DIR)/bots/$$m-api.txt; [ $$code -eq 0 ] || fail=1; done; exit $$fail

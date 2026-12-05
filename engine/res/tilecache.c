@@ -24,6 +24,7 @@
 #include "b64/gpu.h"
 #include "b64/code.h"
 #include "engine/core/sys.h"
+#include "engine/core/race.h"
 #include "engine/core/log.h"
 #include "engine/code/boot.h"
 #include "engine/res/mapload.h"
@@ -128,6 +129,13 @@ static const uint8_t *model_view(int32_t tile)
  if(tile<B64_TILE_MODEL_BASE || v>=MODEL_VIEWS*md.count)return NULL;
  return md.records+MODEL_RECORD*(v/MODEL_VIEWS)+16u+MODEL_VIEW*(v%MODEL_VIEWS);
 }
+/* A tile with a picture the store lacks: the cook left it off this cart.
+ * Counted (b64_tile_stats_t.absent); the first few are named. */
+static void __attribute__((noinline)) absent(int32_t tile)
+{
+ if(tc.stats.absent++<8u)
+  log_printf("res-miss: tile %ld of set %lu is not on this cart\n",(long)tile,(unsigned long)tc.tileset);
+}
 static const memo_t *lookup(int32_t tile,unsigned version)
 {
  memo_t *m; const uint8_t *e,*view=NULL; uint32_t word; int16_t x,y; b64_tile_t *d;
@@ -157,7 +165,10 @@ static const memo_t *lookup(int32_t tile,unsigned version)
   a=(unsigned)p[2u*m->lo]<<8|p[2u*m->lo+1u]; b=(unsigned)p[2u*m->hi]<<8|p[2u*m->hi+1u];
   d->average=(uint16_t)(((((a>>11)&31u)+((b>>11)&31u))/2u)<<11|((((a>>6)&31u)+((b>>6)&31u))/2u)<<6|
                         ((((a>>1)&31u)+((b>>1)&31u))/2u)<<1|1u);
- } else return NULL;
+ } else {
+  if(d->format==B64_TILE_NONE)absent(tile);
+  return NULL;
+ }
  d->rows=(uint16_t)(tmem_of(d->format)/pitch_of(d->format,d->width));
  d->pieces=(uint16_t)((d->height+d->rows-1u)/d->rows);
  if(version && d->pieces!=1u)sys_error("tiles: second entry of tile %ld has %u pieces",(long)tile,d->pieces);
@@ -371,6 +382,7 @@ static const uint8_t *small_palette(int32_t tile,unsigned version,unsigned pal,c
   if(tc.tlut_key[slot]==key) { tc.tlut_frame[slot]=tc.frame; return out; }
   if(!tc.tlut_key[slot] || tc.tlut_frame[slot]!=tc.frame) {
    const uint8_t *source=palette(pal); unsigned i;
+   B64_RACE_WRITE(out,32,"small palette");
    for(i=0;i<n;++i) { out[2*i]=source[2u*map[i]]; out[2*i+1]=source[2u*map[i]+1]; }
    if(clear)out[1]&=0xfeu;
    sys_cache_writeback(out,32);
@@ -396,22 +408,33 @@ static void fill(const memo_t *m,unsigned pal,const block_t *b,b64_tile_piece_t 
  default: { uint8_t ends[2]; ends[0]=m->lo; ends[1]=m->hi; out->tlut=small_palette(m->tile,m->version,pal,ends,2,0); out->texels=data; }
  }
 }
+/* The section a store offset lies in: the cart's TEXL, or past ext_base a
+ * custom map's own texels (docs/formats/n64-custom.md); *at becomes the
+ * offset in it. Fatal for a piece past the store's end. */
+static const b64_file_t *texel_part(uint32_t *at,uint32_t bytes,int32_t tile)
+{
+ const b64_file_t *f=&tc.texels;
+ if(tc.ext.size && *at>=tc.ext_base) { *at-=tc.ext_base; f=&tc.ext; }
+ if(*at>pad16(f->size) || bytes>pad16(f->size)-*at)sys_error("tiles: read of tile %ld past the store",(long)tile);
+ return f;
+}
 /* Read a missing piece into a new block: the request slot, or -1 when it
  * is denied (no slot, over the frame's tile read budget, no room without
  * evicting a piece drawn this frame). `now`: ahead of every queued read
  * (b64_tile_use_now waits for it). */
 static int request(const memo_t *m,int32_t tile,unsigned key,unsigned piece,int now)
 {
- uint32_t part,bytes=piece_extent(&m->t,piece,&part); uint16_t i; unsigned slot;
+ uint32_t part,bytes=piece_extent(&m->t,piece,&part),at; uint16_t i; unsigned slot; const b64_file_t *f;
  for(slot=0;slot<REQUESTS && tc.req[slot].state!=B64_IO_IDLE;++slot) { }
  if(slot==REQUESTS || tc.stats.request_bytes+bytes>TILE_READ_FRAME) { ++tc.stats.denied; return -1; }
  i=place(tile,key,bytes,1,LOADING);
  if(i==NIL) { ++tc.stats.denied; return -1; }
  memset(&tc.req[slot],0,sizeof(tc.req[slot]));
  tc.req[slot].dst=tc.arena+tc.blocks[i].offset;
- tc.req[slot].offset=b64_pack_rom(&tc.texels,m->offset+part);
+ at=m->offset+part; f=texel_part(&at,bytes,tile);
+ tc.req[slot].offset=b64_pack_rom(f,at);
  tc.req[slot].size=bytes;
- if(m->offset+part+bytes>pad16(tc.texels.size) || (now ? b64_io_submit_first(&tc.req[slot]) : b64_io_submit(&tc.req[slot])))
+ if(now ? b64_io_submit_first(&tc.req[slot]) : b64_io_submit(&tc.req[slot]))
   sys_error("tiles: read of tile %ld piece %u rejected",(long)tile,piece);
  tc.req_block[slot]=i;
  ++tc.stats.requests; tc.stats.request_bytes+=bytes;
@@ -507,7 +530,7 @@ int b64_tile_preload(int32_t tile)
    bytes=piece_extent(&m->t,piece,&part);
    i=place(tile,key,bytes,0,LOADING);
    if(i==NIL) { ++tc.stats.preload_refused; tc.stats.preload_refused_bytes+=missing-loaded; return 0; }
-   b64_pack_load_part(&tc.texels,m->offset+part,tc.arena+tc.blocks[i].offset,bytes);
+   { uint32_t at=m->offset+part; const b64_file_t *f=texel_part(&at,bytes,tile); b64_pack_load_part(f,at,tc.arena+tc.blocks[i].offset,bytes); }
    arrived(i); tc.stats.total_bytes+=bytes; loaded+=bytes; tc.stats.preload_bytes+=bytes;
   }
  }

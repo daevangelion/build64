@@ -6,15 +6,19 @@
 #include "tile.h"
 
 const char *surfType;
+int nSurfTypes;
 
 /* The reference loads SURFACE.DAT into surfType[kMaxTiles]; here it is the
- * resident resource, one byte per tile. */
+ * resident resource, read through tileSurf. Every ginit op runs this, also
+ * after a map bound its tile set (game_set_mode, the thin map start), so
+ * the table is not checked against the bound set's tile count. */
 UNIT_CODE(ginit) void tileInit(void)
 {
     uint32_t nSize;
     surfType = eng_res(ENG_RES_SURFACE, 0, &nSize);
-    if (!surfType || (int)nSize < kMaxTiles)
+    if (!surfType || !nSize)
         ThrowError("Surface table not found");
+    nSurfTypes = (int)nSize;
 }
 
 void tilePreloadTile(int nTile)
@@ -81,13 +85,13 @@ char tileGetSurfType(int hit, int nType)
     switch (nType)
     {
     case 0x4000:
-        return surfType[sector[n].floorpicnum];
+        return tileSurf(sector[n].floorpicnum);
     case 0x6000:
-        return surfType[sector[n].ceilingpicnum];
+        return tileSurf(sector[n].ceilingpicnum);
     case 0x8000:
-        return surfType[wall[n].picnum];
+        return tileSurf(wall[n].picnum);
     case 0xc000:
-        return surfType[sprite[n].picnum];
+        return tileSurf(sprite[n].picnum);
     }
     return 0;
 }

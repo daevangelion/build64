@@ -16,6 +16,10 @@ int gScreenTilt;
 int deliriumTilt, deliriumTurn, deliriumPitch;
 int gScreenTiltO, deliriumTurnO, deliriumPitchO;
 VIEWFRAME gViewFrame;
+/* game_view's last frame and output per player (the camera kept while the
+ * body is absent, view.h viewBodyPresent). */
+static VIEWFRAME viewFrameLast[kMaxPlayers];
+static game_view_t viewLast[kMaxPlayers];
 /* config.cpp's defaults */
 int gViewHBobbing = 1, gViewVBobbing = 1, gSlopeTilting = 0, gAimReticle = 0, gCenterHoriz = 0;
 
@@ -225,6 +229,14 @@ void game_view(int32_t player, int32_t layout, game_view_t *out)
     SectorLightingApply();
     PLAYER *pView = gView;
     VIEWFRAME *f = &gViewFrame;
+    if (!viewBodyPresent(pView))
+    {
+        *f = viewFrameLast[pView->nPlayer];
+        *out = viewLast[pView->nPlayer];
+        out->player = pView->nPlayer;
+        out->layout = layout;
+        return;
+    }
     f->nDefaultHoriz = gCenterHoriz ? 100 : 90;
     f->nSmooth = 65536;
     int cX = pView->pSprite->x;
@@ -303,6 +315,20 @@ void game_view(int32_t player, int32_t layout, game_view_t *out)
     viewTint(pView, &out->tint_r, &out->tint_g, &out->tint_b, &out->tint_a);
     out->player = pView->nPlayer;
     out->layout = layout;
+    viewFrameLast[pView->nPlayer] = *f;
+    viewLast[pView->nPlayer] = *out;
+}
+
+bool viewBodyPresent(const PLAYER *pPlayer)
+{
+    const spritetype *pSprite = pPlayer->pSprite;
+    return pSprite && pSprite->statnum < kMaxStatus && pSprite->sectnum >= 0 && pSprite->sectnum < numsectors;
+}
+
+void viewForgetFrames(void)
+{
+    memset(viewFrameLast, 0, sizeof(viewFrameLast));
+    memset(viewLast, 0, sizeof(viewLast));
 }
 
 /* The view's player: gView and its delirium roll. A player outside the

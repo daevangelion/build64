@@ -11,9 +11,9 @@ ai_water *game/blood/aiboneel.o *game/blood/aigilbst.o
 ai_spid *game/blood/aispid.o *game/blood/aihand.o *game/blood/aihound.o
 ai_small *game/blood/aibat.o *game/blood/airat.o
 # M7: the code only a local match runs (viewmp.c: the multiplayer HUD, the
-# frag and time limits), named at map start when the game is not single
-# player (aiUnitsMapStart).
-mp *game/blood/viewmp.o
+# frag and time limits; droppack.c: the drop packs), named at map start when
+# the game is not single player (aiUnitsMapStart).
+mp *game/blood/viewmp.o *game/blood/droppack.o
 # The transient units (gameunit.h): the functions marked UNIT_CODE(unit),
 # loaded for one eng_code_run at boot (ginit), at a map start (gstart), in a
 # save or load (gsave), with the read-only data GCC puts beside them (jump

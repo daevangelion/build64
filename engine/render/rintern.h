@@ -2,12 +2,24 @@
 /* Renderer internals (docs/design/render.md). Integer arithmetic only. */
 #ifndef B64_RINTERN_H
 #define B64_RINTERN_H
+/* The cook's bake of the static lists runs on the host only (BAKE_COOK=1,
+ * tools/cook/n64_lists.py): the cart objects of that build leave it out. */
+#if defined(B64_BAKE_COOK) && !defined(B64_HOST)
+#undef B64_BAKE_COOK
+#endif
 #include <stdint.h>
 #include "b64/build.h"
 #include "b64/render.h"
 #include "b64/map.h"
 #include "b64/tiles.h"
 #include "b64/gpu.h"
+#include "build_id.h"   /* B64_TEST */
+#include "engine/core/sys.h"
+/* The clock read per item for the submission's split (surface, bind,
+ * geometry): measurement builds only (B64_TEST=1). A shipping build reads
+ * 0 here and reports those three as 0; the per-frame stage times (flood,
+ * collect, sort, submit, build) are read in every build. */
+static inline uint32_t r_item_ticks(void) { return B64_TEST ? sys_profile_ticks() : 0u; }
 /* A polygon vertex carries every quantity that is linear over its surface,
  * so one clipper serves the view volume, the depth bands of the shade, the
  * texture-coordinate range and the piece seams. */
@@ -187,6 +199,9 @@ static inline int32_t r_tile_v(const b64_tile_t *t, int32_t source, int32_t v)
 }
 /* geom.c */
 void r_geom_boot(void); void r_flats_boot(void); void r_walls_boot(void); /* scratch from the `render` row */
+#ifdef B64_STANDIN_LOG
+void r_standin_flush(void);   /* geom.c: log the stand-in runs still open */
+#endif
 void r_bands_boot(void);
 void r_bands_reach(void);   /* after a change of rf.far_q4 */
 /* The frame's surface items, unused from the end of the world's submission
@@ -292,6 +307,14 @@ int r_flat_surface(int32_t sect, int ceiling, rsurf_t *s, int listed);
 /* columns: the hull of the screen columns the sector was seen through,
  * lo / 2 << 8 | (hi + 1) / 2 (lo >= 0, hi <= 321), or 0xffff for all. */
 void r_flat_draw(int32_t sect, int ceiling, const rsurf_t *s, uint16_t columns);
+/* flatlive.c: a sector's floor and ceiling polygons, entries [at, end) of
+ * `base` in the map's format (u8, u16 when rf.map->polywide): the cook's,
+ * or ones made from the live wall points when the game moved them so that
+ * the cook's no longer cover the outline. The pointer is good until the
+ * next call. r_flat_live_map: its storage, at a map's load. */
+typedef struct { const uint8_t *base; uint32_t at, end; } rpolys_t;
+void r_flat_polys(int32_t sect, rpolys_t *p);
+void r_flat_live_map(void);
 /* sprites.c */
 void r_sprites_begin(void);   /* before a pass over sprites: forget the last picture's description */
 /* The hold (sprites.c): record lists from the `render` row at boot;
@@ -334,4 +357,27 @@ int r_model_view(int32_t view_ang_q16, int32_t ang);
 /* sky.c */
 int r_sky_surface(int32_t sect, int ceiling, int column, rsurf_t *s);
 void r_sky_draw(int32_t sect, int ceiling, int column, const rsurf_t *s);
+#ifdef B64_BAKE
+/* Test builds only (architecture D25, gate 2: engine/render/bake.c). */
+int r_bind(const rsurf_t *s, unsigned piece);  /* geom.c's bind */
+int r_bound_standin(void);                     /* 1: the last r_bind bound a stand-in (a flat colour, no texels) */
+#ifdef B64_HWSHOT
+extern uint8_t b64_hw_variant;   /* geom.c */
+#endif
+/* render.c: the sort key today's path gives an opaque wall (flat 0) or
+ * floor or ceiling (flat 1) surface whose first piece is `first`. */
+uint32_t r_bake_key(int flat, const rsurf_t *s, unsigned first);
+#endif
+#ifdef B64_BAKE_COOK
+/* The cook's host build of the lists (BAKE_COOK=1, tools/cook/n64_lists.py). */
+/* geom.c: while set, r_draw_end and the whole-piece path hand their
+ * strips (back-end vertices: side, up, depth carry what the caller put in
+ * CS, CUP, CD) to it instead of binding and drawing them. */
+extern void (*r_bake_sink)(unsigned piece, const b64_gpu_vertex_t *v, unsigned n);
+/* walls.c, flats.c: a described part's or flat's polygons in world terms
+ * relative to (ox, oy, oz): x, y (map units x 16) in CS, CUP; z in CD. */
+void r_wall_world(const rwall_t *p, const rsurf_t *s, cpoly_t *c, int32_t ox, int32_t oy, int32_t oz);
+int r_wall_absent(int32_t sect, int32_t index, int part);
+void r_flat_bake(int32_t sect, int ceiling, const rsurf_t *s, int32_t ox, int32_t oy, int32_t oz);
+#endif
 #endif

@@ -25,7 +25,16 @@ typedef enum SurfaceType {
     kSurfMax
 } SurfaceType;
 
-extern const char *surfType; /* [kMaxTiles], resident resource */
+/* SURFACE.DAT, one surface kind per tile: the resident resource, nSurfTypes
+ * bytes (4,096 on the retail disc, fewer than a bound tile set's tiles). The
+ * reference reads it into surfType[kMaxTiles], zero past the file: a tile
+ * past it has none. */
+extern const char *surfType;
+extern int nSurfTypes;
+static inline char tileSurf(int nTile)
+{
+    return (unsigned int)nTile < (unsigned int)nSurfTypes ? surfType[nTile] : kSurfNone;
+}
 
 void tileInit(void);
 void tilePreloadTile(int nTile);

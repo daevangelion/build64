@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* Ported from MIT tr64 fee7054; entry-time BadVAddr as tr64 919541d. */
+/* Ported from MIT tr64 fee7054; entry-time BadVAddr and the screen layout
+ * beside the QR symbol as tr64 919541d. The crash record and its QR symbol
+ * are libdragon's (crashqr.h; reading one: docs/BUILDING.md "Reading a crash"). */
 /* Diagnostic3x5 glyphs: MIT ac3n64 04134cc, as used by tr64's boot card.
  * VI timing/register layout reference: libdragon61d9cab77966 vi.c/exception.h.
  * No display/console/inspector, symbolizer, queues or heap on the fatal path. */
@@ -15,13 +17,11 @@
 #include "engine/core/unwind.h"
 #include "plat/n64/fatal.h"
 #include "plat/n64/harness.h"
-typedef struct { uint64_t gpr[32];uint32_t sr,cr,epc; } fatal_regs_t;
-_Static_assert(offsetof(fatal_regs_t,sr)==256 && offsetof(fatal_regs_t,epc)==264,"fatal capture ABI");
+/* Resident diagnostic code: size over speed. */
+#pragma GCC optimize ("Os")
 _Static_assert(offsetof(reg_block_t,gpr)==0 && offsetof(reg_block_t,sr)==272 && offsetof(reg_block_t,badvaddr)==544,"SDK exception ABI");
-extern void sys_fatal_capture(fatal_regs_t *);
 extern uintptr_t sys_fb_base(void),sys_stack_base(void);
 extern void (*__assert_func_ptr)(const char *,int,const char *,const char *);
-static fatal_regs_t live;
 extern uint32_t inthandler[],inthandler_end[];
 static unsigned reporting;
 /* exception.o's diagnostic name arrays otherwise extract inspector.o before
@@ -35,40 +35,36 @@ const char *__mips_fpreg[32]={
  "$f0","$f1","$f2","$f3","$f4","$f5","$f6","$f7","$f8","$f9","$f10","$f11","$f12","$f13","$f14","$f15",
  "$f16","$f17","$f18","$f19","$f20","$f21","$f22","$f23","$f24","$f25","$f26","$f27","$f28","$f29","$f30","$f31"
 };
-static const char glyph_names[]="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/:";
+static const char glyph_names[]="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/: _.,=+!?()[]<>*&|%#\\\"';^~@${}`";
 static const uint16_t glyph_bits[]={
  31599,11415,29671,29647,23497,31183,31215,29257,31727,31695,
  11245,27566,31015,27502,31207,31204,31083,23533,29847,4718,
  23469,18727,24429,24445,31599,31716,31609,31661,31183,29842,
- 23407,23402,23421,23213,23186,29351,448,4772,1040
+ 23407,23402,23421,23213,23186,29351,448,4772,1040,
+ 0,7,2,20,3640,1488,9346,29378,5265,17556,13459,25750,5393,17492,2728,
+ 10923,9362,21157,24445,18569,23040,9216,1044,10752,1920,31719,15602,13715,25814,17408
 };
-#define G(a,b,c,d,e) ((a)<<12|(b)<<9|(c)<<6|(d)<<3|(e))
+_Static_assert(sizeof(glyph_bits)/sizeof(glyph_bits[0])==sizeof(glyph_names)-1,"glyph table");
+/* 3x5 rows top to bottom, 3 bits each, high bit left; anything else is '?'. */
 static uint16_t glyph(unsigned char c)
 {
  const char *p;if(c>='a' && c<='z')c=(unsigned char)(c-'a'+'A');
- p=strchr(glyph_names,c);if(p && c)return glyph_bits[p-glyph_names];
- switch(c) {
- case ' ':return 0;case '_':return G(0,0,0,0,7);case '.':return G(0,0,0,0,2);
- case ',':return G(0,0,0,2,4);case '=':return G(0,7,0,7,0);case '+':return G(0,2,7,2,0);
- case '!':return G(2,2,2,0,2);case '?':return G(7,1,3,0,2);case '(':return G(1,2,2,2,1);
- case ')':return G(4,2,2,2,4);case '[':return G(3,2,2,2,3);case ']':return G(6,2,2,2,6);
- case '<':return G(1,2,4,2,1);case '>':return G(4,2,1,2,4);case '*':return G(0,5,2,5,0);
- case '&':return G(2,5,2,5,3);case '|':return G(2,2,2,2,2);case '%':return G(5,1,2,4,5);
- case '#':return G(5,7,5,7,5);case '\\':return G(4,4,2,1,1);case '"':return G(5,5,0,0,0);
- case '\'':return G(2,2,0,0,0);case ';':return G(0,2,0,2,4);case '^':return G(2,5,0,0,0);
- case '~':return G(0,3,6,0,0);case '@':return G(7,5,7,4,7);case '$':return G(3,6,3,6,2);
- case '{':return G(3,2,6,2,3);case '}':return G(6,2,3,2,6);case '`':return G(4,2,0,0,0);
- default:return G(7,1,3,0,2);
- }
+ p=strchr(glyph_names,c);
+ return glyph_bits[p && c ? p-glyph_names : 46];
 }
-#undef G
+/* The QR symbol fills the bottom right corner (77 modules of 3 pixels, the
+ * quiet zone included); text stays in the strip left of it. */
+#define QR_SCALE 3u
+#define QR_X (B64_WIDTH-CRASHQR_EDGE*QR_SCALE)
+#define QR_Y (B64_HEIGHT-CRASHQR_EDGE*QR_SCALE)
+#define STRIP (QR_X-4u)
 static unsigned text(uint16_t *fb,unsigned y,const char *s,unsigned rows,uint16_t colour)
 {
  unsigned x=4,end=y+6*rows;
  for(unsigned n=0;s && *s && n<512 && y<end && y+5<B64_HEIGHT;++s,++n) {
   unsigned char c=(unsigned char)*s;uint16_t bits;
   if(c=='\r')continue;
-  if(c=='\n' || x+3>B64_WIDTH-4) { x=4;y+=6;if(c=='\n')continue; }
+  if(c=='\n' || x+3>STRIP) { x=4;y+=6;if(c=='\n')continue; }
   if(y>=end || y+5>=B64_HEIGHT)break;
   bits=glyph(c=='\t' ? ' ' : c);
   for(unsigned r=0;r<5;++r)for(unsigned col=0;col<3;++col)
@@ -76,6 +72,19 @@ static unsigned text(uint16_t *fb,unsigned y,const char *s,unsigned rows,uint16_
   x+=4;
  }
  return y+6;
+}
+static unsigned row(uint16_t *fb,unsigned y,uint16_t colour,const char *fmt,...) __attribute__((format(printf,4,5)));
+static unsigned row(uint16_t *fb,unsigned y,uint16_t colour,const char *fmt,...)
+{
+ char line[40];va_list ap;
+ va_start(ap,fmt);b64_vsnprintf(line,sizeof(line),fmt,ap);va_end(ap);
+ return text(fb,y,line,1,colour);
+}
+static __attribute__((noinline)) void qr_paint(uint16_t *fb,const crashqr_t *rec)
+{
+ char symbol[CRASHQR_CHARS+1];unsigned n=crashqr_text(symbol,rec);
+ crashqr_draw(fb,B64_WIDTH,QR_X,QR_Y,QR_SCALE,QR_SCALE,symbol,n,0x0001u,0xffffu);
+ log_printf("fatal-qr: %s\n",symbol);log_flush();
 }
 static int read_word(void *opaque,uint32_t at,int code,uint32_t *word)
 {
@@ -102,16 +111,16 @@ static void show_vi(uint16_t *fb)
  __asm__ volatile("sync":::"memory");
  *VI_CTRL=VI_PIXEL_ADVANCE_DEFAULT|VI_AA_MODE_NONE|VI_CTRL_TYPE_16_BPP;
 }
-static void show(const char *message,const uint64_t *gpr,uint32_t pc,uint32_t sr,
-                 uint32_t cause,uint32_t origin,int interrupted,int saved,uint32_t saved_badvaddr) __attribute__((noreturn));
-/* saved: an exception, whose BadVAddr the SDK saved at entry (saved_badvaddr;
- * the live register can have been overwritten since by a nested TLB or
- * address error). Otherwise the live register is reported. */
-static void show(const char *message,const uint64_t *gpr,uint32_t pc,uint32_t sr,
-                 uint32_t cause,uint32_t origin,int interrupted,int saved,uint32_t saved_badvaddr)
+/* kind: CRASHQR_EXCEPTION (regs are the exception's), _ASSERT or _ERROR
+ * (regs are the `break` exception's, fatal_message; origin is the failing
+ * call's return address). message is the screen's and the log's; detail the
+ * record's. */
+typedef struct { int kind;const char *message,*detail;const reg_block_t *regs;uint32_t origin;int interrupted; } fatal_t;
+static void show(const fatal_t *f) __attribute__((noreturn));
+static void show(const fatal_t *f)
 {
- uint16_t *fb;char line[112];
- uint32_t trace[B64_UNWIND_FRAMES],count=0,sp_status,dp_status,badvaddr,ai_before,ai_stopped;
+ uint16_t *fb;crashqr_t rec;
+ uint32_t trace[B64_UNWIND_FRAMES],count=0,sp_status,dp_status,ai_before,ai_stopped;
  unsigned y=4;disable_interrupts();
  if(++reporting>2)for(;;)__asm__ volatile("nop");
  fb=UncachedAddr((void *)sys_fb_base());
@@ -125,47 +134,73 @@ static void show(const char *message,const uint64_t *gpr,uint32_t pc,uint32_t sr
  ai_stopped=*(volatile uint32_t *)0xa4500004u;
  if(reporting==2) {
   static const char nested[]="fatal-nested: first report retained; backtrace aborted\n";
-  text(fb,B64_HEIGHT-8,"NESTED FATAL - FIRST REPORT RETAINED",1,0xf801u);
+  text(fb,B64_HEIGHT-14,"NESTED FATAL -",1,0xf801u);
+  text(fb,B64_HEIGHT-8,"FIRST REPORT KEPT",1,0xf801u);
   log_flush();sys_log_write(nested,sizeof(nested)-1);
   show_vi(fb);
   if(th_present()) { th_screenshot(fb,B64_WIDTH,B64_HEIGHT,2);th_exit(1); }
   for(;;)__asm__ volatile("nop");
  }
- if(saved)badvaddr=saved_badvaddr;
- else __asm__ volatile("mfc0 %0,$8":"=r"(badvaddr));
+ /* The record first: it reads CP0 and the TLB before anything else does. */
+ crashqr_capture(&rec,f->kind,f->regs,f->detail);
+ if(f->kind!=CRASHQR_EXCEPTION)rec.ra=f->origin;
  sp_status=*SP_STATUS;dp_status=*DP_STATUS;
  *SP_STATUS=SP_WSTATUS_SET_HALT;*DP_STATUS=DP_WSTATUS_SET_FREEZE|DP_WSTATUS_SET_FLUSH;
  log_flush();
  for(unsigned i=0;i<B64_WIDTH*B64_HEIGHT;++i)fb[i]=0x1001u;
  y=text(fb,y,"B64 FATAL",1,0xf801u);
  y=text(fb,y,"BUILD " B64_BUILD_ID,1,0xffffu);
- y=text(fb,y,message,8,0xffffu);
- b64_snprintf(line,sizeof(line),"PC %08lX SR %08lX CAUSE %08lX",(unsigned long)pc,(unsigned long)sr,(unsigned long)cause);
- y=text(fb,y,line,1,0xafffu);
- b64_snprintf(line,sizeof(line),"BADVADDR %08lX ORIGIN %08lX",(unsigned long)badvaddr,(unsigned long)origin);
- y=text(fb,y,line,1,0xafffu);
- b64_snprintf(line,sizeof(line),"SPSTAT %08lX DPSTAT %08lX",(unsigned long)sp_status,(unsigned long)dp_status);
- y=text(fb,y,line,1,0xafffu);
+ y=row(fb,y,0xffffu,"ELF %02X%02X%02X%02X%02X%02X%02X%02X",rec.build_id[0],rec.build_id[1],rec.build_id[2],
+  rec.build_id[3],rec.build_id[4],rec.build_id[5],rec.build_id[6],rec.build_id[7]);
+ y=text(fb,y,f->message,5,0xffffu);
+ y=row(fb,y,0xafffu,"PC %08lX",(unsigned long)rec.pc);
+ y=row(fb,y,0xafffu,"RA %08lX",(unsigned long)rec.ra);
+ y=row(fb,y,0xafffu,"SP %08lX",(unsigned long)rec.gpr[29]);
+ y=row(fb,y,0xafffu,"SR %08lX",(unsigned long)rec.sr);
+ y=row(fb,y,0xafffu,"CAUSE %08lX",(unsigned long)rec.cause);
+ y=row(fb,y,0xafffu,"BVA %016llX",(unsigned long long)rec.badvaddr);
+ y=row(fb,y,0xafffu,"EHI %016llX",(unsigned long long)rec.entryhi);
+ /* The vector is a stash fact (exceptions the stash matched): V- otherwise. */
+ y=row(fb,y,0xafffu,"V%c N%u T%u U%02X F%02X",(rec.flags&CRASHQR_F_STASH) ? (char)('0'+rec.vec) : '-',
+  (unsigned)rec.count,(unsigned)rec.tlb_valid,(unsigned)rec.unit,(unsigned)rec.flags);
+ y=row(fb,y,0xffffu,"E %08lX %08lX",(unsigned long)rec.epc_words[0],(unsigned long)rec.epc_words[1]);
+ y=row(fb,y,0xffffu,"E %08lX %08lX",(unsigned long)rec.epc_words[2],(unsigned long)rec.epc_words[3]);
+ y=row(fb,y,0xafffu,"SPSTAT %08lX",(unsigned long)sp_status);
+ y=row(fb,y,0xafffu,"DPSTAT %08lX",(unsigned long)dp_status);
  log_printf("b64 fatal: %s\nfatal-context: pc=%08lx origin=%08lx sr=%08lx cause=%08lx badvaddr=%08lx sp_status=%08lx dp_status=%08lx\n",
-  message,(unsigned long)pc,(unsigned long)origin,(unsigned long)sr,(unsigned long)cause,(unsigned long)badvaddr,(unsigned long)sp_status,(unsigned long)dp_status);
+  f->message,(unsigned long)rec.pc,(unsigned long)f->origin,(unsigned long)rec.sr,(unsigned long)rec.cause,(unsigned long)rec.badvaddr,(unsigned long)sp_status,(unsigned long)dp_status);
+ /* The log keeps all 64 bits of every register; the record (fatal-qr: its
+  * text) the low halves and the CP0, TLB and word facts. */
  for(unsigned i=0;i<32;i+=2) {
-  if(i==26)b64_snprintf(line,sizeof(line),"R26 NOT SAVED R27 NOT SAVED");
-  else b64_snprintf(line,sizeof(line),"R%02u %016llX R%02u %016llX",i,(unsigned long long)gpr[i],i+1,(unsigned long long)gpr[i+1]);
-  y=text(fb,y,line,1,0xffffu);log_printf("fatal-register: %s\n",line);
+  if(i==26) { log_printf("fatal-register: R26 NOT SAVED R27 NOT SAVED\n");continue; }
+  log_printf("fatal-register: R%02u %016llX R%02u %016llX\n",i,(unsigned long long)f->regs->gpr[i],i+1,(unsigned long long)f->regs->gpr[i+1]);
  }
  show_vi(fb);log_flush();
+ /* The QR symbol first carries every fact but the walk, so a fault inside the
+  * unwinder (nested fatal) still leaves a decodable first report. */
+ qr_paint(fb,&rec);
  {
-  b64_unwind_context_t c={pc,(uint32_t)gpr[29],(uint32_t)gpr[30],(uint32_t)gpr[31],
-   (uint32_t)sys_stack_base(),0x80400000u,interrupted,
+  b64_unwind_context_t c={rec.pc,rec.gpr[29],rec.gpr[30],rec.gpr[31],
+   (uint32_t)sys_stack_base(),0x80400000u,f->interrupted,
    (uint32_t)(uintptr_t)inthandler,(uint32_t)(uintptr_t)inthandler_end};
   count=b64_unwind(&c,read_word,NULL,trace,B64_UNWIND_FRAMES);
  }
- y=text(fb,y,"BACKTRACE ADDRESSES - BEST EFFORT",1,0xafffu);
+ y=text(fb,y,"BACKTRACE (GUESS)",1,0xafffu);
  for(uint32_t i=0;i<count;++i) {
-  b64_snprintf(line,sizeof(line),"%lu %08lX",(unsigned long)i,(unsigned long)trace[i]);
-  y=text(fb,y,line,1,0xffffu);log_printf("fatal-backtrace: frame=%lu pc=%08lx\n",(unsigned long)i,(unsigned long)trace[i]);
+  y=row(fb,y,0xffffu,"%lu %08lX",(unsigned long)i,(unsigned long)trace[i]);
+  log_printf("fatal-backtrace: frame=%lu pc=%08lx\n",(unsigned long)i,(unsigned long)trace[i]);
  }
  if(!count)text(fb,y,"UNAVAILABLE: INVALID STACK",1,0xffffu);
+ if(count>1) {
+  /* trace[0] is the PC already in the record; the rest are call sites. An
+   * error's or assert's start at its origin's (origin - 8): the fatal
+   * plumbing before it would take slots. */
+  uint32_t first=1;
+  if(f->kind!=CRASHQR_EXCEPTION)
+   for(uint32_t i=1;i<count;++i)if(trace[i]==f->origin-8u) { first=i;break; }
+  for(uint32_t i=first;i<count && rec.nframes<CRASHQR_FRAMES;++i)rec.frames[rec.nframes++]=trace[i];
+  qr_paint(fb,&rec);
+ }
  log_flush();
  log_printf("fatal-audio: status_before=%08lx status_after=%08lx length_stopped=%lu length_done=%lu\n",
   (unsigned long)ai_before,(unsigned long)*(volatile uint32_t *)0xa450000cu,
@@ -176,20 +211,48 @@ static void show(const char *message,const uint64_t *gpr,uint32_t pc,uint32_t sr
  if(th_present()) { th_screenshot(fb,B64_WIDTH,B64_HEIGHT,2);th_exit(1); }
  for(;;)__asm__ volatile("nop");
 }
-void sys_fatal_message(const char *message,uint32_t origin)
+/* An error or an assert raises a breakpoint exception: the SDK's handler
+ * saves the registers as they are at the `break` (sys_fatal_exception). */
+static struct { int kind;const char *message;uint32_t origin; } pending;
+static void fatal_message(int kind,const char *message,uint32_t origin) __attribute__((noreturn,noinline));
+static void fatal_message(int kind,const char *message,uint32_t origin)
 {
- if(reporting)show(NULL,NULL,0,0,0,0,0,0,0);
- disable_interrupts();sys_fatal_capture(&live);show(message,live.gpr,live.epc,live.sr,live.cr,origin,0,0,0);
+ if(reporting)show(NULL);
+ pending.kind=kind;pending.origin=origin;pending.message=message;
+ __asm__ volatile("break 0x52":::"memory");
+ for(;;)__asm__ volatile("nop");
 }
+void sys_fatal_message(const char *message,uint32_t origin)
+{ fatal_message(CRASHQR_ERROR,message,origin); }
 void sys_fatal_exception(exception_t *ex)
 {
- if(reporting)show(NULL,NULL,0,0,0,0,0,0,0);
- char message[256];uint32_t pc=ex->regs->epc;
- b64_snprintf(message,sizeof(message),"EXCEPTION %u EPC %08lX: %s",(unsigned)ex->code,(unsigned long)pc,ex->info);
- /* Exception frames are8-byte aligned by inthandler.S; gpr is the initial
-  * uint64_t array. No incompatible-struct alias or copy of unused FPRs. */
- show(message,(const uint64_t *)(const void *)ex->regs,
-      pc+((ex->regs->cr&0x80000000u)?4u:0u),ex->regs->sr,ex->regs->cr,pc,1,1,(uint32_t)ex->regs->badvaddr);
+ if(reporting)show(NULL);
+ char message[256];uint32_t pc=ex->regs->epc,at=pc+((ex->regs->cr&0x80000000u)?4u:0u),op;
+ const char *detail=ex->info;
+ if(ex->code==EXCEPTION_CODE_BREAKPOINT && pending.message) {
+  /* The record's message of an assert starts at the expression: file, line
+   * and function come from the decoder (PC and RA). No strstr: it would link
+   * newlib's 3 KB version into the resident image. */
+  detail=pending.message;
+  if(pending.kind==CRASHQR_ASSERT)for(const char *p=detail;*p;++p)
+   if(p[0]=='A' && p[1]=='S' && p[2]=='S' && p[3]=='E' && p[4]=='R' && p[5]=='T' && p[6]==' ') { detail=p+7;break; }
+  fatal_t f={pending.kind,pending.message,detail,ex->regs,pending.origin,0};
+  show(&f);
+ }
+ /* A trap that is not GCC's division guard (teq rs,rt,7) is a test
+  * build's failed check (a game's checks on the cart are conditional traps):
+  * named with the trap's own address, which test/run/scene.py and the QR
+  * decoder resolve to file:line from the build's ELF. */
+ op=ex->code==EXCEPTION_CODE_TRAP ? *(const uint32_t *)(uintptr_t)at : 0u;
+ if(ex->code==EXCEPTION_CODE_TRAP && !((op>>26)==0u && (op&63u)==0x34u && ((op>>6)&0x3FFu)==7u)) {
+  b64_snprintf(message,sizeof(message),"CHECK FAILED AT %08lX",(unsigned long)at);
+  detail="CHECK FAILED";
+ }
+ else b64_snprintf(message,sizeof(message),"EXCEPTION %u EPC %08lX: %s",(unsigned)ex->code,(unsigned long)pc,ex->info);
+ {
+  fatal_t f={CRASHQR_EXCEPTION,message,detail,ex->regs,pc,1};
+  show(&f);
+ }
 }
 void exception_default_handler(exception_t *ex) { sys_fatal_exception(ex); }
 void __inspector_exception(exception_t *ex) { sys_fatal_exception(ex); }
@@ -203,7 +266,7 @@ void __inspector_assertion(const char *expression,const char *fmt,va_list ap)
 {
  char detail[160],message[256];diagnostic(detail,sizeof(detail),fmt,ap);
  b64_snprintf(message,sizeof(message),"ASSERT %s\n%s",expression,detail);
- sys_fatal_message(message,(uint32_t)(uintptr_t)__builtin_return_address(0));
+ fatal_message(CRASHQR_ASSERT,message,(uint32_t)(uintptr_t)__builtin_return_address(0));
 }
 void __wrap_debug_assert_func_f(const char *file,int number,const char *function,
                               const char *expression,const char *fmt,...)
@@ -211,7 +274,7 @@ void __wrap_debug_assert_func_f(const char *file,int number,const char *function
  char detail[128],message[256];va_list ap;
  va_start(ap,fmt);diagnostic(detail,sizeof(detail),fmt,ap);va_end(ap);
  b64_snprintf(message,sizeof(message),"%s:%d %s\nASSERT %s\n%s",file,number,function?function:"",expression,detail);
- sys_fatal_message(message,(uint32_t)(uintptr_t)__builtin_return_address(0));
+ fatal_message(CRASHQR_ASSERT,message,(uint32_t)(uintptr_t)__builtin_return_address(0));
 }
 static void assertion(const char *file,int number,const char *function,const char *expression)
 { __wrap_debug_assert_func_f(file,number,function,expression,NULL); }

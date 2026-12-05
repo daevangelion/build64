@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# The build64 master server (docs/specs/net-master.md 1; deploy steps in
+# tools/master/README.md). Replace the KV namespace id with the one
+# `wrangler kv namespace create SERVERS` prints.
+name = "b64-master"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[kv_namespaces]]
+binding = "SERVERS"
+id = "REPLACE_WITH_THE_KV_NAMESPACE_ID"

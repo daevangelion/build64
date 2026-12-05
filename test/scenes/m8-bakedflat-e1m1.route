@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# M8 (M64Render): relatively aligned flats from the cooked lists (D25,
+# B64_BAKE=1). The cook's bake left the relative alignment's division
+# unset (flats.c r_flat_bake), so a listed flat with stat bit 6 was baked
+# with the u, v terms of whatever flat was drawn last: E1M1's coffin lid
+# (sector 9, tile 346, floorstat 64) drew as one colour from its lists and
+# textured once the camera stood on it (today's path). Pose 0 is the
+# shareware completion route's camera at tick 132, entering room 150 (the
+# user's screenshot); pose 1 the same lid from beside it; pose 2 on top
+# of it (today's path, the control). B64_GAME=blood, a --game --lists
+# pack cooked from this tree.
+#   test/run/scene.sh --host|--ares --checks test/run/bakedflat-checks.py test/scenes/m8-bakedflat-e1m1.route
+scene m8-bakedflat-e1m1
+start boot
+map e1m1
+ticks 30
+seed 1
+observe pools
+observe bakedflat
+at 0 pose -9088 29401 -32567 0 5898240 150 shot lid-entry
+at 10 pose -6759 28537 -15734 4390912 5898240 150 shot lid-beside
+at 20 pose -5703 28838 -21708 6750208 5898240 9 shot lid-on

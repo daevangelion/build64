@@ -183,7 +183,10 @@ char * levelGetMessage(int nMessage)
 {
     int nEpisode = gGameOptions.nEpisode;
     int nLevel = gGameOptions.nLevel;
-    dassert(nMessage < kMaxMessages);
+    /* Port: a message number from the map (a trigger command 64 + n, a
+     * lock message) outside the level's 32 is no message. */
+    if ((unsigned int)nMessage >= kMaxMessages)
+        return NULL;
     levelCurrentText(nEpisode, nLevel);
     char *pMessage = gLevelText.Messages[nMessage];
     if (*pMessage == 0)

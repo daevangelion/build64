@@ -13,6 +13,7 @@
 #include "endgame.h"
 #include "eventq.h"
 #include "gameutil.h"
+#include "droppack.h"
 #include "globals.h"
 #include "levels.h"
 #include "player.h"
@@ -239,6 +240,12 @@ uint64_t game_state_hash(void)
 {
     SectorLightingUndo();
     nHash = 14695981039346656037ull;
+    /* What a free record holds is not state: a saved game need not keep it
+     * (build-world.md "Free slots and saved games"). Of a free sprite slot
+     * (statnum MAXSTATUS) only sectnum and statnum are hashed, its xvel,
+     * yvel and zvel not; of an extension record on the free list neither
+     * the record nor its hit record (gXSpriteFree). */
+    dbXSpriteFreeMap();
     /* the world tables, their lists and the engine's generators (saved by
      * MyLoadSave, loadsave.c) */
     H16(numsectors); H16(numwalls); H32(Numsprites); H32(build_spritepool);
@@ -263,10 +270,17 @@ uint64_t game_state_hash(void)
     for (int i = 0; i < build_spritepool; i++)
     {
         const spritetype *p = &sprite[i];
-        H32(p->x); H32(p->y); H32(p->z); H16(p->cstat); H16(p->picnum); H8(p->shade); H8(p->pal);
-        H8(p->clipdist); H8(p->filler); H8(p->xrepeat); H8(p->yrepeat); H8(p->xoffset); H8(p->yoffset);
-        H16(p->sectnum); H16(p->statnum); H16(p->ang); H16(p->owner); H16(p->xvel); H16(p->yvel);
-        H16(p->zvel); H16(p->lotag); H16(p->hitag); H16(p->extra);
+        if (p->statnum == MAXSTATUS)
+        {
+            H16(p->sectnum); H16(p->statnum);
+        }
+        else
+        {
+            H32(p->x); H32(p->y); H32(p->z); H16(p->cstat); H16(p->picnum); H8(p->shade); H8(p->pal);
+            H8(p->clipdist); H8(p->filler); H8(p->xrepeat); H8(p->yrepeat); H8(p->xoffset); H8(p->yoffset);
+            H16(p->sectnum); H16(p->statnum); H16(p->ang); H16(p->owner); H16(p->xvel); H16(p->yvel);
+            H16(p->zvel); H16(p->lotag); H16(p->hitag); H16(p->extra);
+        }
         H16(prevspritesect[i]); H16(nextspritesect[i]); H16(prevspritestat[i]); H16(nextspritestat[i]);
     }
     for (int i = 0; i <= numsectors; i++) H16(headspritesect[i]);
@@ -295,7 +309,8 @@ uint64_t game_state_hash(void)
     for (int i = 0; i < numsectors; i++)
         if (sector[i].extra > 0)
             HashXSector(&xsector[sector[i].extra]);
-    for (int i = 0; i < kMaxSprites; i++) { H32(xvel[i]); H32(yvel[i]); H32(zvel[i]); }
+    for (int i = 0; i < kMaxSprites; i++)
+        if (sprite[i].statnum != MAXSTATUS) { H32(xvel[i]); H32(yvel[i]); H32(zvel[i]); }
     H32(gMapRev); H32(gSongId); H32(gSkyCount);
     /* sequences */
     HashSeqInst(siWall, kMaxXWalls);
@@ -307,7 +322,8 @@ uint64_t game_state_hash(void)
     H32(nActive);
     for (int i = 0; i < nActive; i++) { H8(activeList[i].type); H16(activeList[i].xindex); }
     /* actors */
-    for (int i = 0; i < kMaxXSprites; i++) { H32(gSpriteHit[i].hit); H32(gSpriteHit[i].ceilhit); H32(gSpriteHit[i].florhit); }
+    for (int i = 0; i < kMaxXSprites; i++)
+        if (!dbXSpriteIsFree(i)) { H32(gSpriteHit[i].hit); H32(gSpriteHit[i].ceilhit); H32(gSpriteHit[i].florhit); }
     for (int i = 0; i < kMaxSectors+1; i++) H16(gAffectedSectors[i]);
     for (int i = 0; i < kMaxXWalls; i++) H16(gAffectedXWalls[i]);
     H32(gPostCount);
@@ -356,5 +372,18 @@ uint64_t game_state_hash(void)
         H32(gStartZone[i].x); H32(gStartZone[i].y); H32(gStartZone[i].z); H16(gStartZone[i].sectnum); H16(gStartZone[i].ang);
     }
     for (int i = 0; i < kMaxSectors; i++) { H16(gUpperLink[i]); H16(gLowerLink[i]); }
+    /* drop packs (droppack.h), only while the option is on: off, the hash
+     * is the one before the option existed */
+    if (dropPacksOn())
+    {
+        H32(gDropPacks->bOn);
+        for (int i = 0; i < kDropPackMax; i++)
+        {
+            const DROPPACK *p = &gDropPacks->pack[i];
+            H16(p->nSprite); H16(p->nTicks); H16(p->weapons);
+            for (int j = 0; j < kDropPackAmmo; j++) H16(p->ammo[j]);
+            for (int j = 0; j < kPackMax; j++) { H16(p->packAmount[j]); H32(p->packTime[j]); }
+        }
+    }
     return nHash;
 }

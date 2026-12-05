@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: MIT
+# M8 (TexStretch): online BB1 in TEXTURES SHARP (B64_SHARP=1), pictures of
+# the first 660 ticks of net-qw-n64-bb1.route (the front end from the
+# title, JOIN SERVER through the bridge, then pad 1 from tick 60; the server
+# on net-qw-server-bb1.route), one every 30 ticks from 90: the spawn's grass
+# that the host check (test/run/tc-check.py --online) flagged in online
+# play's first frames before the fix (sector 6, one texel column across
+# floor polygons). Run through test/run/net.sh ares (NET_ROUTE this route,
+# NET_SERVER_ROUTE=test/scenes/net-qw-server-bb1.route, B64_ARES_HW=1).
+scene net-qw-n64-bb1-texstretch
+start boot
+map bb1
+ticks 660
+seed 0
+game blood front
+pads 1
+observe log '(?s)^qw-client: state=PLAYING.*^qw-client-stats: '
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x0800 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 60 pad 0x0000 0 40
+at 90 shot online-00
+at 103 pad 0xa000 -15 40
+at 120 shot online-01
+at 127 pad 0x0100 0 60
+at 128 pad 0x0000 0 60
+at 150 shot online-02
+at 158 pad 0x2101 0 40
+at 159 pad 0x2001 0 40
+at 180 shot online-03
+at 186 pad 0xc000 0 80
+at 187 pad 0x8000 0 80
+at 210 shot online-04
+at 232 pad 0x0100 -42 80
+at 233 pad 0x0000 -42 80
+at 240 shot online-05
+at 270 shot online-06
+at 274 pad 0x2010 0 80
+at 300 shot online-07
+at 303 pad 0x0000 47 40
+at 330 shot online-08
+at 338 pad 0x6000 0 -40
+at 339 pad 0x2000 0 -40
+at 360 pad 0x4000 7 60
+at 360 shot online-09
+at 361 pad 0x0000 7 60
+at 390 shot online-10
+at 397 pad 0x6000 0 40
+at 398 pad 0x2000 0 40
+at 420 shot online-11
+at 443 pad 0x6000 0 80
+at 444 pad 0x2000 0 80
+at 450 shot online-12
+at 480 shot online-13
+at 483 pad 0x2002 0 60
+at 510 shot online-14
+at 524 pad 0x4010 -64 -40
+at 525 pad 0x0010 -64 -40
+at 540 shot online-15
+at 570 shot online-16
+at 573 pad 0x0101 0 60
+at 574 pad 0x0001 0 60
+at 600 shot online-17
+at 622 pad 0x8000 46 80
+at 630 shot online-18
+at 658 pad 0x2100 0 60
+at 659 pad 0x2000 0 60

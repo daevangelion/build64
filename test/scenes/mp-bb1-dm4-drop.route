@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# Drop packs in local split screen (docs/specs/blood-droppack.md 3 item 3):
+# mp-bb1-dm4's 4-player BloodBath on the oracle session's input runs
+# (fixtures/mp/bb1-dm4), 3,000 ticks, with drop_packs 1: dead players' kits
+# drop as packs and are taken. test/run/trace.sh --ares compares host and
+# cart hashes tick by tick (no oracle reference: the original has no packs).
+scene mp-bb1-dm4-drop
+start boot
+map bb1
+ticks 3000
+seed 0
+game blood play input mp/bb1-dm4/input-p0.txt
+input 1 mp/bb1-dm4/input-p1.txt
+input 2 mp/bb1-dm4/input-p2.txt
+input 3 mp/bb1-dm4/input-p3.txt
+match bloodbath 4 skill 2 monsters 0 weapons 2 items 1 respawn 0 ff 1 keys 0 drop_packs 1
+observe trace
+observe log '(?s)^play: match mode=2 players=4 .* drop_packs=1\n.*^game: pack drop player=\d+ .*^game: pack taken player=\d+ '

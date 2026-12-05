@@ -432,6 +432,30 @@ UNIT_CODE(gstart) void InitSectorFX(void)
     }
 }
 
+/* An online client's thin map start: the lighting list (the view's) from
+ * the extension records, in sector order as InitSectorFX makes it; the
+ * records' indices are the server's, which the world table's link
+ * (sector[].extra) holds only once the server's tables arrive. Panning is
+ * the server's (it writes the table fields). */
+UNIT_CODE(gstart) void InitSectorFXThin(void)
+{
+    shadeCount = 0;
+    panCount = 0;
+    wallPanCount = 0;
+    ClearGotSectorSectorFX(true);
+    for (int i = 0; i < numsectors; i++)
+    {
+        for (int nXSector = 1; nXSector < kMaxXSectors; nXSector++)
+        {
+            if (xsector[nXSector].reference != i)
+                continue;
+            if (xsector[nXSector].amplitude)
+                shadeList[shadeCount++] = nXSector;
+            break;
+        }
+    }
+}
+
 static char bGotsectorCleared = 0;
 
 UNIT_CODE(gstart) void ClearGotSectorSectorFX(const bool bClearAll)

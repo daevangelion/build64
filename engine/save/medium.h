@@ -23,4 +23,11 @@ int sys_save_program(uint32_t page, const void *src);
 /* The operation in flight: 1 busy, 0 finished and succeeded (or none),
  * -1 finished and failed. */
 int sys_save_poll(void);
+/* Test scenes only (a scene-test source, B64_SCENE_TEST_SOURCES=
+ * engine/test/save-slow.c): when linked, every erase (erase 1) or page
+ * program (erase 0) the medium starts reports busy for at least this many
+ * microseconds, a real chip's timing on media that finish at once (ares,
+ * the host file), and the medium refuses a new operation while one is
+ * busy. Never linked in a normal build. */
+uint32_t sys_save_test_busy_us(int erase) __attribute__((weak));
 #endif

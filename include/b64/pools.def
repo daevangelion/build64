@@ -7,7 +7,7 @@
  *   kind FIXED : placed by the platform (stack, framebuffers, Z); sized
  *                here, checked at boot.
  *   kind CARVE : carved by mem_boot_carve in this order.
- * The rows sum to 4050 KiB; the remaining 46 KiB of the 4096 are reserve
+ * The rows sum to 4082 KiB; the remaining 14 KiB of the 4096 are reserve
  * (map 448 -> 560 -> 600 -> 664, tiles 1152 -> 1088 -> 1076, gpu 232 ->
  * 192, game resources 112, render 160 -> 184 (per-item wall heights and a
  * larger flood span cache, Main's decision) -> 196 (the listed sprites'
@@ -22,18 +22,29 @@
  * 662,472 B after its anneal, Main's approval -> 664: the test build's
  * image at merge set 13 (678,856 B), Main's decision -> 672: merge set
  * 14's test image (683,032 B unpadded) plus room for the anneal's data
- * pads, Main's decision).
+ * pads, Main's decision; library heap 64 -> 4: library heap measured peak,
+ * Main's decision (192 B on every cart scene measured; max(4 KiB, 4 x
+ * peak)), its 60 KiB to the tile row 1076 -> 1136) -> lists 128: cooked
+ * static-geometry list cache (D25), Main's decision (tiles 1136 -> 1008);
+ * image -> 688: merge set 15 (cooked lists, RSP audio, two carts), Main's
+ * decision (test image 699,072 B unpadded plus 5 KiB of pad room; reserve
+ * 46 -> 30) -> 696: floors and ceilings cut from moved wall points at
+ * run time (engine/render/flatcut.c, flatlive.c: 7.6 KB of cold text),
+ * Main's decision (reserve 30 -> 22) -> 704: the fatal screen's QR crash
+ * record (libdragon crashqr: about 5 KB of resident code), Main's decision
+ * (reserve 22 -> 14).
  * Tools parse this file: keep one B64_POOL per line, decimal KiB. */
-B64_POOL(image,     672, IMAGE)
+B64_POOL(image,     704, IMAGE)
 B64_POOL(stack,      64, FIXED)
 B64_POOL(fb,        300, FIXED)
 B64_POOL(zbuf,      150, FIXED)
 B64_POOL(code,      128, CARVE)
 B64_POOL(gpu,       192, CARVE)
 B64_POOL(audio,     128, CARVE)
-B64_POOL(libheap,    64, CARVE)
+B64_POOL(libheap,     4, CARVE)
 B64_POOL(map,       664, CARVE)
-B64_POOL(tiles,    1076, CARVE)
+B64_POOL(tiles,    1008, CARVE)
+B64_POOL(lists,     128, CARVE)
 B64_POOL(render,    196, CARVE)
 B64_POOL(state,     256, CARVE)
 B64_POOL(gameres,   112, CARVE)

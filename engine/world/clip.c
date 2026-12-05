@@ -12,6 +12,7 @@ typedef struct { int32_t x1, y1, x2, y2; } clipline_t;
 enum { CLIPLINE_LIMIT = 4096, CLIPLINE_MINIMUM = 768, CLIPLINE_BYTES = 18 };
 static clipline_t *lines;
 static uint16_t *line_objects;
+static uint32_t scratch_bytes;
 static int32_t line_capacity, line_peak;
 static uint32_t line_overflows;
 
@@ -34,6 +35,13 @@ void build_bind_clipscratch(void *memory, uint32_t bytes)
  lines = memory;
  line_objects = (uint16_t *)(void *)(lines + count);
  line_capacity = (int32_t)count;
+ scratch_bytes = count * CLIPLINE_BYTES;
+}
+
+void *world_clip_scratch(uint32_t *bytes)
+{
+ *bytes = lines ? scratch_bytes : 0u;
+ return lines;
 }
 
 uint32_t build_clipline_peak(void) { return (uint32_t)line_peak; }

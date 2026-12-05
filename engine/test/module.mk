@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: MIT
+# B64_SHARP=1 (measurement builds): play and trace scenes draw with the
+# TEXTURES option SHARP (engine/test/trace.c), the front end's absent.
+COMMON += $(if $(filter 1,$(B64_SHARP)),-DB64_SHARP=1)
 # engine/test: map scenes (the loader hook and the posed-camera frame) and
 # game trace scenes (route version 3, engine/test/trace.c); split.c is code
-# unit `split`'s match start.
-B64_SOURCES += engine/test/scene3d.c engine/test/trace.c engine/test/split.c engine/test/statlog.c
+# unit `split`'s match start; init_route.c and init_play.c the route's and
+# the game's checks at boot (code unit `init`).
+B64_SOURCES += engine/test/scene3d.c engine/test/trace.c engine/test/split.c engine/test/statlog.c engine/test/init_route.c \
+ engine/test/init_play.c
 # B64_GAME names the game the build links: empty for none, `test` for the
 # engine's synthetic test game (B64_TEST=1 builds only), or a game tree whose
 # game/NAME/module.mk adds its sources under ifeq ($(B64_GAME),NAME). A

@@ -40,6 +40,7 @@ decode in place when it is stored compressed (section 4).
 | 38 | B64U UI section: front-end look and message lines (`n64_pack.py --ui`) | game scene boot, resident (engine/ui's own 8 KiB buffer; 1,104 B for Blood) | as used (fixed buffer) | `n64-ui.md` |
 | 256 + 2m | map m core | map load, `map` row | compressed | `n64-map.md` |
 | 257 + 2m | map m game records | map load, `map` row, handed to `game_map_start` | compressed | `n64-map.md` 5 |
+| 0x4000 + m | map m static lists (`n64_pack.py --lists`; `B64_BAKE=1`, the default, architecture D25) | header and directory at map load (`map` row); a sector's stream by byte range when the flood reaches it, into the lists cache (`lists` row) | as used (each sector's stream compressed) | section 7 |
 
 "Compressed" means: stored compressed when the stream, rounded up to 16,
 is smaller than the section rounded up to 16 (`n64_pack.compressible`
@@ -122,6 +123,12 @@ the engine's rules (`lz.decode`) before it writes the pack.
 The map core's margin borrows the free `map` row after the core's own
 bytes (`engine/res/map.c`), where the sprite table, side tables and
 scratch are allocated next; every other caller allocates `room`.
+
+The renderer's static lists (section 7) decode a sector's stream in parts,
+one per frame within the frame end's time budget (`b64_lz_begin`,
+`b64_lz_run`: whole sequences until a stated number of raw bytes is out;
+the checks and results are those of `b64_lz_decode`, which is the same
+decode run to the end).
 
 Tests: `make lz-unit` (`tools/restab/lz_tests.py` against
 `engine/res/test/lz-test.c`): round trips over every coding path, every
@@ -207,6 +214,49 @@ with the shareware pack; `test/run/campaign.sh --data-set shareware` runs
 its smoke. `tools/build.py` runs the cook and the ROM build for either data
 set (`docs/BUILDING.md`).
 
+**The two-cart set** (user, 2026-12-02; `tools/cook/carts.py`): Blood ships
+as two carts, `--cart blood` (blood.ini episodes 1-5: E1-E4, BloodBath
+bb1-bb8 and dm1-dm3; 45 maps) and `--cart pp-cp` (blood.ini episode 6 Post
+Mortem, CRYPTIC.INI episodes 1-2: cp01-cp09, cpsl, cpbb01-cpbb04; 23 maps):
+
+```
+python3 -m tools.cook.n64_pack --cart blood|pp-cp --tiles all --game --sound --ui --art effect=rows:1 -o PACK
+```
+
+Each pack holds its maps (`--maps` defaults to them and may name no
+other), and with `--tiles all` the cart's closure instead of the whole
+game: the tile sets its maps use, each whole (Blood's cart: set 0 only; its
+TDIR, TMET and MDIR of set 1 are absent, as in the shareware; leaving out
+tiles of a used set that only the other cart's maps name failed: the game
+draws tile 2635 at the end of E4M8, `tools/cook/carts.py`). The masks of its sets, the CD tracks its
+maps name (Plasma Pak & Cryptic Passage: 2, 3, 5-9; track 4 is E1-E4's
+only), the UI section with its look and cart id (`n64-ui.md` 2, 3).
+Kept whole on both: every sound effect (the game names most effect ids in
+its code and map records, which the cook cannot see; SEQ and QAV frames
+name 76,128 of the 10,931,296 sample bytes), the voxel models, the game
+resources and both INI files (the level table is the same on both carts;
+the front end hides the episodes whose maps are not in the pack). A
+resource the game asks for and the pack lacks is logged (`res-miss: tile
+T of set S` and `play-res: absent_tiles=N`, engine/res/tilecache.c;
+`res-miss: music track T`, engine/snd), and the campaign scenes fail on
+it (`test/run/campaign.py --cart`; its control: `--break
+absent-weapons`). The ROMs: `test/run/ship.sh OUTDIR` (cart 1
+`build64-blood-<sha>.z64`, cart 2 `build64-blood-pp-cp-<sha>.z64`, the
+shareware). Measured at m8-cartsplit (cart bytes; the whole campaign as
+merge set 14 cooked it):
+
+| Class | Whole campaign | Blood | Plasma Pak & Cryptic Passage |
+|---|---:|---:|---:|
+| art (TEXL, TDIR, TMET, TPAL, B64M) | 21,469,904 | 18,217,168 | 21,164,192 |
+| masks (MBIT, MDIR) | 2,454,400 | 2,351,152 | 2,454,400 |
+| sound effects | 10,963,024 | 10,963,024 | 10,963,024 |
+| music | 12,069,440 | 12,069,440 | 11,050,848 |
+| maps (cores, records, MAPS) | 3,875,792 | 2,313,264 | 1,562,576 |
+| game resources, UI, TABL | 282,288 | 282,320 | 282,336 |
+| pack | 51,118,704 | 46,199,040 | 47,479,072 |
+| cart end (2 MiB + pack) | 53,215,856 | 48,296,192 | 49,576,224 |
+| free of 64 MiB | 13,893,008 | 18,812,672 | 17,532,640 |
+
 ## 6. Measured (Blood 1.21 data, 2026-11-18)
 
 Whole campaign, bytes as used and stored (cart bytes are the stored bytes
@@ -234,3 +284,71 @@ Pack 57,287,808 bytes (158 sections, file table 3,824); at ROM offset 2 MiB the 
 at 59,384,960 of 67,108,864 (7,723,904 free). Before compression and the
 shared mask bitmaps: 66,649,216 bytes, ending at 68,746,368 (1,637,504 past
 the cart).
+
+## 7. Static lists (architecture D25)
+
+Section 0x4000 + m holds the static lists of map m (its index in the map
+directory: the core's id is 256 + 2m), written by `n64_pack.py --lists`
+(`tools/cook/n64_lists.py`) and read by builds with `B64_BAKE=1`, the
+default since merge set 15 (`engine/render/bake.c`, `bake_unit.c`; the
+cache is the `lists` row, 128 KiB). A map without the section draws
+every sector today's way.
+
+Which sectors: rule B of the static split, from the map data (no motion
+field of `src-map.md` 8.4, 9.3, 9.5, no point carried or moved by a
+marker). Their lists are the engine's own bake: the cook builds the engine
+for the host with `BAKE_COOK=1` (`make host B64_BAKE=1 BAKE_COOK=1
+BAKE_MAPS=...`, the rule-B table generated by `n64_lists.py
+--ruleb-header`) against the pack without the lists sections, loads each
+map in it (`B64_GAME=blood`, so the world is the one the game starts) and
+bakes every rule-B sector (`B64_BAKE_DUMP`): floors and ceilings (not
+parallaxed, not linked), one-sided walls and the upper and lower parts of
+two-sided walls whose neighbour's heights never move, opaque and filtered,
+cut as today's path cuts them in texture space, relative to the sector's
+origin, grouped by key (the fields read live: picture, shade, palette,
+panning, uv flags) and piece into chunks of at most 32 vertices and 32
+triangles for `plat/n64/rsp_bakedraw.S`. A sector the bake refuses (over
+48 keys or 96 sub-lists, a polygon of more than 32 triangles, coordinates
+out of range) has no lists.
+
+A floor or ceiling is baked with the u, v terms the draw takes
+(`flats.c` `flat_setup`, shared by `r_flat_draw` and `r_flat_bake`). Until
+M8 M64Render the bake left the divisions of relative alignment (stat bit
+6) and of non-power-of-two sizes unset, and such flats were baked with
+the last drawn flat's: E1M1's coffin lid 9 (tile 346, stat 64) drew as one
+colour until the camera stood on it (`test/scenes/m8-bakedflat-e1m1.route`).
+Packs cooked before that commit carry those lists and must be cooked again.
+
+Layout, big endian:
+
+| Offset | Type | Field |
+|---:|---|---|
+| 0 | 4 bytes | `B64L` |
+| 4 | u32 | version = 1 |
+| 8 | u32 | sectors of the map (the reader refuses another count) |
+| 12 | u32 | walls of the map (likewise) |
+| 16 | u32 x 2 x sectors | per sector: the offset of its stream from the section's first byte (a multiple of 16; 0: no lists), then its stored bytes << 16 \| room / 16 |
+
+The streams follow, each padded with zeros to 16, in the map's flood
+order: breadth first through two-sided walls from the start sector, then
+from each sector not reached. A stream is the pack's LZ (section 4) of the
+sector's raw bytes: a 16-byte prefix (chunk bytes / 16, sector, 8 zero
+bytes) and the sector's allocation as the cart's cache holds it: the chunks,
+then the record (`rec_t`: origin, bounds, counts and the two hashes the
+cart checks, of the sector's geometry and of the texture fields the lists
+hold), its keys, sub-lists, per wall its key and parts, per chunk its
+bytes (`engine/render/bakeint.h`). A sector's read is one request of its
+stored bytes rounded up to 16 to the end of `room` bytes of the cache, then
+decoded in place in parts at frame ends (section 4); lists whose record
+does not match the sector, or whose hashes or key pictures do not match
+the world, are dropped and the sector is drawn today's way.
+
+Measured (BakeFix3, 2026-12-02, Blood 1.21 data, the 68-map campaign
+pack with `--lists`, 98 s with warm caches; the cook's output is the same
+on every run): 18,005 sectors listed, raw 27,706,096 bytes, streams
+11,740,239 bytes, sections 12,054,768 bytes (cp09 558,304 largest, dm3
+13,776 smallest; cp03 290,064, cp05 263,680, e4m5 178,544, e6m9 80,400,
+e1m1 70,432). Per cart of the two-cart set: E1-E4, BloodBath and DM1-3
+(45 maps) 6,765,200 bytes; Post Mortem and Cryptic Passage (23 maps)
+5,289,568 bytes. The whole campaign pack with every map's lists is
+63,221,120 bytes and ends at 65,318,272 of the 67,108,864-byte cart.

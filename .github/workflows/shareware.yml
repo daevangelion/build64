@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  LIBDRAGON_REV: dde6197a28aaa26b721685bfd5f2eabd32e89aa5
+  LIBDRAGON_REV: 87ae4713d92227df32d9fee8fe2637786bd827c4
   TOOLCHAIN_SHA256: fac8e6572493a66468b7d45df41b042f90b1a630ec96aa218bd5fb1f320a0a4d
   INSTALLER_SHA256: b0b07c03dd86b9776dc98b3df7d08d97b904bd8763ce3b34dc22a4219314a485
 
@@ -31,8 +31,9 @@ jobs:
 
       - name: Host packages
         run: |
+          # gcc-multilib: the cook's static lists are baked by the engine's host build (-m32; tools/build.py)
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential ca-certificates git make python3 python3-venv
+          sudo apt-get install -y --no-install-recommends build-essential ca-certificates gcc-multilib git make python3 python3-venv
 
       - name: Toolchain and SDK cache
         id: sdk-cache
@@ -73,9 +74,19 @@ jobs:
       - name: Provenance check
         run: make provcheck
 
+      - name: Cook venv cache
+        uses: actions/cache@v4
+        with:
+          # the pinned packages only; the cook's caches (content/) are made fresh by every run
+          path: |
+            ~/work/build64/venv-cook
+            !~/work/build64/venv-cook/content
+          key: venv-cook-${{ runner.os }}-ubuntu-24.04-${{ hashFiles('tools/requirements-cook.txt') }}
+
       - name: ROM
         run: |
-          # the cook runs in a venv from tools/requirements-cook.txt with a fixed OpenBLAS kernel (tools/build.py)
+          # the cook runs in a venv from tools/requirements-cook.txt with a fixed OpenBLAS kernel and bakes the
+          # static lists with the engine's host build (needs the SDK above and gcc-multilib) (tools/build.py)
           python3 tools/build.py --input "$HOME/work/build64/data/blood-sw" --out "$HOME/rom/build64.z64" --jobs "$(nproc)"
 
       - name: Package (the ROM only with the original installer)

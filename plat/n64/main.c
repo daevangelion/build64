@@ -8,13 +8,23 @@
 #include "b64/code.h"
 #include "b64/gpu.h"
 #include "b64/snd.h"
+#include "b64/net.h"
 #include "engine/core/sys.h"
 #include "engine/core/log.h"
 #include "engine/core/frame.h"
 #include "route_blob.h"
 #include "plat/n64/harness.h"
+#include "engine/ui/online.h"
 #include "build_id.h"
 extern void sys_surfaces_check(void);
+/* The front end's JOIN SERVER (engine/ui/online.h): the SummerCart64's
+ * registers answer after their unlock (plat/n64/net.c does the same at the
+ * link's open; a cart without the SC64 ignores the writes). */
+int sys_net_link(void)
+{
+ io_write(0x1FFF0010u,0); io_write(0x1FFF0010u,0x5F554E4Cu); io_write(0x1FFF0010u,0x4F434B5Fu);
+ return io_read(0x1FFF000Cu)==0x53437632u;   /* "SCv2" */
+}
 int main(void)
 {
  uint16_t *pixels=NULL; b64_route_t route; uint32_t tick=0; b64_pace_t pace;
@@ -38,9 +48,14 @@ int main(void)
   * between them), then one render of the latest state. */
  b64_pace_begin(&pace,sys_time_us());
  for(;;) {
-  uint32_t due,flags=0,drawn;
+  uint32_t due,flags=0,drawn,online;
   b64_io_pump();
   b64_snd_pump();
+  /* Online play: the link pumped and the frames applied every pass (the
+   * SC64's USB-pending bit read every pass); one draw per client tick. */
+  online=b64_front_pass();
+  if(!online)b64_net_pump();
+  if(online&B64_SCENE_RESTART)b64_pace_restart(&pace,sys_time_us());
   due=b64_pace_due(&pace,sys_time_us(),b64_scene_batch());
   if(!due)continue;
   while(due--) {
@@ -52,7 +67,9 @@ int main(void)
     else if(route.probe==B64_PROBE_POOL) {
      mem_limit(B64_MEM_state,B64_BYTES_state-1u);
      (void)b64_mem_alloc(B64_MEM_state,B64_BYTES_state);
-    } else if(route.probe==B64_PROBE_HIGHMEM || route.probe==B64_PROBE_HEAP)sys_test_probe(route.probe);
+    } else if(route.probe==B64_PROBE_HIGHMEM || route.probe==B64_PROBE_HEAP || route.probe==B64_PROBE_CHECK ||
+              route.probe>=B64_PROBE_NULL_LOAD)
+     sys_test_probe(route.probe);
    }
    b64_eng_tick(b64_route_tick(&route,tick++)); sys_heap_check();
    flags=b64_scene_after();

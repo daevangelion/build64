@@ -48,6 +48,11 @@ typedef struct {
  uint32_t dir_room, meta_room, count, tileset, variants, variant;
  int booted, bound, borrowed;
  b64_file_t texels;
+ /* A custom map's overlay (docs/formats/n64-custom.md): its tiles' texels
+  * (size 0: none) at directory offsets from ext_base = TEXL padded to 16;
+  * gen: b64_pack_overlay_gen at the bind. */
+ b64_file_t ext;
+ uint32_t ext_base, gen;
  block_t *blocks; uint16_t *buckets;
  uint32_t *tlut_key, *tlut_frame;
  uint32_t arena_bytes, frame;

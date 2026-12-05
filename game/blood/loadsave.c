@@ -8,6 +8,7 @@
 #include "blood.h"
 #include "config.h"
 #include "db.h"
+#include "droppack.h"
 #include "gameutil.h"
 #include "globals.h"
 #include "levels.h"
@@ -51,14 +52,25 @@
  *     gProfile, gPlayer (8 x 1688, the three pointers as NULL). Triggers:
  *     gBusyCount, gBusy (16 x 128), basePath (4 x kMaxXSectors). Warp:
  *     gStartZone (8 x 16), gUpperLink, gLowerLink (2 x numsectors each).
- *     Weapon: nothing.
+ *     Weapon: nothing. Drop packs (droppack.h), in a match only (single
+ *     player streams are as before the option): the option (4), and while
+ *     it is on the packs (kDropPackMax records).
  *   The tail, from gSaveTailOffset: the event queue, its count (4) and per
  *     event its time (4) and record (EVENT, 8) in leaving order. The
  *     reference writes the events before the bucket tables; here they are
  *     last, the only part whose length depends on the state.
  * No pointer is in the stream, so equal states give equal bytes whatever
  * the resources' and tables' addresses. E1M1 with a pool of 2048: the tail
- * at offset 372,857. game_load reads the same order. */
+ * at offset 372,857. game_load reads the same order.
+ *
+ * game_save_tables names six of these tables, whose free records a save
+ * need not keep (build-world.md "Free slots and saved games"), in stream
+ * order: sprite (keep sectnum and statnum), xsprite, xvel, yvel, zvel,
+ * gSpriteHit. Each is one array of whole records by slot. A sprite slot is
+ * free when its statnum is MAXSTATUS (xvel, yvel and zvel too); an
+ * extension record (and its hit record) when it is on the free list
+ * (dbXSpriteFreeMap). SaveTablesLayout computes the six offsets from the
+ * map's counts; every save checks them against the stream (SaveMark). */
 enum { kStreamWrite, kStreamRead };
 static int nStreamMode;
 static const uint8_t *pStream;
@@ -66,6 +78,92 @@ static uint32_t nStreamPos, nStreamSize;
 static void (*pStreamSink)(const uint8_t *, uint32_t, void *);
 static void *pStreamSinkCtx;
 uint32_t gSaveTailOffset;
+
+enum { kSaveSprite, kSaveXSprite, kSaveXvel, kSaveYvel, kSaveZvel, kSaveHit, kSaveTables };
+static uint32_t saveLayout[kSaveTables];
+uint32_t SeqLoadSave_Size(void);
+
+static void SaveTablesLayout(uint32_t *pOffset)
+{
+    uint32_t n = sizeof(gGameOptions)+sizeof(sector[0])*numsectors+sizeof(wall[0])*numwalls;
+    pOffset[kSaveSprite] = n;
+    n += sizeof(sprite[0])*build_spritepool+sizeof(Numsprites)+sizeof(randomseed)+sizeof(build_wrandstate)
+        + sizeof(headspritesect[0])*(numsectors+1)+sizeof(headspritestat[0])*(MAXSTATUS+1)
+        + (sizeof(prevspritesect[0])+sizeof(nextspritesect[0])+sizeof(prevspritestat[0])+sizeof(nextspritestat[0]))*build_spritepool;
+    n += sizeof(qsector_filler[0])*numsectors+sizeof(qsprite_filler[0])*kMaxSprites
+        + sizeof(gVisibility)+sizeof(gFrameClock)+sizeof(gFrameTicks)+sizeof(gFrame)+sizeof(gLevelTime)+sizeof(gPaused)
+        + sizeof(gbAdultContent)+sizeof(baseWall[0])*gBaseWallCount+sizeof(baseSprite[0])*kMaxSprites
+        + (sizeof(baseFloor[0])+sizeof(baseCeil[0]))*kMaxXSectors+(sizeof(velFloor[0])+sizeof(velCeil[0]))*numsectors
+        + sizeof(gHitInfo)+sizeof(byte_1A76C6)+sizeof(byte_1A76C8)+sizeof(byte_1A76C7)+sizeof(gStatCount[0])*(kMaxStatus+1)
+        + sizeof(nextXSprite[0])*kMaxXSprites+sizeof(nextXWall[0])*kMaxXWalls+sizeof(nextXSector[0])*kMaxXSectors;
+    pOffset[kSaveXSprite] = n;
+    n += sizeof(XSPRITE)*kMaxXSprites+sizeof(XWALL)*kMaxXWalls+sizeof(XSECTOR)*kMaxXSectors;
+    pOffset[kSaveXvel] = n;
+    n += sizeof(xvel[0])*kMaxSprites;
+    pOffset[kSaveYvel] = n;
+    n += sizeof(yvel[0])*kMaxSprites;
+    pOffset[kSaveZvel] = n;
+    n += sizeof(zvel[0])*kMaxSprites+sizeof(gMapRev)+sizeof(gSongId)+sizeof(gSkyCount)+SeqLoadSave_Size();
+    pOffset[kSaveHit] = n;
+}
+
+int32_t game_save_tables(game_save_table_t *out, int32_t max)
+{
+    uint32_t offset[kSaveTables];
+    SaveTablesLayout(offset);
+    dbXSpriteFreeMap();
+    int32_t n = 0;
+    for (; n < kSaveTables && n < max; n++)
+    {
+        game_save_table_t *t = &out[n];
+        memset(t, 0, sizeof(*t));
+        t->offset = offset[n];
+        switch (n)
+        {
+        case kSaveSprite:
+            t->record_bytes = sizeof(sprite[0]);
+            t->count = build_spritepool;
+            t->nkeep = 2;
+            t->keep[0].off = offsetof(spritetype, sectnum);
+            t->keep[0].len = sizeof(sprite[0].sectnum);
+            t->keep[1].off = offsetof(spritetype, statnum);
+            t->keep[1].len = sizeof(sprite[0].statnum);
+            break;
+        case kSaveXSprite:
+            t->record_bytes = sizeof(XSPRITE);
+            t->count = kMaxXSprites;
+            break;
+        case kSaveHit:
+            t->record_bytes = sizeof(SPRITEHIT);
+            t->count = kMaxXSprites;
+            break;
+        default: /* xvel, yvel, zvel */
+            t->record_bytes = sizeof(xvel[0]);
+            t->count = build_spritepool;
+            break;
+        }
+    }
+    return n;
+}
+
+int32_t game_save_free(int32_t table, int32_t record)
+{
+    switch (table)
+    {
+    case kSaveSprite: case kSaveXvel: case kSaveYvel: case kSaveZvel:
+        return record >= 0 && record < build_spritepool && sprite[record].statnum == MAXSTATUS;
+    case kSaveXSprite: case kSaveHit:
+        return record > 0 && record < kMaxXSprites && dbXSpriteIsFree(record);
+    }
+    return 0;
+}
+
+/* The stream reached table nTable: it must be where SaveTablesLayout says. */
+static UNIT_CODE(gsave) void SaveMark(int nTable)
+{
+    if (nStreamPos != saveLayout[nTable])
+        ThrowError("Save table %d at offset %u, layout %u", nTable, (unsigned)nStreamPos, (unsigned)saveLayout[nTable]);
+}
 
 UNIT_CODE(gsave) void LoadSave_Read(void *pData, int nSize)
 {
@@ -188,6 +286,8 @@ static UNIT_CODE(gsave) void WorldLoadSave(bool bWrite)
 #define io(p, n) WorldIO(bWrite, (p), (int)(n))
     io(sector, sizeof(sector[0])*numsectors);
     io(wall, sizeof(wall[0])*numwalls);
+    if (bWrite)
+        SaveMark(kSaveSprite);
     io(sprite, sizeof(sprite[0])*build_spritepool);
     io(&Numsprites, sizeof(Numsprites));
     io(&randomseed, sizeof(randomseed));
@@ -341,21 +441,48 @@ static UNIT_CODE(gsave) void MyLoadSave_Save(void)
     LoadSave_Write(nextXSprite, sizeof(nextXSprite[0])*kMaxXSprites);
     LoadSave_Write(nextXWall, sizeof(nextXWall[0])*kMaxXWalls);
     LoadSave_Write(nextXSector, sizeof(nextXSector[0])*kMaxXSectors);
+    SaveMark(kSaveXSprite);
     XSpriteWrite();
     XWallWrite();
     XSectorWrite();
+    SaveMark(kSaveXvel);
     LoadSave_Write(xvel, kMaxSprites*sizeof(xvel[0]));
+    SaveMark(kSaveYvel);
     LoadSave_Write(yvel, kMaxSprites*sizeof(yvel[0]));
+    SaveMark(kSaveZvel);
     LoadSave_Write(zvel, kMaxSprites*sizeof(zvel[0]));
     LoadSave_Write(&gMapRev, sizeof(gMapRev));
     LoadSave_Write(&gSongId, sizeof(gSongId));
     LoadSave_Write(&gSkyCount, sizeof(gSkyCount));
 }
 
+/* Drop packs: after the options (MyLoadSave), so the loader knows the mode. */
+static UNIT_CODE(gsave) void DropPackLoadSave_Save(void)
+{
+    if (gGameOptions.nGameType == kGameTypeSinglePlayer)
+        return;
+    LoadSave_Write(&gDropPacks->bOn, sizeof(gDropPacks->bOn));
+    if (gDropPacks->bOn)
+        LoadSave_Write(gDropPacks->pack, sizeof(gDropPacks->pack));
+}
+
+static UNIT_CODE(gsave) void DropPackLoadSave_Load(void)
+{
+    if (gGameOptions.nGameType == kGameTypeSinglePlayer)
+        return;
+    LoadSave_Read(&gDropPacks->bOn, sizeof(gDropPacks->bOn));
+    if (gDropPacks->bOn)
+        LoadSave_Read(gDropPacks->pack, sizeof(gDropPacks->pack));
+    else
+        memset(gDropPacks->pack, 0, sizeof(gDropPacks->pack));
+}
+
 static UNIT_CODE(gsave) void SaveAll(void)
 {
+    SaveTablesLayout(saveLayout);
     MyLoadSave_Save();
     SeqLoadSave_Save();
+    SaveMark(kSaveHit);
     ActorLoadSave_Save();
     AILoadSave_Save();
     EndGameLoadSave_Save();
@@ -365,6 +492,7 @@ static UNIT_CODE(gsave) void SaveAll(void)
     TriggersLoadSave_Save();
     WarpLoadSave_Save();
     WeaponLoadSave_Save();
+    DropPackLoadSave_Save();
     gSaveTailOffset = nStreamPos;
     EventQLoadSave_SaveQueue();
 }
@@ -382,6 +510,7 @@ static UNIT_CODE(gsave) int LoadAll(void)
     TriggersLoadSave_Load();
     WarpLoadSave_Load();
     WeaponLoadSave_Load();
+    DropPackLoadSave_Load();
     EventQLoadSave_LoadQueue();
     /* The reference's LoadGame after its loaders: each player's dude
      * table from his life mode and his profile's skill (Handicap).

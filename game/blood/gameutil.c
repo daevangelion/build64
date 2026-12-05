@@ -682,20 +682,22 @@ int VectorScan(spritetype *pSprite, int nOffset, int nZOffset, int dx, int dy, i
                 if (nSprite < 0)
                     return 1;
             }
-            nLink = sprite[nSprite].owner & 0x3fff;
+            const spritetype *pMarker = warpMarker(nSprite);
+            nLink = pMarker->owner & 0x3fff;
+            const spritetype *pLink = warpMarker(nLink);
             gHitInfo.hitsect = gHitInfo.hitwall = gHitInfo.hitsprite = -1;
-            x1 = gHitInfo.hitx + sprite[nLink].x - sprite[nSprite].x;
-            y1 = gHitInfo.hity + sprite[nLink].y - sprite[nSprite].y;
-            z1 = gHitInfo.hitz + sprite[nLink].z - sprite[nSprite].z;
+            x1 = gHitInfo.hitx + pLink->x - pMarker->x;
+            y1 = gHitInfo.hity + pLink->y - pMarker->y;
+            z1 = gHitInfo.hitz + pLink->z - pMarker->z;
             if (pAdjustedRORPos && nRange) // only adjust if vector has range limit
             {
-                pAdjustedRORPos->x = pAdjustedRORPos->x + sprite[nLink].x - sprite[nSprite].x;
-                pAdjustedRORPos->y = pAdjustedRORPos->y + sprite[nLink].y - sprite[nSprite].y;
-                pAdjustedRORPos->z = pAdjustedRORPos->z + sprite[nLink].z - sprite[nSprite].z;
+                pAdjustedRORPos->x = pAdjustedRORPos->x + pLink->x - pMarker->x;
+                pAdjustedRORPos->y = pAdjustedRORPos->y + pLink->y - pMarker->y;
+                pAdjustedRORPos->z = pAdjustedRORPos->z + pLink->z - pMarker->z;
             }
             pos = (vec3_t){ x1, y1, z1 };
             hitData.xyz.z = gHitInfo.hitz;
-            HitscanOrMiss(&pos, sprite[nLink].sectnum,
+            HitscanOrMiss(&pos, pLink->sectnum,
                 dx, dy, dz << 4, &hitData, CLIPMASK1);
             gHitInfo.hitsect = hitData.sect;
             gHitInfo.hitwall = hitData.wall;
@@ -749,12 +751,12 @@ void GetZRange(spritetype *pSprite, int *ceilZ, int *ceilHit, int *floorZ, int *
         }
         if (gUpperLink[nSector] >= 0)
         {
-            int nSprite = gUpperLink[nSector];
-            int nLink = sprite[nSprite].owner & 0x3fff;
-            getzrange(pSprite->x+sprite[nLink].x-sprite[nSprite].x, pSprite->y+sprite[nLink].y-sprite[nSprite].y,
-                pSprite->z+sprite[nLink].z-sprite[nSprite].z, sprite[nLink].sectnum, &nTemp1, &nTemp2, (int32_t*)floorZ, (int32_t*)floorHit,
+            const spritetype *pMarker = warpMarker(gUpperLink[nSector]);
+            const spritetype *pLink = warpMarker(pMarker->owner & 0x3fff);
+            getzrange(pSprite->x+pLink->x-pMarker->x, pSprite->y+pLink->y-pMarker->y,
+                pSprite->z+pLink->z-pMarker->z, pLink->sectnum, &nTemp1, &nTemp2, (int32_t*)floorZ, (int32_t*)floorHit,
                 nDist, nMask);
-            *floorZ -= sprite[nLink].z - sprite[nSprite].z;
+            *floorZ -= pLink->z - pMarker->z;
         }
     }
     if (((*ceilHit) & 0xc000) == 0x4000)
@@ -764,12 +766,12 @@ void GetZRange(spritetype *pSprite, int *ceilZ, int *ceilHit, int *floorZ, int *
             *ceilZ = 0x80000000;
         if (gLowerLink[nSector] >= 0)
         {
-            int nSprite = gLowerLink[nSector];
-            int nLink = sprite[nSprite].owner & 0x3fff;
-            getzrange(pSprite->x+sprite[nLink].x-sprite[nSprite].x, pSprite->y+sprite[nLink].y-sprite[nSprite].y,
-                pSprite->z+sprite[nLink].z-sprite[nSprite].z, sprite[nLink].sectnum, (int32_t*)ceilZ, (int32_t*)ceilHit, &nTemp1, &nTemp2,
+            const spritetype *pMarker = warpMarker(gLowerLink[nSector]);
+            const spritetype *pLink = warpMarker(pMarker->owner & 0x3fff);
+            getzrange(pSprite->x+pLink->x-pMarker->x, pSprite->y+pLink->y-pMarker->y,
+                pSprite->z+pLink->z-pMarker->z, pLink->sectnum, (int32_t*)ceilZ, (int32_t*)ceilHit, &nTemp1, &nTemp2,
                 nDist, nMask);
-            *ceilZ -= sprite[nLink].z - sprite[nSprite].z;
+            *ceilZ -= pLink->z - pMarker->z;
         }
     }
     pSprite->cstat = bakCstat;
@@ -791,12 +793,12 @@ void GetZRangeAtXYZ(int x, int y, int z, int nSector, int *ceilZ, int *ceilHit, 
         }
         if (gUpperLink[nSector] >= 0)
         {
-            int nSprite = gUpperLink[nSector];
-            int nLink = sprite[nSprite].owner & 0x3fff;
-            getzrange(x+sprite[nLink].x-sprite[nSprite].x, y+sprite[nLink].y-sprite[nSprite].y,
-                z+sprite[nLink].z-sprite[nSprite].z, sprite[nLink].sectnum, &nTemp1, &nTemp2, (int32_t*)floorZ, (int32_t*)floorHit,
+            const spritetype *pMarker = warpMarker(gUpperLink[nSector]);
+            const spritetype *pLink = warpMarker(pMarker->owner & 0x3fff);
+            getzrange(x+pLink->x-pMarker->x, y+pLink->y-pMarker->y,
+                z+pLink->z-pMarker->z, pLink->sectnum, &nTemp1, &nTemp2, (int32_t*)floorZ, (int32_t*)floorHit,
                 nDist, nMask);
-            *floorZ -= sprite[nLink].z - sprite[nSprite].z;
+            *floorZ -= pLink->z - pMarker->z;
         }
     }
     if (((*ceilHit) & 0xc000) == 0x4000)
@@ -806,12 +808,12 @@ void GetZRangeAtXYZ(int x, int y, int z, int nSector, int *ceilZ, int *ceilHit, 
             *ceilZ = 0x80000000;
         if (gLowerLink[nSector] >= 0)
         {
-            int nSprite = gLowerLink[nSector];
-            int nLink = sprite[nSprite].owner & 0x3fff;
-            getzrange(x+sprite[nLink].x-sprite[nSprite].x, y+sprite[nLink].y-sprite[nSprite].y,
-                z+sprite[nLink].z-sprite[nSprite].z, sprite[nLink].sectnum, (int32_t*)ceilZ, (int32_t*)ceilHit, &nTemp1, &nTemp2,
+            const spritetype *pMarker = warpMarker(gLowerLink[nSector]);
+            const spritetype *pLink = warpMarker(pMarker->owner & 0x3fff);
+            getzrange(x+pLink->x-pMarker->x, y+pLink->y-pMarker->y,
+                z+pLink->z-pMarker->z, pLink->sectnum, (int32_t*)ceilZ, (int32_t*)ceilHit, &nTemp1, &nTemp2,
                 nDist, nMask);
-            *ceilZ -= sprite[nLink].z - sprite[nSprite].z;
+            *ceilZ -= pLink->z - pMarker->z;
         }
     }
 }

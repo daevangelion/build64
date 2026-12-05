@@ -61,6 +61,7 @@ uint32_t b64_unit_mapload(uint32_t op)
  case MAPLOAD_OP_MAP: c->map=mapload_map(c->name); return 0;
  case MAPLOAD_OP_GAME_MAP: mapload_game_map(c->name,c->out); return 0;
  case MAPLOAD_OP_TILES_BIND: mapload_tiles_bind(c->tileset); return 0;
+ case MAPLOAD_OP_OVERLAY: mapload_overlay(c->overlay); return 0;
  default: sys_error("mapload: operation %lu",(unsigned long)op);
  }
 }

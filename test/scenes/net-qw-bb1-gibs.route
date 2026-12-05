@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# Online test client (docs/design/net-qw.md 11.2 budget): the oracle's
+# bb1-dm4-gibs session inputs (the autopilot closing in with TNT and napalm),
+# clipped to the first 1,000 ticks (2,720 runs in all); each client plays
+# its slot's. Without the oracle's weapon gifts the players hold only what
+# they pick up.
+scene net-qw-bb1-gibs
+start boot
+map bb1
+ticks 1000
+seed 0
+game blood play input mp/bb1-dm4-gibs/input-p0.txt
+input 1 mp/bb1-dm4-gibs/input-p1.txt
+input 2 mp/bb1-dm4-gibs/input-p2.txt
+input 3 mp/bb1-dm4-gibs/input-p3.txt
+match bloodbath 4 skill 2 monsters 0 weapons 2 items 1 respawn 0 ff 1 keys 0
+observe pools

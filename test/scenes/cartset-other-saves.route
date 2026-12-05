@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+# The two-cart set's save refusal (tools/cook/carts.py): run on one cart with
+# the medium the other cart's menu scene left (both slots its saves). The load
+# list shows both as OTHER CART and A loads nothing. Written by
+# test/run/menu-route.py other. Run on either cart's pack, with the other
+# cart's medium: ARES_FLASH_IN naming the image that scene's ARES_FLASH_OUT
+# wrote (ares), or its B64_SAVE_FILE (host):
+#   B64_GAME=blood ROUTE_PAD=4096 B64_PACK=<cart pack> ARES_EXPANSION_PAK=false
+#   test/run/scene.sh --ares -j 1 --checks test/run/m5-checks.py
+#   --checks test/run/menu-checks.py test/scenes/cartset-other-saves.route
+scene cartset-other-saves
+start boot
+map e1m1
+ticks 126
+seed 0
+game blood front
+observe pools
+observe front
+observe other-cart 2
+at 16 shot title
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x0400 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 43 shot load-slots
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 0 0
+at 51 shot slot0-chosen
+at 52 pad 0x0400 0 0
+at 54 pad 0x0000 0 0
+at 60 pad 0x8000 0 0
+at 62 pad 0x0000 0 0
+at 67 shot slot1-chosen
+at 98 pad 0x4000 0 0
+at 100 pad 0x0000 0 0
+at 106 pad 0x4000 0 0
+at 108 pad 0x0000 0 0
+at 113 shot back-at-title

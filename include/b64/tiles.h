@@ -52,6 +52,11 @@ typedef struct {
  uint32_t preloads, preload_refused, preload_refused_bytes, preload_bytes;
  /* b64_tile_keep since boot: calls, refusals; bytes the map keeps now. */
  uint32_t keeps, keep_refused, keep_bytes;
+ /* Since boot: look-ups of a tile the bound store lacks (format NONE) that
+  * has a picture (a source size): a tile the cook left off this cart
+  * (tools/cook/carts.py). Must stay 0; the first few are logged
+  * ("res-miss: tile"). */
+ uint32_t absent;
 } b64_tile_stats_t;
 /* Boot, after the pack is mounted: the lookup palettes and every table the
  * cache needs, from the `tiles` pool; the rest of the pool is the arena. */

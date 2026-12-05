@@ -20,11 +20,14 @@ static const uint8_t *fetch(uint32_t block,void *context)
 {
  masks_t *const mk=&masks_state;
  uint32_t slot=block%MASKS_SLOTS,at=block*B64_MASK_BLOCK,bytes=B64_MASK_BLOCK; b64_io_req_t r;
+ const b64_file_t *f=&mk->bits; uint32_t in=at;
  (void)context;
  if(mk->tag[slot]==block+1u)return mk->cache+slot*B64_MASK_BLOCK;
+ if(mk->ext.size && at>=mk->ext_base) { f=&mk->ext; in=at-mk->ext_base; }
  /* The section is padded to 16 bytes on the cart: the last block may be short. */
- if(bytes>pad16(mk->bits.size)-at)bytes=pad16(mk->bits.size)-at;
- memset(&r,0,sizeof(r)); r.dst=mk->cache+slot*B64_MASK_BLOCK; r.offset=b64_pack_rom(&mk->bits,at); r.size=bytes;
+ if(in>=pad16(f->size))sys_error("masks: block %lu past the bitmaps",(unsigned long)block);
+ if(bytes>pad16(f->size)-in)bytes=pad16(f->size)-in;
+ memset(&r,0,sizeof(r)); r.dst=mk->cache+slot*B64_MASK_BLOCK; r.offset=b64_pack_rom(f,in); r.size=bytes;
  mk->tag[slot]=0;
  while(b64_io_submit_first(&r)==B64_IO_SUBMIT_BUSY)b64_io_pump();
  if(r.state!=B64_IO_QUEUED)sys_error("masks: read rejected at %lu",(unsigned long)at);

@@ -33,7 +33,8 @@ STYLES = ("BANNER", "ITEM", "SELECT", "OFF", "DETAIL", "BUSY", "PROMPT", "MESSAG
 LAYOUT = ("PROMPT_Y", "BANNER_Y", "BANNER_W", "ITEM_X", "ITEM_Y", "ITEM_STEP", "ITEM_ROWS", "OPT_LABEL_X",
           "OPT_VALUE_X", "SLOT_Y", "SLOT_STEP", "SLOT_NUM_X", "SLOT_TEXT_X", "SLOT_DETAIL_DY", "NOTE_Y", "STAT_Y",
           "STAT_STEP", "STAT_LABEL_X", "STAT_VALUE_X", "STAT_PROMPT_Y", "BUSY_Y",
-          "MSG_X", "MSG_Y", "MSG_LINES", "MSG_TIME", "MSG_SHADE_TOP", "MSG_SHADE_STEP", "MSG_SHADE_SPREAD")
+          "MSG_X", "MSG_Y", "MSG_LINES", "MSG_TIME", "MSG_SHADE_TOP", "MSG_SHADE_STEP", "MSG_SHADE_SPREAD",
+          "TITLE_Y")
 STRINGS = (
     ("PRESS_START", "PRESS START"), ("MAIN", "MAIN MENU"), ("NEW_GAME", "NEW GAME"), ("LOAD_GAME", "LOAD GAME"),
     ("SAVE_GAME", "SAVE GAME"), ("OPTIONS", "OPTIONS"), ("RESUME", "RESUME"), ("QUIT", "QUIT TO TITLE"),
@@ -53,6 +54,22 @@ STRINGS = (
     ("TIME_LIMIT", "TIME LIMIT"), ("MINUTES", " MIN"), ("START", "START"), ("PLAYER", "PLAYER "),
     ("READY", "READY"), ("NO_PAD", "NO CONTROLLER"), ("MATCH_OVER", "MATCH OVER"), ("FRAGS", "FRAGS"),
     ("DEATHS", "DEATHS"), ("RED", "RED"), ("BLUE", "BLUE"), ("AGAIN", "START: AGAIN   B: QUIT"),
+    # the cart (n64-ui.md 2): its title line (LOOK_TITLES) and a save slot of another cart
+    ("TITLE", "BLOOD"), ("OTHER_CART", "OTHER CART"),
+    # the options TEXTURES and SCREEN EDGE (n64-ui.md 2)
+    ("TEXTURES", "TEXTURES"), ("SMOOTH", "SMOOTH"), ("SHARP", "SHARP"), ("EDGE", "SCREEN EDGE"),
+    # a save whose payload the store cannot hold (n64-save.md 3.1)
+    ("SAVE_TOO_LARGE", "SAVE TOO LARGE"),
+    # online play (docs/design/net-qw.md, D26): the main menu's entry, the PC's
+    # server screen, the online menu
+    ("JOIN_SERVER", "JOIN SERVER"), ("ADDRESS", "ADDRESS"), ("NAME", "NAME"), ("CONNECT", "CONNECT"),
+    ("DISCONNECT", "DISCONNECT"), ("ONLINE", "ONLINE"),
+    # the MULTIPLAYER screen's drop packs option (docs/specs/blood-droppack.md 2)
+    ("DROP_PACKS", "DROP PACKS"),
+    # the server browser (docs/specs/net-master.md 3)
+    ("BROWSER", "SERVER BROWSER"), ("REFRESH", "REFRESH"), ("SEARCHING", "SEARCHING..."),
+    ("NO_SERVERS", "NO SERVERS FOUND"), ("NO_REPLY", "NO REPLY"), ("OTHER_VERSION", "OTHER VERSION"),
+    ("PC_ONLY", "PC ONLY"), ("MS", " MS"),
 )
 STRING_MAX = 31
 
@@ -74,7 +91,16 @@ LOOK_PICTURES = {
 # The shareware's ART has no tile 2518: its title is 2046 (the gargoyle over
 # the BLOOD logo, 320x200), full screen like the menu picture (Main's choice).
 SHAREWARE_PICTURES = {**LOOK_PICTURES, "TITLE": (2046, 160, 100, 0, 0, VIEW, 10, 65536)}
-LOOKS = {"retail": LOOK_PICTURES, "shareware": SHAREWARE_PICTURES}
+# The two-cart set (tools/cook/carts.py): Blood's cart has no Plasma Pak, so
+# its title is the plain BLOOD logo 2046 of the base tile set (its only set);
+# the Plasma Pak and Cryptic Passage cart keeps 2518 (BLOOD WITH PLASMA)
+# with a title line naming Cryptic Passage.
+LOOKS = {"retail": LOOK_PICTURES, "shareware": SHAREWARE_PICTURES, "blood": SHAREWARE_PICTURES,
+         "pp-cp": LOOK_PICTURES}
+# Per look: the title screen's line (string TITLE) and its y (layout
+# TITLE_Y; -1: not drawn, the picture names the game).
+LOOK_TITLES = {"retail": ("BLOOD", -1), "shareware": ("BLOOD", -1), "blood": ("BLOOD", -1),
+               "pp-cp": ("CRYPTIC PASSAGE", 4)}
 # Styles: (font, shade, pal, flags, pulse amplitude, clock shift).
 LOOK_STYLES = {
     "BANNER": (1, -128, 0, SHADOW, 0, 0),
@@ -102,6 +128,7 @@ LOOK_LAYOUT = {
     "BUSY_Y": 180,
     "MSG_X": 1, "MSG_Y": 6, "MSG_LINES": 4, "MSG_TIME": 600,
     "MSG_SHADE_TOP": 48, "MSG_SHADE_STEP": 8, "MSG_SHADE_SPREAD": 64,
+    "TITLE_Y": -1,
 }
 
 
@@ -146,9 +173,10 @@ def width(record, text):
     return sum(drawn) + spacing * (len(drawn) - 1) if drawn else 0
 
 
-def build(tilesets, pictures=None, styles=None, layout=None, strings=STRINGS, specs=FONTS):
+def build(tilesets, pictures=None, styles=None, layout=None, strings=STRINGS, specs=FONTS, cart=0):
     """The section from tile sets ({num: tile with .width/.height} via .get)
-    and a look; raises ValueError for anything the cart could not draw."""
+    and a look; `cart` is the cart id of the header (0: the whole game or
+    the shareware); raises ValueError for anything the cart could not draw."""
     pictures = LOOK_PICTURES if pictures is None else pictures
     styles = LOOK_STYLES if styles is None else styles
     layout = LOOK_LAYOUT if layout is None else layout
@@ -198,7 +226,7 @@ def build(tilesets, pictures=None, styles=None, layout=None, strings=STRINGS, sp
         raise ValueError(f"UI section of {total} bytes, the driver holds {LIMIT}")
     head = HEADER.pack(b"B64U", VERSION, total, offsets["fonts"], len(specs), offsets["pictures"], len(PICTURES),
                        offsets["styles"], len(STYLES), offsets["layout"], len(LAYOUT), offsets["strings"],
-                       len(texts), 0)
+                       len(texts), cart)
     data = head + b"".join(_pad(b, 4) for b in (font_bytes, pics, sty, lay)) + table + body
     data = _pad(data, 16)
     assert len(data) == total
@@ -209,10 +237,18 @@ def build(tilesets, pictures=None, styles=None, layout=None, strings=STRINGS, sp
     return data, report
 
 
-def section(extract, look="retail"):
-    """The B64U section of the data extract (every tile set it has) with the
-    look's pictures."""
-    return build([extract.tileset(game).tiles for game in extract.games()], LOOKS[look])[0]
+def look_strings(look):
+    title, _ = LOOK_TITLES[look]
+    return tuple((name, title if name == "TITLE" else text) for name, text in STRINGS)
+
+
+def section(extract, look="retail", cart=0, games=None):
+    """The B64U section of the data extract (the tile sets `games`, default
+    every one it has) with the look's pictures and title, and the cart id."""
+    games = extract.games() if games is None else games
+    layout = {**LOOK_LAYOUT, "TITLE_Y": LOOK_TITLES[look][1]}
+    return build([extract.tileset(game).tiles for game in games], LOOKS[look], layout=layout,
+                 strings=look_strings(look), cart=cart)[0]
 
 
 def main(argv=None):
@@ -224,7 +260,8 @@ def main(argv=None):
     ns = ap.parse_args(argv)
     try:
         extract = Extract(ns.data)
-        data, report = build([extract.tileset(game).tiles for game in extract.games()], LOOKS[ns.look])
+        data, report = build([extract.tileset(game).tiles for game in extract.games()], LOOKS[ns.look],
+                             layout={**LOOK_LAYOUT, "TITLE_Y": LOOK_TITLES[ns.look][1]}, strings=look_strings(ns.look))
     except (OSError, ValueError, KeyError) as error:
         print(f"n64_ui: {error}", file=sys.stderr)
         return 1

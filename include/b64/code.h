@@ -18,6 +18,30 @@ void code_unload(const char *name);
 int code_is_loaded(const char *name);
 /* Nonzero for the engine's base units (engine/code/units.def). */
 int code_is_engine(const char *name);
+/* A unit's pages (the frames it takes when loaded). */
+uint32_t code_pages(const char *name);
+/* A map load's step-aside (docs/design/codefit.md): engine units that
+ * nothing calls while a map loads and the game starts it (split, bake)
+ * leave their frames to the load's transient units and the game's closure.
+ * Loading state only. code_aside unloads each named unit that is loaded
+ * (never a closure unit; the host first checks that no resident data
+ * points into it: sys_code_aside_check) and code_aside_end loads them
+ * again, fatal when one no longer fits. Nested step-asides are fatal. */
+void code_aside(const char *const *names, uint32_t count);
+void code_aside_end(void);
+int code_aside_active(void);
+#ifdef B64_HOST
+/* Before code_boot, b64-server only (a PC program, never a cart): units
+ * take no frames, no closure or transient unit meets a frame limit; the
+ * TLB model stays. */
+void code_unbounded(void);
+/* b64-host --units: `code: unit NAME pages=N` per unit, `code: pool
+ * frames=N` (tools/cook/codefit.py). */
+void code_units_log(void);
+/* b64-host --plant-frames N, after code_boot: N frames of the pool taken
+ * for good, the fit proof's negative control (tools/cook/codefit.py). */
+void code_plant(uint32_t count);
+#endif
 /* Loading state only. The game's closure (eng_code_units): make the set of
  * units loaded through closures exactly `names` (game units, never the
  * engine's base units): unload every unit a previous closure loaded that is
@@ -50,5 +74,17 @@ void code_set_frame_handler(code_frame_handler_t handler,void *context);
 /* Invoke once per production frame, before simulation/render work. Only the
  * planner may synchronously load/unload here; at most one load is permitted. */
 void code_frame(uint32_t frame);
+/* `code: frames` (in use, free, TLB entries, peak since boot, map_peak:
+ * since the last code_map_begin). */
 void code_log(void);
+/* A map's load and start: code_map_begin (b64_game_map) starts the per-map
+ * peak at the frames in use; code_map_log (end of b64_game_map_start), once
+ * the game's closure and its transient units have loaded and the units
+ * that stepped aside are back, logs `code: map NAME start used=U peak=P of
+ * N pause=K` (peak: the most frames in use during the load and start; K:
+ * the frames the front end loads on top while the map is loaded) and is
+ * fatal when U + K exceeds N: the map start proves its pause. The play
+ * after it keeps raising map_peak (code_log). */
+void code_map_begin(void);
+void code_map_log(const char *map, uint32_t need);
 #endif

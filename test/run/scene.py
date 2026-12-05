@@ -21,6 +21,11 @@ build binds; map scenes need one).
 A scene with posed cameras (`at T pose ... shot`) takes one picture per
 shot pose: context key `shots` lists them in pose order (host boot-NN.ppm,
 cart ares-test-NNNN.ppm); `shot` is None for such a scene.
+A cart run that stops on a failed check (plat/n64/fatal.c `CHECK FAILED AT
+ADDRESS`, a test build's checks are conditional traps) prints `scene
+check-failed SCENE: FILE:LINE FUNCTION` from the scene build's ELF
+(addr2line of N64_GCCPREFIX, default ~/sdks/mips64-toolchain) before it
+fails.
 """
 import argparse
 import hashlib
@@ -41,6 +46,20 @@ routec = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(routec)
 POOLS = ROOT / "include/b64/pools.def"
 BUILD_SECONDS = 300
+ADDR2LINE = pathlib.Path(os.environ.get("N64_GCCPREFIX", pathlib.Path.home() / "sdks/mips64-toolchain")) / "bin/mips64-elf-addr2line"
+
+
+def check_site(elf, text):
+    """The failed check of a cart log: (address, file, line, function) from
+    `elf`, or None when the run did not stop on one."""
+    match = re.search(r"^b64 fatal: CHECK FAILED AT ([0-9A-F]{8})$", text, re.M)
+    if not match:
+        return None
+    out = subprocess.run([ADDR2LINE, "-e", elf, "-f", match[1]], capture_output=True, text=True, check=True).stdout.split("\n")
+    where = re.fullmatch(r"(.+):(\d+)(?: \(discriminator \d+\))?", out[1].strip()) if len(out) > 1 else None
+    if not where:
+        raise ValueError(f"check at {match[1]}: no source line in {elf}: {out}")
+    return match[1], where[1], int(where[2]), out[0].strip()
 
 
 def command(args, log=None, **kwargs):
@@ -290,7 +309,10 @@ def main():
         (out / "scene.rbc").write_bytes(data)
         scene_build = build / "scene-builds" / meta["scene"]
         target = "rom" if ns.ares else "host"
-        command(["make", "--no-print-directory", f"BUILD_DIR={scene_build}", f"SCENE={scene}", target], out / "build.log", timeout=BUILD_SECONDS)
+        # -j4: a scene's build is a whole build of its own; serial (MAKEFLAGS unset) on a loaded host it
+        # overran BUILD_SECONDS (cartset-pp-cp-menu, mp-menu-drop-kept: killed compiling, 2026-12-05)
+        command(["make", "--no-print-directory", "-j4", f"BUILD_DIR={scene_build}", f"SCENE={scene}", target], out / "build.log",
+                timeout=BUILD_SECONDS)
         rom = scene_build / "build64.z64"
         executable = rom if ns.ares else scene_build / "host/b64-host"
         # Pictures the scene asks for: posed cameras' and play scenes' `at T shot`.
@@ -302,8 +324,15 @@ def main():
             shots = sorted(out.glob("boot-[0-9][0-9].ppm"))
         else:
             # Let the harness's own queue and emulator deadlines and its TERM/KILL cleanup win.
-            command([ROOT / "test/run/ares.sh", out, executable, out / "engine.log", str(ares_seconds)], out / "runner.log",
-                    timeout=queue_seconds + ares_seconds + 10)
+            try:
+                command([ROOT / "test/run/ares.sh", out, executable, out / "engine.log", str(ares_seconds)], out / "runner.log",
+                        timeout=queue_seconds + ares_seconds + 10)
+            except RuntimeError:
+                log = out / "engine.log"
+                site = check_site(scene_build / "build64.elf", log.read_text(errors="replace")) if log.is_file() else None
+                if site:
+                    print(f"scene check-failed {meta['scene']}: {site[1]}:{site[2]} {site[3]} (pc {site[0]})", flush=True)
+                raise
             shots = sorted(out.glob("ares-test-*.ppm"))
             if len(shots) > max(1, posed):
                 raise ValueError("expected at most one fresh guest screenshot")

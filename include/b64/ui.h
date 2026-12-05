@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "b64/save.h"
 #include "b64/game.h"
+#include "b64/net.h"
 /* The front end (engine/ui). Two halves:
  *   driver  engine/ui/ui.c, resident: a front-end scene's loop (title, new
  *           game, play, pause, save, load, level end), the pad, the
@@ -22,7 +23,8 @@
 #define B64_UI_MAP 17u           /* a map's name (at most 16 characters), NUL-terminated */
 /* Screens the driver opens (B64_UI_OP_OPEN); the front keeps its own
  * sub-menus below them. */
-enum { B64_UI_TITLE, B64_UI_MAIN, B64_UI_PAUSE, B64_UI_STATS, B64_UI_MATCH_END };
+enum { B64_UI_TITLE, B64_UI_MAIN, B64_UI_PAUSE, B64_UI_STATS, B64_UI_MATCH_END, B64_UI_NET_PAUSE, B64_UI_JOINING,
+       B64_UI_BROWSER };
 /* Actions the front asks for (b64_ui.action, cleared by the driver). */
 enum {
  B64_UI_NONE,
@@ -33,25 +35,41 @@ enum {
  B64_UI_QUIT,      /* pause: back to the title */
  B64_UI_OPTIONS,   /* b64_ui.options changed (one step) */
  B64_UI_CONTINUE,  /* stats: on to the next map */
- B64_UI_NEW_MATCH  /* join screen (b64_ui.mp, every player's pad connected) or match end (the same
+ B64_UI_NEW_MATCH, /* join screen (b64_ui.mp, every player's pad connected) or match end (the same
                       match again): start b64_ui.start; match end's quit is B64_UI_QUIT */
+ B64_UI_SETTINGS,  /* the options menu was left: the driver writes the settings record when they changed */
+ B64_UI_JOIN,      /* JOIN SERVER: online play with b64_ui.net_address and net_name */
+ B64_UI_DISCONNECT, /* the online menu (B64_UI_NET_PAUSE), the server browser: leave, to the title */
+ B64_UI_BROWSE,    /* JOIN SERVER (net 1), SERVER BROWSER (PC): online, the server list (B64_UI_BROWSER) */
+ B64_UI_CONNECT,   /* the server browser: join entry arg0 of b64_ui.servers */
+ B64_UI_REFRESH    /* the server browser: ask for the list again */
 };
 /* What the busy line says while a save or load runs (b64_ui.busy). */
-enum { B64_UI_IDLE, B64_UI_SAVING, B64_UI_LOADING, B64_UI_SAVED, B64_UI_SAVE_FAILED, B64_UI_LOAD_FAILED };
+enum { B64_UI_IDLE, B64_UI_SAVING, B64_UI_LOADING, B64_UI_SAVED, B64_UI_SAVE_FAILED, B64_UI_LOAD_FAILED,
+       B64_UI_SAVE_TOO_LARGE };
 /* fx, music 0..15 (default 12); layout 0 = docs/controls.md, 1 = Z and R
  * swapped (fire on R); turn, look 1..9 (default 5, the speed of
- * docs/controls.md; n scales it by n / 5). */
-typedef struct { uint8_t fx, music, layout, turn, look; } b64_ui_options_t;
+ * docs/controls.md; n scales it by n / 5); textures 0 SMOOTH (default),
+ * 1 SHARP (b64_render_sharp); edge 0..6 SCREEN EDGE (default 0,
+ * b64_draw2d_edge). Kept in the settings record (b64_save_settings_*) as
+ * these bytes in this order. */
+typedef struct { uint8_t fx, music, layout, turn, look, textures, edge; } b64_ui_options_t;
 /* The MULTIPLAYER screen's match (docs/architecture.md D23), as
  * include/b64/game.h game_match_t: mode GAME_MODE_COOP..TEAMS, players
  * 2..4, episode and level in the game's table (BloodBath and teams: an
  * episode flagged GAME_EP_BLOODBATH_ONLY; co-op: another), frags 0 (off)
- * or the limit, minutes 0 (off) or the time limit. */
+ * or the limit, minutes 0 (off) or the time limit, drop 0 (off) or 1
+ * (drop packs, docs/specs/blood-droppack.md; the only match setting kept in
+ * the settings record, its byte B64_UI_SETTINGS_DROP). */
 typedef struct {
- uint8_t mode, players, episode, level, skill, monsters, weapons, items, respawn, ff, keys, frags, minutes;
+ uint8_t mode, players, episode, level, skill, monsters, weapons, items, respawn, ff, keys, frags, minutes, drop;
 } b64_ui_match_t;
+/* The settings record's byte after the options: DROP PACKS (0 off, 1 on;
+ * a record written before it holds 0 there). */
+#define B64_UI_SETTINGS_DROP 7u
 typedef struct {
  uint8_t state;                 /* B64_SAVE_EMPTY, _OK, _CORRUPT */
+ uint8_t other;                 /* an OK save of another cart (its cart id is not this cart's): not loadable */
  uint8_t episode, level, skill; /* 0-based */
  uint32_t ticks;                /* game ticks played since the new game (30 Hz) */
  char map[B64_UI_MAP];          /* the map's name as the game's level table gives it (its own label: e1m1, cp01) */
@@ -68,6 +86,10 @@ typedef struct {
  uint32_t section_bytes;
  /* The game's level table, filled once at boot. */
  uint8_t episodes, skills, skill_default;
+ /* Bit e: episode e has levels and none of its maps is in this cart's pack
+  * (the two-cart set, tools/cook/carts.py): not listed at all. An episode
+  * with no levels (the shareware's 2-4) is listed but cannot be chosen. */
+ uint8_t absent;
  uint8_t levels[B64_UI_EPISODES];
  char episode[B64_UI_EPISODES][B64_UI_NAME];
  char skill[B64_UI_SKILLS][B64_UI_NAME];
@@ -79,6 +101,12 @@ typedef struct {
  int32_t kills, kills_total, secrets, secrets_total, level_ticks;
  /* Edited by the front, applied by the driver after B64_UI_OPTIONS. */
  b64_ui_options_t options;
+ /* The settings record's bytes (b64_save_settings): the options as the
+  * medium holds them. The driver reads them at boot (all 0 without a
+  * record), the front's OPTIONS takes the options from them or the
+  * defaults and puts back what it took; leaving the options menu with
+  * changed options the front puts them here and asks B64_UI_SETTINGS. */
+ uint8_t settings[B64_SAVE_SETTINGS_BYTES];
  /* Local multiplayer. pads: the connected controllers (bit k: port k);
   * match: the game behind the menu is a match (no saving or loading);
   * mp: edited and checked by the front, which names its level (mp_level)
@@ -94,6 +122,27 @@ typedef struct {
  int32_t end_ticks;
  /* B64_UI_NEW_MATCH's match, filled by the front. */
  game_match_t start;
+ /* Online play (docs/design/net-qw.md, D26). net, set by the driver: the
+  * platform's link transport (0 none: no JOIN SERVER on the main menu;
+  * 1 a bridge (the cart's SummerCart64): JOIN SERVER opens the server
+  * browser, the bridge finds the servers (docs/specs/net-master.md 3);
+  * 2 the PC: an address to enter, or its own server browser; 3 a host
+  * test client given the server's address: JOIN SERVER joins it at once). The join itself (the player's name,
+  * the rate, the reach) is engine/ui/online.h b64_ui_join, which the
+  * front fills. net_address (PC): edited by the front, NUL-terminated.
+  * typed (PC): the characters the keyboard gave since the last tick
+  * (printable ASCII, '\b' erase, '\r' enter, 27 escape), for the front's
+  * text fields. note: a line the title shows until the next press (why an
+  * online session ended). servers: the server browser's list (the net
+  * unit's memory; NULL before it was asked for), set by the driver. */
+ uint8_t net;
+ char note[B64_UI_NAME];
+ const b64_net_list_t *servers;
+#if B64_PC
+ uint8_t typed_count;
+ char typed[8];
+ char net_address[48];
+#endif
  /* Front to driver. */
  uint8_t action, arg0, arg1;
  /* The front's own state (menu stack, cursors); the driver never reads it. */
@@ -106,6 +155,8 @@ extern b64_ui_t b64_ui;
  * frozen game view when in_game, else over the screen's own background);
  * PRELOAD reads every tile the screens draw into the tile cache now
  * (b64_tile_preload; between frames, at boot and after the cache was lent
- * to a save or load), so a screen's first frame is whole. */
-enum { B64_UI_OP_OPEN = 1, B64_UI_OP_INPUT, B64_UI_OP_DRAW, B64_UI_OP_PRELOAD };
+ * to a save or load), so a screen's first frame is whole; OPTIONS keeps
+ * b64_ui.options when every value lies in its range, else sets every
+ * option to its default and returns 1. */
+enum { B64_UI_OP_OPEN = 1, B64_UI_OP_INPUT, B64_UI_OP_DRAW, B64_UI_OP_PRELOAD, B64_UI_OP_OPTIONS };
 #endif

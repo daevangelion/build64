@@ -24,7 +24,10 @@ static ARCHIVE blood, sounds;
 static tw_art_t art;
 /* The art holds Cryptic Passage's files (the last map was one of them). */
 static int bArtCryptic;
+/* ENG_RES_SURFACE: surface.dat as the cart's section holds it (n64_game.py),
+ * its own size (4,096 B), not one byte per tile of the art. */
 static uint8_t *pSurface;
+static uint32_t nSurfaceBytes;
 /* ENG_RES_INI: id 0 blood.ini, id 1 cryptic/CRYPTIC.INI (absent: NULL). */
 static uint8_t *pIniText[2];
 static uint32_t nIniBytes[2];
@@ -120,6 +123,14 @@ void *eng_map_alloc(uint32_t bytes)
 }
 
 uint32_t host_game_state_used(void) { return nGameStateUsed; }
+
+/* b64_mem_reset of the game state row (online thin mode, test/net.c): the
+ * row is filled with a pattern, so a read of the old contents shows. */
+void host_game_state_reset(void)
+{
+    memset(gameStatePool, 0xa5, HOST_GAME_STATE_BYTES);
+    nGameStateUsed = 0;
+}
 uint32_t host_map_used(void) { return nMapUsed; }
 uint32_t host_map_world_bytes(void) { return nMapWorld; }
 uint32_t host_request_count(void) { return nRequests; }
@@ -217,11 +228,7 @@ void host_open(const char *pzDataDir)
         sys_error("host: cannot load %s/tables.dat", pzDataDir);
     if (tw_art_load(pzDataDir, NULL, &art))
         sys_error("host: cannot load the art files of %s", pzDataDir);
-    uint32_t nSurface;
-    uint8_t *pFile = ReadFile(pzDataDir, "surface.dat", &nSurface);
-    pSurface = calloc(1, art.count > (int)nSurface ? (size_t)art.count : nSurface);
-    memcpy(pSurface, pFile, nSurface);
-    free(pFile);
+    pSurface = ReadFile(pzDataDir, "surface.dat", &nSurfaceBytes);
     pIniText[0] = ReadFile(pzDataDir, "blood.ini", &nIniBytes[0]);
     if (DataPath(pzDataDir, "cryptic/CRYPTIC.INI", path, sizeof(path)))
         pIniText[1] = ReadFile(pzDataDir, "cryptic/CRYPTIC.INI", &nIniBytes[1]);
@@ -286,7 +293,7 @@ const void *eng_res(uint32_t type, int32_t id, uint32_t *bytes)
         break;
     case ENG_RES_SURFACE:
         p = pSurface;
-        size = (uint32_t)art.count;
+        size = nSurfaceBytes;
         break;
     case ENG_RES_INI:
         if (id >= 0 && id < 2 && pIniText[id])
@@ -432,8 +439,8 @@ void eng_msg(const char *text, int32_t pal, int32_t priority)
 }
 
 /* A message for one player's view: the last per player (blood-trace --mp). */
-char host_msg_to_text[GAME_PLAYERS_MAX][128];
-uint32_t host_msg_to_count[GAME_PLAYERS_MAX];
+char host_msg_to_text[GAME_NET_PLAYERS_MAX][128];
+uint32_t host_msg_to_count[GAME_NET_PLAYERS_MAX];
 void eng_msg_to(int32_t player, const char *text, int32_t pal, int32_t priority)
 {
     if (player < 0)
@@ -442,12 +449,34 @@ void eng_msg_to(int32_t player, const char *text, int32_t pal, int32_t priority)
         return;
     }
     nRequests++;
-    if (player >= GAME_PLAYERS_MAX)
+    if (player >= GAME_NET_PLAYERS_MAX)
         return;
     host_msg_to_count[player]++;
     snprintf(host_msg_to_text[player], sizeof(host_msg_to_text[player]), "%s", text);
     if (host_verbose && text[0])
         fprintf(stderr, "message to player %d: %s\n", (int)player, text);
+}
+
+/* eng_net_origin: nothing in local play; the harness counts the calls by
+ * kind (an origin set, ENG_NET_ONLY, the end) and checks they pair. */
+uint32_t host_net_origin_calls[3];
+static int nNetOrigin = -1;
+void eng_net_origin(int32_t player, uint32_t flags)
+{
+    if (player < 0)
+    {
+        if (nNetOrigin < 0)
+            sys_error("host: eng_net_origin(-1) with no origin set");
+        host_net_origin_calls[2]++;
+        nNetOrigin = -1;
+        return;
+    }
+    if (nNetOrigin >= 0)
+        sys_error("host: eng_net_origin nested (player %d inside %d)", (int)player, nNetOrigin);
+    if (player >= GAME_NET_PLAYERS_MAX)
+        sys_error("host: eng_net_origin player %d", (int)player);
+    host_net_origin_calls[(flags & ENG_NET_ONLY) ? 1 : 0]++;
+    nNetOrigin = player;
 }
 
 /* ---- tiles ---- */
@@ -533,11 +562,8 @@ void host_load_map(const char *pzName, int nPool, int nXSpriteGrowth, game_map_t
         pRaw = ReadFile(pzHostData, name, &nSize);
         char path[1024];
         snprintf(path, sizeof(path), "%s/cryptic", pzHostData);
-        int32_t nCount = art.count;
         if (tw_art_load(pzHostData, path, &art))
             sys_error("host: cannot load the art files of %s with %s", pzHostData, path);
-        if (art.count != nCount) /* the surface table is sized by the count */
-            sys_error("host: the art of %s has %d tiles, the base game's %d", path, (int)art.count, (int)nCount);
         bArtCryptic = 1;
     }
     pData = malloc(nSize);

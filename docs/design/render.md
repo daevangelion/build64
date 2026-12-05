@@ -39,6 +39,21 @@ wall points, heights, pans and shades directly). `b64_render_frame`:
    pictures). The oracle's pictures are drawn from 397, as now. Scene
    `test/scenes/m6-vox-e1m4.route` (B64_GAME=blood, a `--game` pack) fails
    with an empty picture without the fallback.
+   **A start sector with no height around the camera** (its ceiling at or
+   below its floor there, or the camera outside the two: `build-render.md`
+   9.4) closes none of its walls by its heights: the flood leaves through
+   every two-sided wall of it but a 1-way one, and the sectors beyond are
+   drawn as usual (M8 M64Render). Case: E1M1's swing doors 50 and 51 are
+   slabs with ceiling = floor; when one swings over the player the game
+   makes it the view's sector, and the opening test (some height open at
+   an end) shut all four walls: a black view. The oracle draws the same
+   picture as from corridor 55 beyond them. Scene
+   `test/scenes/m8-doorslab-e1m1.route` (`--checks
+   test/run/doorslab-checks.py`, B64_GAME=blood, a `--game` pack): the
+   oracle's slab poses and the same cameras at the requested z, door
+   sector against 55; without the rule the door poses draw one sector and
+   a black view. Above row 90 the pairs still differ: 55's cooked ceiling
+   keeps the hole where the doors stood open (`build-render.md` 1.1).
 2. **Collect**: for every flooded sector its floor and ceiling, its seen
    walls' parts (one-sided, upper, lower, masked, 1-way: 1.4, 2.2), its
    sprites, and the sky; one item per surface, with the **tile pieces** it
@@ -108,6 +123,89 @@ fixed order so neighbours get the same points.
   vertices; CP05 tick 421: 151 -> 130, 800 -> 708. The surface's
   description is kept from r_flat_surface for the draw that follows it,
   and submission skips the facing test that listing made.
+  The cook's polygons are the outline over the map file's points; the
+  floor and ceiling are the outline as the world tables hold it when drawn
+  (`specs/build-render.md` 1.1), and the game moves points: Blood's swing
+  doors are loops of the sector around them (E1M1 stores the funeral
+  home's front doors, sectors 50 and 51, open along corridor 55 and closes
+  them at map start). `flatlive.c` (FloorRetri, M8) decides per drawn
+  sector: only sectors `build_wall_moved` named since the load are looked
+  at; a hash of their walls, kept per block of consecutive walls (32
+  blocks), says whether they moved since last decided. Then the polygons
+  drawn last are kept while each is still convex and turned the right way
+  (`flat_keep`): the cook's until the sector is first cut, after that the
+  last cut's (keep-last-cut, CpslCut, M8). Exactness: a cover's polygons'
+  boundaries sum to the walls (every diagonal is walked once each way and
+  cancels), so with every polygon turned the right way the number of
+  polygons over a point is the walls' winding number there, exactly the
+  outline minus its holes, no gap and no overlap; doors that slide or turn
+  whole keep theirs. For the sector decided last, only polygons with a
+  corner in a block whose hash changed are tested again. When some fail
+  and the list is one the engine cut, only their region is cut again
+  (region repair): its boundary is the failing polygons' edges no other
+  failing one shares (walls, and diagonals to the polygons kept), so the
+  kept polygons' boundaries and the region's still sum to the walls; the
+  region is cut as a sector is, but strictly (every loop whole: no hole
+  left without a bridge, no corner left, no ear forced), so its polygons
+  sum to its boundary and are turned the right way, and the argument above
+  holds for the whole list. A region that is not one boundary of
+  non-crossing loops, or that the strict cut cannot take whole, takes in
+  the polygons along its edges (twice at most), then the sector is cut.
+  The cook's polygons are never repaired: they cover the outline but are
+  no exact sum of its walls (CPSL sectors 32 and 184: a region cut from
+  them missed 32,768 and 16,384 square units), so from them only all kept
+  counts, else the sector is cut whole. Host builds check every cut,
+  region and kept list of ours against the outline's area by a sweep and
+  every corner's turn (`flat-live: ... VERIFY` when one is not exact);
+  `flat-unit` checks every kept and repaired cover of its sequences
+  (a turning pillar, swinging doors, a 7-corner hole turning among
+  pillars, u16 entries) exact, and every one turned away no longer exact.
+  Otherwise `flatcut.c` cuts the live outline: holes
+  joined to the outer loop where they touch it (door panels sliding in a
+  recess), else bridged from their rightmost point, ear clipping safe for loops
+  that touch, run along themselves or meet (doors closed edge to edge), the
+  triangles merged into convex polygons of at most 10 corners as they are
+  cut, in the map's format, so the draw is unchanged. The floor is where
+  the walls' winding number is positive: a lobe turned the other way, a
+  hole pushed out through the outer loop or an arm inside a hole is not
+  floor. An outline whose walls cross (sliding sectors mid-move: 9 sectors
+  of the campaign sessions) has no exact cover with wall points: the cut
+  refuses it (two walls crossing away from their ends) and the sector
+  draws its cooked polygons until its points move again (test builds log
+  `walls cross` once a sector a map). Decisions
+  sit in 32 slots and the polygons in an arena of the `map` row: 1 KiB on
+  maps of u8 entries (the largest cut, E3M8's, 501 bytes), 4 KiB on maps
+  of u16 (only CPSL, +2,048 bytes of its map row: sector 147, 278 walls,
+  cuts to 2,054-2,066 bytes, which a 2 KiB arena could not keep, so it was
+  cut again on every still frame). When the arena is full the lists kept
+  are packed down, and dropped only when that is not room enough; a
+  larger cut is drawn from where it was made. The cut's nodes and output
+  borrow the world's collision scratch, idle while drawing. A sector back
+  where its cooked polygons fit draws them again. The full cut gives the
+  same bytes as merge set 16's (all 2,684 CPSL and 165 E1M1 cuts of the
+  cart sessions compared) for about 2.8 times fewer instructions: walls
+  crossing found by a sorted sweep, the ear test against a grid of the
+  loop's points with corners leaving it as they are cut, the touch search
+  bounded. Measured: E1M1 corridor 55 cut at map start (24 walls,
+  13 polygons) and on every frame of the doors' swing (16-20); ares at 4
+  MiB 467 us for 55 and 2.1 ms worst for sector 150 (63 walls, a hole
+  turning); the door crossing of e1m1-complete (ticks 1460-1495) 20.8 ->
+  21.2 ms mean loop on the cart. Merge set 16 cut CPSL's sector 147 (a
+  7-wall hole turning among 21 pillars) on 2,516 of 3,000 frames at 58 ms
+  a cut: the CPSL campaign session (3,000 ticks, ares at 4 MiB) went from
+  30.3 ms mean loop and 117 loops over 50 ms (set 15) to 81.9 ms and
+  2,533. With keep-last-cut, region repair, the faster cut and the 4 KiB
+  arena: 30.8 ms and 128; E1M1 sector 150 per moving frame 1,532 -> 284
+  us mean, 3,325 -> 1,350 us worst (timed build). The E1M1 session's
+  loops over 50 ms (set 16: 46, now 65) are the image layout, not the
+  cut: set 16's code with the same text, rodata and data sizes gives 65
+  and 20.84 ms (now 20.86); the frames that crossed 50 ms did so in the
+  game tick (+3 ms at ticks 2534-2600, no sector cut), the layout hot.ld
+  was annealed for having moved. CPSL host pictures every 20 ticks
+  against set 16: 22 of 150 differ, 4,690 pixels, each by one dither
+  level (channel step 8 or 9), all on polygon seams (lines at most 2
+  pixels wide but one pixel). Scene `test/scenes/flat-doors-e1m1.route`
+  (oracle `doors-55-a/b/c`), unit test `flat-unit` (`make unit`).
 - Sprites: face, wall and floor rectangles of 6.2-6.5, cut at the sector's
   ceiling and floor fields (6.3, 6.4); wall and floor sprites are decals
   drawn with their depth 1/128 nearer. A cut is only tried when the
@@ -325,6 +423,51 @@ compare 128): the outline point sampling draws. A sprite version cut into
 several pieces clamps at each piece's first and last row, so across a seam
 half a texel either side is not mixed with the next piece.
 
+The player option TEXTURES (`include/b64/ui.h`, default SMOOTH) switches
+this: SHARP (`b64_render_sharp`, one setting for every view of a split
+screen, applied from the next frame drawn) leaves `B64_GPU_FILTER` off for
+every world surface and sprite, so each is drawn as a POINT tile is: the
+render tile starts at 0 (no half-texel offset), no edge-colour TLUT entry,
+alpha compare 128 kept, and on the cart s, t moved to pixel centres
+(`point_poly`, 6.2). The cooked static lists (D25) draw in SHARP too:
+their draws carry mode bit 32 and the overlay (`rsp_bakedraw.S`
+`point_shift`) copies each triangle's vertices with s, t moved by half of
+(d/dx + d/dy), the triangle's own affine gradient (2 N / area by the
+RSP's reciprocal); the host model needs nothing (it samples at centres).
+Both moves are cut so that no corner's s or t passes the s10.5 range
+(a corner held at -32768 or 32767 changes the gradient). Until M8
+TexStretch today's path took the gradient of the fan's first triangle:
+where a cut had put three corners nearly in a line that gradient was one
+of rounding, the move ran past the range and every corner was held at
+one limit, one texel column across the whole polygon (BB1's distant
+grass in SHARP). The host check `test/run/tc-check.py` (`B64_TCCHECK=1`,
+plat/host/gpu.c: both paths' moves modelled per triangle; flagged: a
+corner held at a limit, a 16-bit span exceeded, a triangle of more than 4
+pixels and a pixel across whose (s, t) over the screen has lost rank)
+flagged 45,190 triangles over the 68 maps' first 600 ticks before
+(66 maps fail), 2 after, neither from a move (an off-screen triangle
+within 1/32 texel, CP06's grazing horizon), which the check has since
+stopped counting.
+Measured on E1M1 tomb-e-near (ares against host, SHARP): lists with the
+move 9.90% of pixels differ (mean 1.29 of 255), today's path 9.71%
+(1.25), lists without the move 13.28% (1.87). Listed tiles are never
+POINT tiles (bake_unit.c `bakeable`), so SMOOTH frames are unchanged.
+POINT tiles and the 2D layer are the same in both settings.
+
+**Screen edge.** The option SCREEN EDGE 0..6 (`b64_draw2d_edge`, default
+0: the layout above) moves the 2D layer's edge-anchored pictures inward
+by 4 pixels across and 3 down per step, toward the screen's outer edges
+only (a split view's edges between views take none): the game's pictures
+on the top and bottom HUD layers by their layer (top down, bottom up) and
+across by the quarter of the view their centre lies in (left quarter
+right, right quarter left; the mini HUD's corner groups move whole); the
+message lines by their corner; the front end's titles, banners and
+prompts within 40 rows of the top or bottom, and its lists narrow to stay
+inside. The view layer (weapon, flames, masks, full-screen pictures),
+the centred HUD layer and the 3D view do not move. While the option's row
+is selected the options screen draws a white one-pixel frame at the inset
+edge.
+
 ## 6. Back ends
 
 ### 6.1 Host
@@ -387,8 +530,9 @@ tiny3d's screen scale with it. So the cart back end does not use tiny3d:
 - the host takes s, t at pixel centres, the RDP at pixel corners: for
   point-sampled materials (the 2D layer, POINT tiles) the cart moves each
   vertex's s, t by half a pixel in x and y (the affine gradient of the
-  polygon's first triangle on the screen; exact at the 2D layer's constant
-  depth), so a 1:1 glyph does not sample texel edges (measured by Front2:
+  fan's largest triangle on the screen, cut to keep the corners in range;
+  exact at the 2D layer's constant depth), so a 1:1 glyph does not sample
+  texel edges (measured by Front2:
   Blood's small font barely legible on the cart). Filtered materials keep
   only the half-texel tile rule: there the half pixel is a fraction of a
   magnified texel;

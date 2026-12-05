@@ -1,0 +1,145 @@
+/* SPDX-License-Identifier: MIT */
+/* PROPOSAL, not compiled: the engine side of the QuakeWorld-model layer of
+ * online play (D26), docs/design/net-qw.md. Two parts, each for the owner of
+ * the header it would go into:
+ *   1. include/b64/net.h, QW part (b64_qw_*): engine/net/qw.
+ *      The link part of net.h (b64_net_send, b64_net_recv, b64_net_pump,
+ *      B64_NET_MSG_MAX = 1200) is NetLink's, docs/design/net.md.
+ *   2. include/b64/build.h additions (build_net_*): engine/world.
+ * The game interface is no longer a draft: it is declared in
+ * include/b64/game.h (online section: GAME_NET_PLAYERS_MAX,
+ * game_net_layout_t, GAME_RUN_*, game_set_mode, game_net_*) and
+ * include/b64/eng.h (eng_net_origin, ENG_NET_ONLY); Blood's side is
+ * docs/specs/blood-net.md. Section numbers below are net-qw.md's. */
+
+/* ======================= 1. include/b64/net.h (QW part) ================= */
+#include <stdint.h>
+#include "b64/build.h"
+#include "b64/game.h"
+
+/* Message kinds: byte 0 of every link message (net-qw.md 2). 0x00,
+ * 0x70..0x7F and 0xF0..0xFF are reserved for link and test use. */
+enum {
+ B64_QW_CMD = 0x01,        /* up: acks, last 4 usercmds, reliable-up block */
+ B64_QW_JOIN = 0x02,       /* up: base choice (B0/B1) and its CRC */
+ B64_QW_LOADING = 0x03,    /* up: loading a map, hold frames (1/s) */
+ B64_QW_READY = 0x04,      /* up: join image installed at tick T_j */
+ B64_QW_BYE = 0x05,        /* up: leaving (sent 3 times) */
+ B64_QW_JOIN_ACK = 0x06,   /* up: bitmap of join fragments received */
+ B64_QW_FRAME = 0x81,      /* down: one self-contained snapshot frame */
+ B64_QW_SERVERINFO = 0x82, /* down: protocol, content id, match, map, slot, CRCs, layout */
+ B64_QW_JOIN_DATA = 0x83,  /* down: one fragment of the encoded join image */
+ B64_QW_DROP = 0x84        /* down: reason code and text (sent 3 times) */
+};
+#define B64_QW_PROTOCOL 1
+#define B64_QW_CMDS_PER_MSG 4       /* usercmd redundancy (3.3) */
+#define B64_QW_CMD_AHEAD_MAX 16     /* server keeps usercmds this many ticks ahead */
+#define B64_QW_CMD_RING 32          /* client usercmd and prediction ring (6.3) */
+#define B64_QW_ACK_BITS 32          /* applied-frame bits behind the frame ack (4.1) */
+#define B64_QW_EVENT_MAX_AGE 4      /* ticks a transient event is resent (4.6) */
+#define B64_QW_RELIABLE_MAX 4096    /* unacked reliable bytes before DROP (4.6) */
+#define B64_QW_JOIN_FRAG 1180       /* payload bytes per JOIN_DATA (8.1) */
+
+/* What the client knows when it starts a join: the link session is up
+ * (NetLink); the rest comes in SERVERINFO. */
+typedef struct {
+ int32_t rate;            /* frames per server tick wanted: 1 (30 Hz) or 2 (two frames a tick, PC) or -2 (15 Hz) */
+ int32_t reach;           /* R_v of net-qw.md 5: 22000 (N64) or 44000 (PC) */
+ char name[16];           /* player name, sent on the reliable-up channel */
+} b64_qw_join_t;
+
+enum { B64_QW_IDLE, B64_QW_LOADING_MAP, B64_QW_JOINING, B64_QW_PLAYING, B64_QW_INTERRUPTED, B64_QW_DROPPED };
+
+/* ---- client (N64, PC, host test client) ---- */
+/* Runs SERVERINFO -> map load (row reset, net part, thin map start) ->
+ * JOIN -> JOIN_DATA -> install -> READY (8.1). Polls the link itself while
+ * loading. 0 = playing, else the B64_QW_* state it stopped in (DROPPED:
+ * b64_qw_client_drop_reason). */
+int b64_qw_client_start(const b64_qw_join_t *join);
+/* Once per loop, after b64_net_pump: read every datagram, apply frames newer
+ * than the newest applied (9.3: game_net_unview, sectors, walls, sprites,
+ * extras, records, samples, events, world hash, reconciliation). Never
+ * called inside a draw or a game call. */
+void b64_qw_client_receive(void);
+/* Once per client tick: stamp `in` for the server tick it is meant for,
+ * predict it (game_net_predict, first = 1), keep it in the ring, send CMD.
+ * PAUSE is stripped (the menu is local). */
+void b64_qw_client_cmd(const game_input_t *in);
+/* After game_view for the local player: add the display offset (6.4). */
+void b64_qw_client_view(game_view_t *view);
+/* Around the frame's drawing: interpolated sector heights and wall points
+ * written into the tables, exact values restored (7.2). Nothing may run
+ * between them but the renderer and the game's view calls. */
+void b64_qw_present_begin(void);
+void b64_qw_present_end(void);
+/* Called by the renderer on its sprite copies before game_view_sprites:
+ * positions and angles of interpolated sprites at render time (7.2);
+ * copies whose `owner` is the local player's body get the prediction plus
+ * the display offset. */
+void b64_qw_view_sprites(spritetype *tsprite, int32_t count);
+int b64_qw_client_state(void);
+const char *b64_qw_client_drop_reason(void);
+void b64_qw_client_stop(void); /* BYE, back to idle */
+
+typedef struct {
+ uint32_t frames_applied, frames_late, frames_lost;
+ uint32_t bytes_down, bytes_up, bytes_down_max;          /* per tick: total and worst */
+ uint32_t hash_checks, hash_mismatches, refreshes;
+ uint32_t pred_ticks, pred_exact, pred_substituted, pred_snaps, replays;
+ uint32_t pred_err_p50, pred_err_p95, pred_err_max;      /* units, xy */
+ uint32_t events_stale, reliable_peak;
+ int32_t slack_min, slack_max, render_delay_q16;
+ uint32_t join_bytes, join_resent, join_us;
+ uint32_t us_receive, us_apply, us_reconcile, us_interp; /* per tick, worst */
+ uint32_t row_peak;                                       /* net part of the game state row */
+} b64_qw_client_stats_t;
+void b64_qw_client_stats(b64_qw_client_stats_t *out);
+
+/* ---- server (host build only; never linked on the cart) ---- */
+typedef struct {
+ int32_t slots;            /* player slots = match.players (G5) */
+ game_match_t match;       /* settings; match.players = slots */
+ char map[16];             /* first map */
+ uint32_t frame_bytes;     /* per-frame budget, <= B64_NET_MSG_MAX (1200) */
+ int32_t timeout_ticks, timeout_loading_ticks, zombie_ticks; /* 600, 1800, 60 (8.3) */
+} b64_qw_server_cfg_t;
+/* Allocates the per-client models once, for the world maxima (9.6), loads
+ * the map, game_new_match and game_map_start, records B0 and B1. */
+void b64_qw_server_start(const b64_qw_server_cfg_t *cfg);
+/* One 30 Hz tick: receive; usercmds for this tick (substitute missing,
+ * validate, 3.4); game_tick with the engine's service calls recorded as
+ * events (4.6); game_stop_info (map change, match end, 8.2); per client:
+ * visible set (5), dirty fields (4.1), frame by priority within the budget
+ * (4.4), send. */
+void b64_qw_server_tick(void);
+typedef struct {
+ uint32_t bytes_down_mean, bytes_down_p95, bytes_down_max, frames_cut;
+ uint32_t deferred_max_ticks[7];  /* per priority class of 4.4 */
+ uint32_t cmds_substituted, cmds_late, cmds_dropped;
+ uint32_t events_stale, reliable_peak;
+ uint32_t us_visibility, us_tracking, us_encode;  /* per tick, worst */
+} b64_qw_server_stats_t;
+void b64_qw_server_stats(int32_t client, b64_qw_server_stats_t *out);
+/* Every usercmd the server used, per tick, for offline replay (11.1). */
+void b64_qw_server_cmdlog(const char *path);
+
+/* ======================= 2. include/b64/build.h additions =============== */
+/* Online client only (net-qw.md 4.2.3-4.2.5, 9.4). After build_bind_world
+ * with spritepool = P + C: slots below first_local belong to the network;
+ * insertsprite hands out only slots first_local..spritepool-1. Each
+ * reserved slot is present (in its sector's chain and status list, as
+ * bound) or absent (in no list, not on the free list). */
+void build_net_reserve(int32_t first_local);
+/* Make reserved slot `index` present, or move it: into sectnum's chain at
+ * the position its entry key gives (chains ordered by key, ascending; the
+ * tail when the key is the largest), and into statnum's list. Keeps the
+ * per-sector lists of passive statuses. The slot's other fields are the
+ * caller's. Fatal for an unreserved slot, a sector or status out of range. */
+void build_net_sprite_set(int16_t index, int16_t sectnum, int16_t statnum, uint32_t key);
+/* Make reserved slot `index` absent: unlinked from both lists. */
+void build_net_sprite_clear(int16_t index);
+/* After a join image was written into the sprite table: relink every
+ * reserved slot from present[] (bit per slot) and keys[] (chain order) with
+ * the stored sectnum and statnum; client slots go to the free list in index
+ * order. Then the caller runs build_walls_moved and build_sprites_restored. */
+void build_net_relink(const uint8_t *present, const uint32_t *keys);

@@ -11,7 +11,10 @@
  * first, then that copy's header sector): a cut then leaves the slot empty
  * or its previous copy untouched, never another slot's loss. A copy is
  * valid when its header and payload CRCs match; mount takes per slot the
- * newest header that shares no sector with a newer accepted copy. */
+ * newest header that shares no sector with a newer accepted copy. Store
+ * slot 2 (B64_SAVE_SETTINGS) is the settings record's: a copy with no
+ * payload, its record in the header's info (docs/formats/n64-save.md 4);
+ * the slot calls below serve the two save slots only. */
 #include <string.h>
 #include "engine/save/store.h"
 #include "engine/save/medium.h"
@@ -23,6 +26,7 @@
 #define LIST 8u            /* sector numbers a header lists */
 #define K_MAX 3u           /* sectors a copy takes at most */
 #define NONE 0xFFu
+#define STORE_SLOTS (B64_SAVE_SLOTS + 1u)   /* the save slots and the settings record */
 /* Header offsets (big endian words). */
 enum { H_MAGIC = 0, H_VERSION = 4, H_SLOT = 8, H_SEQ = 12, H_BYTES = 16, H_PCRC = 20, H_K = 24, H_LIST = 25,
  H_RES0 = 33, H_INFO = 36, H_RES1 = 116, H_CRC = 124 };
@@ -33,9 +37,9 @@ static b64_medium_t med;
 static int present;
 static uint32_t kmax, pmax, max_seq, alloc_next;
 static copy_t cand[SECTORS_MAX];          /* mount: the header page 0 of each sector holds */
-static copy_t cur[B64_SAVE_SLOTS];        /* each slot's current copy (seq 0 none) */
+static copy_t cur[STORE_SLOTS];           /* each slot's current copy (seq 0 none) */
 static uint8_t owner[SECTORS_MAX];        /* slot whose current copy holds the sector, NONE free */
-static b64_save_slot_t slots[B64_SAVE_SLOTS];
+static b64_save_slot_t slots[STORE_SLOTS];
 /* Staging for every program and read through the store: the medium wants
  * 16-byte aligned pages, the caller's payload need not be. Untouched while
  * a program from it runs (the chip may load it late). */
@@ -62,7 +66,7 @@ static int parse(const uint8_t *h, uint32_t sector, copy_t *c)
      !zero(h + H_RES1, H_CRC - H_RES1)) return 0;
  c->slot = (uint8_t)b64_be32(h + H_SLOT); c->seq = b64_be32(h + H_SEQ); c->bytes = b64_be32(h + H_BYTES);
  c->crc = b64_be32(h + H_PCRC); c->k = h[H_K];
- if (b64_be32(h + H_SLOT) >= B64_SAVE_SLOTS || !c->seq || !c->k || c->k > kmax || h[H_LIST] != sector ||
+ if (b64_be32(h + H_SLOT) >= STORE_SLOTS || !c->seq || !c->k || c->k > kmax || h[H_LIST] != sector ||
      c->bytes > c->k * med.sector_bytes - PAGE) return 0;
  for (i = 0; i < LIST; ++i) {
   j = h[H_LIST + i]; c->list[i] = (uint8_t)j;
@@ -120,7 +124,7 @@ int store_mount(void)
   used |= mask(c);
   if (!cur[c->slot].seq) cur[c->slot] = *c;
  }
- for (i = 0; i < B64_SAVE_SLOTS; ++i) {
+ for (i = 0; i < STORE_SLOTS; ++i) {
   copy_t *c = &cur[i];
   if (c->seq) {
    for (s = 0; s < c->k; ++s) owner[c->list[s]] = (uint8_t)i;
@@ -135,14 +139,22 @@ int store_mount(void)
  for (i = 0; i < B64_SAVE_SLOTS; ++i)
   log_printf("save: slot %lu state=%s seq=%lu bytes=%lu\n", (unsigned long)i, names[slots[i].state],
    (unsigned long)slots[i].seq, (unsigned long)slots[i].bytes);
+ log_printf("save: settings state=%s seq=%lu\n", names[slots[B64_SAVE_SETTINGS].state],
+  (unsigned long)slots[B64_SAVE_SETTINGS].seq);
  return 0;
 }
 uint32_t store_payload_max(void) { return present ? pmax : 0; }
-void store_slots(b64_save_slot_t out[B64_SAVE_SLOTS]) { memcpy(out, slots, sizeof(slots)); }
-int store_write_begin(uint32_t slot, const uint8_t *info, const uint8_t *payload, uint32_t bytes)
+void store_slots(b64_save_slot_t out[B64_SAVE_SLOTS]) { memcpy(out, slots, B64_SAVE_SLOTS * sizeof(slots[0])); }
+int store_settings_info(uint8_t info[B64_SAVE_INFO_BYTES])
+{
+ if (!present || slots[B64_SAVE_SETTINGS].state != B64_SAVE_OK) return -1;
+ memcpy(info, slots[B64_SAVE_SETTINGS].info, B64_SAVE_INFO_BYTES);
+ return 0;
+}
+static int begin(uint32_t slot, const uint8_t *info, const uint8_t *payload, uint32_t bytes)
 {
  uint32_t k, n = 0, i, s, nfree;
- if (!present || wr.phase == W_RUN || slot >= B64_SAVE_SLOTS || bytes > pmax || (bytes && !payload)) return -1;
+ if (!present || wr.phase == W_RUN || bytes > pmax || (bytes && !payload)) return -1;
  k = (PAGE + bytes + med.sector_bytes - 1u) / med.sector_bytes;
  memset(&wr.copy, 0, sizeof(wr.copy)); memset(wr.copy.list, NONE, LIST);
  /* Free = no slot's current copy, the rewritten slot's included; the
@@ -156,6 +168,8 @@ int store_write_begin(uint32_t slot, const uint8_t *info, const uint8_t *payload
   * erased) after every free sector: until its header sector's erase the
   * previous copy stands and no stale copy of the slot is left to win. */
  for (i = 0; i < cur[slot].k && n < k; ++i) wr.copy.list[n++] = cur[slot].list[i];
+ log_printf("save: slot %lu write bytes=%lu k=%lu free=%lu sectors=%u,%u,%u,%u\n", (unsigned long)slot, (unsigned long)bytes,
+  (unsigned long)k, (unsigned long)nfree, wr.copy.list[0], wr.copy.list[1], wr.copy.list[2], wr.copy.list[3]);
  if (n < k) return -1;
  if (nfree < k) log_printf("save: slot %lu write reclaims its own copy (not power-cut safe)\n", (unsigned long)slot);
  if (nfree) alloc_next = (wr.copy.list[nfree - 1] + 1u) % med.sectors;
@@ -166,6 +180,9 @@ int store_write_begin(uint32_t slot, const uint8_t *info, const uint8_t *payload
  wr.inflight = wr.lost = 0; wr.phase = W_RUN; wr.result = 1;
  return 0;
 }
+int store_write_begin(uint32_t slot, const uint8_t *info, const uint8_t *payload, uint32_t bytes)
+{ return slot < B64_SAVE_SLOTS ? begin(slot, info, payload, bytes) : -1; }
+int store_settings_begin(const uint8_t info[B64_SAVE_INFO_BYTES]) { return begin(B64_SAVE_SETTINGS, info, NULL, 0); }
 static int finish(int result, const char *why)
 {
  uint32_t i, slot = wr.copy.slot;

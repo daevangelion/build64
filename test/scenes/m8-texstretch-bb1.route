@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+# M8 (TexStretch): BB1's distant grass in TEXTURES SHARP drawn as one texel
+# column across a floor (the user's online report, 2026-12-05). Today's
+# path moved a point-sampled polygon's s, t by the gradient of its fan's
+# first triangle; three corners nearly in a line (a cut's) gave a gradient
+# of rounding, a move past the s10.5 range and every corner held at one
+# limit. The poses are cameras whose frames the host check
+# (test/run/tc-check.py, B64_TCCHECK=1) flagged before the fix: a-e of the
+# local match mp-bb1-dm2, f-g of online play's first frames after the join
+# (net-qw-n64-bb1.route, the spawn's grass in sector 6); shots sharp-* in
+# SHARP, smooth-* the same cameras SMOOTH (the control: the filtered path
+# moves nothing). Run on the host for the check, on ares for the pictures
+# (B64_GAME=blood, a --game --lists pack holding bb1):
+#   test/run/tc-check.py --maps none test/scenes/m8-texstretch-bb1.route
+#   test/run/scene.sh --ares test/scenes/m8-texstretch-bb1.route
+scene m8-texstretch-bb1
+start boot
+map bb1
+ticks 140
+seed 1
+observe pools
+at 0 pose -22280 -18710 13537 38731776 5898240 11 shot sharp-a sharp
+at 10 pose -22054 -18622 14661 38731776 5898240 11 shot sharp-b sharp
+at 20 pose -16239 -25296 11178 39321600 5898240 39 shot sharp-c sharp
+at 30 pose -15936 -25409 12776 64487424 5898240 39 shot sharp-d sharp
+at 40 pose -16100 -25410 11059 47710208 5898240 39 shot sharp-e sharp
+at 50 pose -28149 -12300 14160 117440512 5898240 6 shot sharp-f sharp
+at 60 pose -27970 -12477 14453 117440512 5898240 6 shot sharp-g sharp
+at 70 pose -22280 -18710 13537 38731776 5898240 11 shot smooth-a
+at 80 pose -22054 -18622 14661 38731776 5898240 11 shot smooth-b
+at 90 pose -16239 -25296 11178 39321600 5898240 39 shot smooth-c
+at 100 pose -15936 -25409 12776 64487424 5898240 39 shot smooth-d
+at 110 pose -16100 -25410 11059 47710208 5898240 39 shot smooth-e
+at 120 pose -28149 -12300 14160 117440512 5898240 6 shot smooth-f
+at 130 pose -27970 -12477 14453 117440512 5898240 6 shot smooth-g

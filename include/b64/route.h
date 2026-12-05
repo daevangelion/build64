@@ -57,7 +57,8 @@
  *  then poses (version 2: 1..32 of them, a map, the first at tick 0),
  *      32 bytes each, ticks strictly increasing: tick BE32, x, y, z BE32,
  *      angle 16.16 BE32, horiz 16.16 BE32, sector BE16, flags BE16
- *      (1: take a picture on the pose's last tick), reserved BE32 = 0.
+ *      (1: take a picture on the pose's last tick; 2: drawn with the
+ *      TEXTURES option SHARP, b64_render_sharp), reserved BE32 = 0.
  *      Version 1 has no poses.
  * Version 3 runs a game (engine/test/trace.c): a map, no poses. At 64 a
  * 32-byte game block: the game's name, NUL padded to 16 bytes
@@ -93,7 +94,7 @@
  * frag_limit, time_limit_ticks; b64/game.h), 13 the scene's connected pads
  * (bit k: port k, 1..15, every playing player's port among them), 14..17
  * the input runs of players 0..3 (their sum is the run count; player 0's
- * runs first), 18..19 zero. A trace or play scene has 1..4 players, each
+ * runs first), 18 drop_packs (0, 1), 19 zero. A trace or play scene has 1..4 players, each
  * with at least one run when the scene runs on runs (at most 2720 runs in
  * all, also for a trace), no session; game_new_match(match) replaces
  * game_session. A front-end scene's block has players 0 and every match
@@ -103,12 +104,22 @@
  * for one tick and port; a port outside the connected pads is refused.
  * b64_route_open checks the block's layout (players at most 4, pads 1..15,
  * runs by player); the values (ranges, every player's pad connected, a
- * run each, words 18..19) are checked with the match, in code unit split
+ * run each, word 18 0 or 1 (0 in a front-end scene), word 19 0) are checked with the match, in code unit split
  * (engine/render/split.h SPLIT_ROUTE), when the scene starts. */
 /* SAVE_CUT, SAVE_CORRUPT: front-end scenes in test builds, the power-cut
- * and corrupted-byte controls of engine/save (engine/ui). */
+ * and corrupted-byte controls of engine/save (engine/ui). CHECK: a test
+ * build's failing check on the cart, in the form of a game's checks there
+ * (one conditional trap: plat/n64/sys.c sys_test_probe). 9 (NET_RETIRED):
+ * the milestone-1 link scene's, retired; the number stays reserved and
+ * b64_route_open refuses it. */
+/* NULL_LOAD, BAD_STORE, NET_FAULT, ASSERT: the fatal screen's planted faults
+ * in test builds (plat/n64/sys.c sys_test_probe): a load through a null
+ * pointer, a store to an unmapped address, a load from a bad address inside
+ * code unit `net` (its test-only op 0x0F, engine/net/net_link.c), a failing
+ * libdragon assertf (the assert path of plat/n64/fatal.c). */
 enum { B64_PROBE_NONE, B64_PROBE_UNLOADED, B64_PROBE_POOL, B64_PROBE_HIGHMEM, B64_PROBE_HEAP, B64_PROBE_CLOCK_WRAP,
-       B64_PROBE_SAVE_CUT, B64_PROBE_SAVE_CORRUPT, B64_PROBE_COUNT };
+       B64_PROBE_SAVE_CUT, B64_PROBE_SAVE_CORRUPT, B64_PROBE_CHECK, B64_PROBE_NET_RETIRED,
+       B64_PROBE_NULL_LOAD, B64_PROBE_BAD_STORE, B64_PROBE_NET_FAULT, B64_PROBE_ASSERT, B64_PROBE_COUNT };
 typedef struct {
  const uint8_t *data;
  const char *map; /* NULL is the explicit no-map/card state. */

@@ -33,6 +33,7 @@
 #include "levels.h"
 #include "loadsave.h"
 #include "route.h"
+#include "savecheck.h"
 
 enum { kDirtyTicks = 90, kAfterTicks = 60, kSaveTick = 30, kMaxPieces = 1 << 16 };
 /* Every map at every skill (the menu scene's eight games used all five). */
@@ -219,6 +220,8 @@ static int SaveLoad(void)
         printf("reset: the save's game_load refused\n");
         return 0;
     }
+    if (!SaveCheckXCount("reset: the save's load", kSaveTick))
+        return 0;
     if (!HashesEqual("play on after the save", kSaveTick+1))
         return 0;
     game_new(6, 4);
@@ -233,6 +236,8 @@ static int SaveLoad(void)
         printf("reset: the load's game_load refused\n");
         return 0;
     }
+    if (!SaveCheckXCount("reset: the load after CP01", kSaveTick))
+        return 0;
     return HashesEqual("the loaded game after CP01", kSaveTick+1);
 }
 

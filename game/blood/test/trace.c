@@ -18,7 +18,8 @@
  * and key records (sections 12 and 13); --camp MAP instead of --long runs
  * the map's campaign run (trace/MAP/camp.*, input/camp-MAP.txt, the same
  * settings); --game-hashes FILE also writes game_state_hash per tick in the
- * engine trace's `tick N <hash>` lines.
+ * engine trace's `tick N <hash>` lines; --save-tables T1,T2,... checks the
+ * save's free records at those ticks (LongRunOn, savecheck.c).
  *        blood-trace --data DIR --map M --play INPUT [--ticks N] --save-dump T1,T2,... OUT
  * writes the save stream after map start (OUT/M-t0.sav) and after each tick
  * Tk (OUT/M-tTk.sav) and checks it (SaveDump).
@@ -47,6 +48,10 @@
 #include "gameutil.h"
 #include "levels.h"
 #include "route.h"
+#include "savecheck.h"
+#include "predict.h"
+#include "netcheck.h"
+#include "bots.h"
 
 #define NP 48
 #define BLOCK 64
@@ -61,7 +66,14 @@ typedef struct {
 
 /* --mp-session: a record's player block holds NP fields for each of
  * nTracePlayers players (the oracle's multiplayer sessions). */
-static int nTracePlayers = 1, bMpRules;
+static int nTracePlayers = 1, bMpRules, bDropPacks;
+/* --predict: the G1 prototype (predict.c) on a --camp, --long or
+ * --mp-session run. */
+static int bPredict;
+/* --net-records, --net-thin, --net-slots, --net-reset, --net-links, --net-mixed, --net-alive, --net-bodies: the online
+ * interface's checks (netcheck.c) on a --camp, --long or --mp-session run; --qw-cmdlog FILE: a server cmdlog's run. */
+static int bNetRecords, bNetThin, bNetSlots, bNetReset, bNetLinks, bNetMixed, bNetAlive, bNetBodies;
+static const char *pzQwCmdlog;
 
 static const char *pzFixtures, *pzData, *pzMap = "E1M1";
 /* nGrowth: the map pack's default extension-record growth (cook
@@ -79,7 +91,7 @@ static int bViewBetween, nViewHashDiffs, nViewLit;
 static const char *pzGameHashes;
 static const char *pzMapInfo;
 static const char *pzRoute, *pzPilot, *pzExpect;
-static int nEvery, bExit, bRestart, bView, bReset, bSkill;
+static int nEvery, bExit, bRestart, bView, bReset, bSkill, bHostile;
 static uint8_t saveBuffer[1u<<20];
 static const char *pzSaveTicks, *pzSaveDir, *pzNewGameDir;
 
@@ -438,6 +450,7 @@ static int RunTrace(const char *pzRun)
                     return 1;
             }
         }
+        SaveCheckXCount(pzRun, k);
         if (pHashes)
         {
             uint64_t h = game_state_hash();
@@ -468,7 +481,8 @@ static int RunTrace(const char *pzRun)
     printf("%s: %u sound/music/message requests\n", pzRun, (unsigned)(host_request_count()+gSndRequests));
     printf("%s: extension records reused: %d; effects freed for a full pool: %d; zero-vector scans: %d; zero divisors: %d; walls with rest positions: %d of %d\n",
         pzRun, gXSpriteRecycled, gEffectsReused, gHitscanZeroVector, gZeroDivisor, gBaseWallCount, numwalls);
-    return nFirst < 0 ? 0 : 1;
+    int bXCount = SaveCheckXCountReport(pzRun);
+    return nFirst < 0 && bXCount ? 0 : 1;
 }
 
 /* --limits: the rules for the reference's fatal limits (PORT.md section 3),
@@ -640,7 +654,9 @@ static int WriteFile(const char *pzPath, const uint8_t *pBytes, uint32_t nBytes)
  * three checks: game_save_sink's pieces concatenated are game_save's bytes;
  * the part before the variable tail (gSaveTailOffset) is the same pieces at
  * the same offsets as in the first dump; and saving left the state hash
- * alone. With -v the first dump's pieces are listed. */
+ * alone. Then the save's tables (SaveCheckTables) and a load of the stream
+ * with its free records zeroed (SaveCheckZeroLoad). With -v the first
+ * dump's pieces are listed. */
 static int SaveDump(int nTick)
 {
     char path[1024];
@@ -677,12 +693,15 @@ static int SaveDump(int nTick)
         "fixed part (%d pieces) as the first dump's: %s; state hash unchanged: %s\n", pzMap, nTick, (unsigned)nBytes, s.nPieces,
         (unsigned)nTail, (unsigned)(nBytes-nTail), (unsigned)evQueueCount(), bSink ? "PASS" : "FAIL", nFixed,
         bLayout ? "PASS" : "FAIL", bHash ? "PASS" : "FAIL");
-    return bSink && bLayout && bHash;
+    int bTables = SaveCheckTables(pzMap, nTick, saveBuffer, nBytes);
+    int bZero = SaveCheckZeroLoad(saveBuffer, nBytes, h0, NULL, NULL, NULL);
+    printf("save: %s tick %d: the stream with its free records zeroed loads to the same state hash: %s\n", pzMap, nTick,
+        bZero ? "PASS" : "FAIL");
+    return bSink && bLayout && bHash && bTables && bZero;
 }
 
-static int SaveDumpWanted(int nTick)
+static int TickListed(const char *p, int nTick)
 {
-    const char *p = pzSaveTicks;
     while (p && *p)
     {
         if (atoi(p) == nTick)
@@ -742,8 +761,9 @@ static int RunPlay(void)
         game_stop_info(&stop);
         if (stop.reason != GAME_STOP_NONE)
             nStops++; /* level exits ignored */
-        if (pzSaveDir && SaveDumpWanted(nTick))
+        if (pzSaveDir && TickListed(pzSaveTicks, nTick))
             bSaves &= SaveDump(nTick);
+        SaveCheckXCount(pzMap, nTick);
     }
     nStops += gSessionExitTicks;
     printf("play: %s %s: %d ticks, %d level-stop ticks ignored, player health %d", pzMap, pzPlay, nPlayTicks, nStops,
@@ -755,7 +775,8 @@ static int RunPlay(void)
         gXSpriteRecycled, gXSpritePeak, kMaxXSprites-1, gEffectsReused, gHitscanZeroVector, gZeroDivisor);
     if (pzSaveDir)
         printf("save: %s: %s\n", pzMap, bSaves ? "PASS" : "FAIL");
-    return bSaves ? 0 : 1;
+    int bXCount = SaveCheckXCountReport(pzMap);
+    return bSaves && bXCount ? 0 : 1;
 }
 
 /* ---- --new-game OUT: game_new (b64/game.h) ---- */
@@ -1153,6 +1174,48 @@ static void MpGiveAll(void)
     }
 }
 
+/* One tick of RunLong's session: the gifts, then every player's input. */
+static INPUT *const *pNetInputs;
+
+static void LongTick(INPUT *const *inputs, int k, int nGiveEvery)
+{
+    if (nGiveEvery && (k-1) % nGiveEvery == 0)
+        MpGiveAll();
+    game_input_t gi[GAME_PLAYERS_MAX];
+    for (int p = 0; p < nTracePlayers; p++)
+        ToGameInput(&inputs[p][k], &gi[p]);
+    if (bPredict)
+        PredictBefore(gi, nTracePlayers);
+    game_tick(gi, nTracePlayers);
+    if (bPredict)
+        PredictAfter();
+    if (bNetRecords)
+        NetRecordsTick();
+}
+
+static void NetInputOf(int k, game_input_t *gi)
+{
+    for (int p = 0; p < nTracePlayers; p++)
+        ToGameInput(&pNetInputs[p][k], &gi[p]);
+}
+
+/* --save-tables T1,T2,...: at those ticks of a --long or --camp session,
+ * game_save's stream against game_save_tables (SaveCheckTables); then that
+ * stream with its free records zeroed is loaded in a child process, which
+ * plays on for 600 ticks (the spec's proof: build-world.md "Free slots and
+ * saved games"), to the next listed tick or to the end: its state hash
+ * there must be the uninterrupted run's. */
+static const char *pzTableTicks;
+typedef struct { INPUT *const *inputs; int nFrom, nTo, nGiveEvery; } LONGRUN;
+
+static uint64_t LongRunOn(void *pCtx)
+{
+    const LONGRUN *pRun = (const LONGRUN *)pCtx;
+    for (int k = pRun->nFrom; k <= pRun->nTo; k++)
+        LongTick(pRun->inputs, k, pRun->nGiveEvery);
+    return game_state_hash();
+}
+
 static int RunLong(void)
 {
     char path[1024], upper[32], first[1024], zName[48], zFile[32];
@@ -1231,8 +1294,20 @@ static int RunLong(void)
         memset(pLate+1, 0, sizeof(INPUT));
     }
 
+    game_match_t thinMatch;
+    if (pzMpSession)
+        thinMatch = match;
+    else
+    {
+        memset(&thinMatch, 0, sizeof(thinMatch));
+        thinMatch.players = 1;
+        thinMatch.skill = 4;
+    }
+    int nCode = 0;
     host_open(pzData);
     game_init();
+    if (bNetReset && !NetReset(zName, upper, nPool, nGrowth, &thinMatch))
+        nCode = 1;
     if (pzMpSession)
     {
         game_new_match(&match);
@@ -1244,6 +1319,8 @@ static int RunLong(void)
     host_load_map(upper, nPool, nGrowth, &map);
     game_map_start(&map);
     const int nGiveEvery = pzMpSession && strstr(pzMpSession, "-gibs") ? 300 : 0;
+    if (bNetReset && !NetResetMapRow(zName))
+        nCode = 1;
     if (numsectors != nSectors || numwalls != nWalls)
     { fprintf(stderr, "%s: map has %d/%d sectors/walls, key records %d/%d\n", zName, numsectors, numwalls, nSectors, nWalls); return 2; }
     printf("%s: map %s pool %d, xsprite table %d (file %u + growth %d), %d hashes, %d key records every %d ticks\n",
@@ -1260,18 +1337,18 @@ static int RunLong(void)
     StateInit(&port[0], kMaxSpritesRef, nSectors, nWalls);
     StateInit(&port[1], kMaxSpritesRef, nSectors, nWalls);
     long koff = 32;
-    int nKey = 0, nFirst = -1, nStops = 0, nCode = 0, nGibTick = 0;
+    int nKey = 0, nFirst = -1, nStops = 0, nGibTick = 0;
+    int nTableChecks = 0, nTableFails = 0, nZeroFrom = -1, nZeroTo = -1;
+    uint64_t hZeroAfter = 0;
     first[0] = 0;
+    pNetInputs = inputs;
+    if (bNetSlots && pzMpSession && !NetSlotsAtStart(nTracePlayers, NetInputOf))
+        nCode = 1;
     for (int k = 0; k < nRecords; k++)
     {
         if (k > 0)
         {
-            if (nGiveEvery && (k-1) % nGiveEvery == 0)
-                MpGiveAll();
-            game_input_t gi[GAME_PLAYERS_MAX];
-            for (int p = 0; p < nTracePlayers; p++)
-                ToGameInput(&inputs[p][k], &gi[p]);
-            game_tick(gi, nTracePlayers);
+            LongTick(inputs, k, nGiveEvery);
             game_stop_t stop;
             game_stop_info(&stop);
             if (stop.reason != GAME_STOP_NONE)
@@ -1282,6 +1359,44 @@ static int RunLong(void)
                 nGibTick = k;
                 break;
             }
+            if (bNetThin && k % 250 == 100)
+                NetThinSample(k, upper, nPool, nGrowth, &thinMatch);
+            if (bNetLinks && k == 100 && !NetLinks(zName, k, upper, nPool, nGrowth, &thinMatch))
+                nCode = 1;
+            if (bNetMixed && k == 100 && !NetMixed(zName, k, upper, nPool, nGrowth, &thinMatch))
+                nCode = 1;
+            if (bNetBodies && pzMpSession && k == 100 && !NetBodies(zName, k, upper, nPool, nGrowth, &thinMatch))
+                nCode = 1;
+            if (bNetSlots && pzMpSession && k == 1000 && !NetSlots(k+1, nTracePlayers, NetInputOf))
+                nCode = 1;
+        }
+        if (bNetAlive && pzMpSession)
+            NetAliveTick();
+        SaveCheckXCount(zName, k);
+        if (k == nZeroTo)
+        {
+            int bOn = game_state_hash() == hZeroAfter;
+            printf("%s: ticks %d..%d played on from the zeroed load: state hash %s the run's: %s\n", zName, nZeroFrom+1, k,
+                bOn ? "equal to" : "differs from", bOn ? "PASS" : "FAIL");
+            nTableFails += !bOn;
+        }
+        if (TickListed(pzTableTicks, k))
+        {
+            uint64_t h0 = game_state_hash();
+            uint32_t nBytes = game_save(saveBuffer, sizeof(saveBuffer));
+            int bSave = nBytes <= sizeof(saveBuffer) && game_state_hash() == h0;
+            int bTables = bSave && SaveCheckTables(zName, k, saveBuffer, nBytes);
+            LONGRUN run = { inputs, k+1, k+600 < nRecords-1 ? k+600 : nRecords-1, nGiveEvery };
+            for (int j = k+1; j < run.nTo; j++)
+                if (TickListed(pzTableTicks, j))
+                    run.nTo = j;
+            int bZero = bSave && SaveCheckZeroLoad(saveBuffer, nBytes, h0, LongRunOn, &run, &hZeroAfter);
+            printf("%s: tick %d: %u bytes saved, state hash kept: %s; the stream with its free records zeroed loads to the same state hash: %s\n",
+                zName, k, (unsigned)nBytes, bSave ? "PASS" : "FAIL", bZero ? "PASS" : "FAIL");
+            nTableChecks++;
+            nTableFails += !bTables || !bZero;
+            nZeroFrom = k;
+            nZeroTo = bZero && run.nTo > k ? run.nTo : -1;
         }
         STATE *cur = &port[k&1], *prev = &port[(k&1)^1];
         Capture(cur, k, k > 0 ? &in[k] : NULL);
@@ -1366,12 +1481,25 @@ static int RunLong(void)
         if (nViewHashDiffs && !nCode)
             nCode = 1;
     }
+    if (pzTableTicks)
+        printf("%s: save tables checked at %d ticks, %d failed: %s\n", zName, nTableChecks, nTableFails,
+            nTableFails ? "FAIL" : "PASS");
+    if ((nTableFails || !SaveCheckXCountReport(zName)) && !nCode)
+        nCode = 1;
     if (nGibTick)
         printf("%s: %d of %d equal (ticks 0..%d), then a gib recycle (D23)\n", zName, nGibTick, nRecords, nGibTick-1);
     else if (nFirst < 0)
         printf("%s: %d of %d equal\n", zName, nRecords, nRecords);
     else
         printf("%s: %d of %d equal, first difference at tick %d: %s\n", zName, nFirst, nRecords, nFirst, first);
+    if (bPredict && !PredictReport(zName))
+        nCode = 1;
+    if (bNetRecords && !NetRecordsReport(zName))
+        nCode = 1;
+    if (bNetThin && !NetThinReport(zName))
+        nCode = 1;
+    if (bNetAlive && pzMpSession && !NetAliveReport(zName, nRecords-1, upper, nPool, nGrowth, &thinMatch))
+        nCode = 1;
     return nCode;
 }
 
@@ -1379,6 +1507,8 @@ int main(int argc, char **argv)
 {
     int nRuns = 0, nResult = 0;
     const char *runs[16];
+    const char *pzBotProbe = NULL, *pzBotMovers = NULL, *pzBotSwim = NULL, *pzBotWeapons = NULL, *pzBotApi = NULL;
+    int nBotProbes = 10000;
     for (int i = 1; i < argc; i++)
     {
         if (!strcmp(argv[i], "--fixtures") && i+1 < argc) pzFixtures = argv[++i];
@@ -1411,13 +1541,50 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--view")) bView = 1;
         else if (!strcmp(argv[i], "--reset")) bReset = 1;
         else if (!strcmp(argv[i], "--skill")) bSkill = 1;
+        else if (!strcmp(argv[i], "--hostile")) bHostile = 1;
         else if (!strcmp(argv[i], "--save-dump") && i+2 < argc) { pzSaveTicks = argv[++i]; pzSaveDir = argv[++i]; }
+        else if (!strcmp(argv[i], "--save-tables") && i+1 < argc) pzTableTicks = argv[++i];
+        else if (!strcmp(argv[i], "--zero-live")) bSaveCheckZeroLive = 1;
         else if (!strcmp(argv[i], "--new-game") && i+1 < argc) pzNewGameDir = argv[++i];
         else if (!strcmp(argv[i], "--mp-rules")) bMpRules = 1;
+        else if (!strcmp(argv[i], "--drop-packs")) bDropPacks = 1;
         else if (!strcmp(argv[i], "--mp-session") && i+1 < argc) pzMpSession = argv[++i];
+        else if (!strcmp(argv[i], "--predict")) bPredict = 1;
+        else if (!strcmp(argv[i], "--predict-api")) bPredict = bPredictApi = 1;
+        else if (!strcmp(argv[i], "--net-records")) bNetRecords = 1;
+        else if (!strcmp(argv[i], "--net-thin")) bNetThin = 1;
+        else if (!strcmp(argv[i], "--net-slots")) bNetSlots = 1;
+        else if (!strcmp(argv[i], "--net-reset")) bNetReset = 1;
+        else if (!strcmp(argv[i], "--net-links")) bNetLinks = 1;
+        else if (!strcmp(argv[i], "--net-mixed")) bNetMixed = 1;
+        else if (!strcmp(argv[i], "--net-alive")) bNetAlive = 1;
+        else if (!strcmp(argv[i], "--net-bodies")) bNetBodies = 1;
+        else if (!strcmp(argv[i], "--qw-cmdlog") && i+1 < argc) pzQwCmdlog = argv[++i];
+        else if (!strcmp(argv[i], "--bot-probe") && i+1 < argc) pzBotProbe = argv[++i];
+        else if (!strcmp(argv[i], "--bot-movers") && i+1 < argc) pzBotMovers = argv[++i];
+        else if (!strcmp(argv[i], "--bot-swim") && i+1 < argc) pzBotSwim = argv[++i];
+        else if (!strcmp(argv[i], "--bot-weapons") && i+1 < argc) pzBotWeapons = argv[++i];
+        else if (!strcmp(argv[i], "--bot-api") && i+1 < argc) pzBotApi = argv[++i];
+        else if (!strcmp(argv[i], "--probes") && i+1 < argc) nBotProbes = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-v")) host_verbose = 1;
+        else if (!strcmp(argv[i], "-vv")) host_verbose = 2;
         else if (nRuns < 16) runs[nRuns++] = argv[i];
     }
+    if (pzQwCmdlog && pzData)
+    {
+        host_open(pzData);
+        return NetCmdlog(pzQwCmdlog, nPool, nGrowth) ? 0 : 1;
+    }
+    if (pzBotProbe && pzData)
+        return RunBotProbe(pzData, pzBotProbe, nBotProbes, nPool, nGrowth);
+    if (pzBotMovers && pzData)
+        return RunBotMovers(pzData, pzBotMovers, nPool, nGrowth);
+    if (pzBotSwim && pzData)
+        return RunBotSwim(pzData, pzBotSwim, nPool, nGrowth);
+    if (pzBotWeapons && pzData)
+        return RunBotWeapons(pzData, pzBotWeapons, nPool, nGrowth);
+    if (pzBotApi && pzData)
+        return RunBotApi(pzData, pzBotApi, nPool, nGrowth);
     if (pzMapInfo && pzData)
         return RunMapInfo(pzData, pzMapInfo, nPool, nGrowth);
     if (pzRoute && pzData)
@@ -1434,8 +1601,12 @@ int main(int argc, char **argv)
         return RunResetCheck(pzData, nPool, nGrowth);
     if (bMpRules && pzData)
         return RunMpRules(pzData, nPool, nGrowth);
+    if (bDropPacks && pzData)
+        return RunDropPacks(pzData, nPool, nGrowth);
     if (bSkill && pzData)
         return RunSkillCheck(pzData, nPool, nGrowth);
+    if (bHostile && pzData)
+        return RunHostileCheck(pzData, nPool, nGrowth);
     if (bLimits && pzData)
         return RunLimits();
     if (bUnits && pzData)

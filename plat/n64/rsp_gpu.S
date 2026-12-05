@@ -11,7 +11,9 @@
  * src/GL/rsp_gl_pipeline.S.
  *
  * Batch: polygon records, 8-byte aligned, back to back:
- *   word 0: vertex count n (bits 0-7), decal (bit 8), depth band (16-17)
+ *   word 0: vertex count n (bits 0-7), decal (bit 8), flat (bit 9: a
+ *           material with no texels, triangles with shade and depth
+ *           only), depth band (16-17)
  *   word 1: nearest depth N (Q4)
  *   n x 20 bytes: b64_gpu_vertex_t (side, up, depth, s, t, r, g, b, a)
  *   padding to 8 bytes
@@ -69,10 +71,17 @@
         RSPQ_DefineCommand GPUCmd_Init,  4    # 0: RDRAM address of the progress word
         RSPQ_DefineCommand GPUCmd_Polys, 16   # 1: batch, bytes, progress value, horizon
         RSPQ_DefineCommand GPUCmd_Check, 16   # 2: batch, bytes, result address, horizon (vertices out, no triangles)
+#ifdef B64_RSP_CLOCK
+        /* measurement builds only (B64_BAKE_LOG=1): the RDP clock cycles of
+         * every Polys and Check command so far to RDRAM (8 bytes: the
+         * progress address, the cycles), then zeroed */
+        RSPQ_DefineCommand GPUCmd_Clock, 4    # 3: RDRAM address (8 bytes)
+#endif
     RSPQ_EndOverlayHeader
 
     RSPQ_BeginSavedState
 PROGRESS_ADDR: .word 0
+CLKSUM:
                .word 0
     RSPQ_EndSavedState
 
@@ -100,6 +109,10 @@ VTX:    .ds.b VTX_BYTES * 16
 STAGE0: .ds.b STAGE_BYTES
 STAGE1: .ds.b STAGE_BYTES
 PROG:   .ds.b 8
+#ifdef B64_RSP_CLOCK
+CLK0:   .ds.b 4
+#endif
+TRI_CMD: .ds.b 2   /* the polygon's triangle command: shade, depth, texture unless flat */
 
     .text
 
@@ -108,6 +121,19 @@ GPUCmd_Init:
     jr ra
     sw a0, %lo(PROGRESS_ADDR)
     .endfunc
+
+#ifdef B64_RSP_CLOCK
+    .func GPUCmd_Clock
+GPUCmd_Clock:
+    sll s0, a0, 8
+    srl s0, 8
+    li s4, %lo(PROGRESS_ADDR)
+    jal DMAOut
+    li t0, 7
+    j RSPQ_Loop
+    sw zero, %lo(CLKSUM)
+    .endfunc
+#endif
 
     /* Registers kept across the triangle routine (which clobbers t0-t6,
      * a0-a3, v0, s3) and the DMA helpers (t2, at):
@@ -124,6 +150,10 @@ GPUCmd_Check:
 GPUCmd_Polys:
     move k1, zero
 polys:
+#ifdef B64_RSP_CLOCK
+    mfc0 t0, COP0_DP_CLOCK
+    sw t0, %lo(CLK0)
+#endif
     move s7, a2
     sh a3, %lo(KC1) + 6          # horizon
     move s2, a1
@@ -150,6 +180,13 @@ poly_loop:
     lw t0, 0(s1)
     lw s5, 4(s1)
     andi s8, t0, 0xFF
+    # flat (bit 9, 0x200): the triangle command without its texture bit
+    # (0x200 in RDPQ_CMD_TRI's form): under the flat combiner a textured
+    # triangle samples whatever TMEM holds
+    andi t1, t0, 0x200
+    li t2, 0xC000 | ((0x08 | 7) << 8)
+    subu t2, t1
+    sh t2, %lo(TRI_CMD)
     # band: A into KC1.e4, B into t9
     srl t1, t0, 16
     andi t1, 3
@@ -324,7 +361,7 @@ tri_loop:
     li v0, 2                           # no culling
     move s3, v1
     jal RDPQ_Triangle_Send_Async
-    li a0, 0xC000 | ((0x08 | 7) << 8)  # RDPQ_CMD_TRI with shade, texture, depth (gpu.c's TRIANGLE)
+    lhu a0, %lo(TRI_CMD)               # RDPQ_CMD_TRI with shade, depth, and texture unless flat
     # the other staging buffer: this one's DMA may still run
     li t0, %lo(STAGE0)
     li t1, %lo(STAGE1)
@@ -347,6 +384,16 @@ poly_next:
     sltu t0, s1, s2
     bnez t0, poly_loop
     nop
+#ifdef B64_RSP_CLOCK
+    mfc0 t0, COP0_DP_CLOCK
+    lw t1, %lo(CLK0)
+    subu t0, t1
+    sll t0, 8
+    srl t0, 8
+    lw t1, %lo(CLKSUM)
+    addu t1, t0
+    sw t1, %lo(CLKSUM)
+#endif
     j RSPQ_Loop
     nop
     .endfunc

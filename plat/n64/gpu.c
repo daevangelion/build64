@@ -20,6 +20,7 @@
 #include "engine/core/log.h"
 #include "plat/n64/heap.h"
 #include "plat/n64/gpu.h"
+#include "build_id.h"   /* B64_TEST */
 #define RECORD_BYTES 49152u
 #define MODE_MASK (B64_GPU_CUTOUT|B64_GPU_BLEND33|B64_GPU_BLEND66|B64_GPU_NO_DEPTH)
 /* The batch ring: polygon records (rsp_gpu.S) stored uncached, 8 bytes a
@@ -30,6 +31,9 @@
  * reuses only what it has read; a batch never wraps. */
 #define RING_BYTES 4096u
 DEFINE_RSP_UCODE(rsp_gpu);
+/* The clock read per polygon and material for poly_us and material_us:
+ * measurement builds only (B64_TEST=1); a shipping build reports them 0. */
+static inline uint32_t item_ticks(void) { return B64_TEST ? TICKS_READ() : 0u; }
 void (*b64_gpu_batch_hook)(const void *batch,uint32_t bytes,int32_t horizon_q2);
 uint32_t b64_gpu_overlay;
 extern void sys_gpu_present(surface_t *surface);
@@ -65,11 +69,23 @@ static uint32_t *record(uint32_t bytes)
 /* One RDP record word: one 8-byte store to the uncached buffer (two 4-byte
  * stores cost two bus writes). Records are 8-byte aligned. */
 static void word(uint32_t **p,uint32_t a,uint32_t b) { *(uint64_t *)(void *)*p=(uint64_t)a<<32|b; *p+=2; }
+/* rdpq_init's transform stack (the fork's src/rdpq/rdpq_xform.c: 16
+ * matrices, 640 B of .bss, set to the identity) serves only rdpq_xform_*
+ * and rdpq_tex_blit's allow_xform, which this cart never calls. Linked
+ * with --wrap __rdpq_xform_init (plat/n64/module.mk) the init does
+ * nothing and the linker drops the stack; a transform call would find no
+ * stack (a NULL pointer, as after rdpq_close). */
+void __wrap___rdpq_xform_init(void) { }
 void b64_gpu_init(void)
 {
  if(gpu.initialized)return;
  sys_heap_boot_pool_begin(B64_MEM_gpu);
  rdpq_init();
+#ifdef B64_RDPQ_DEBUG
+ /* Diagnostic builds only (make B64_RDPQ_DEBUG=1; the validator does not
+  * fit the shipping image row): libdragon's RDP command validator. */
+ rdpq_debug_start();
+#endif
  gpu.records=malloc_uncached(RECORD_BYTES);
  gpu.ring=malloc_uncached(RING_BYTES);
  gpu.progress=malloc_uncached(16);
@@ -93,6 +109,25 @@ static void flush(void)
  rdpq_write(-1,b64_gpu_overlay,B64_RSP_GPU_POLYS,PhysicalAddr(at),bytes,gpu.written,(uint32_t)(uint16_t)gpu.horizon_q2);
  gpu.batch=gpu.written;
 }
+#ifdef B64_BAKE
+/* Test builds (engine/render/bake.c): the open batch queued before a baked
+ * list's commands, which must follow every polygon drawn before them. */
+void b64_gpu_flush(void) { flush(); }
+#endif
+#ifdef B64_BAKE_LOG
+/* Measurement builds: rsp_gpu.S's cycles (RDP clock, 62.5 MHz) since the
+ * last call, read after the frame (rsp_gpu.S B64_RSP_CLOCK). */
+uint32_t b64_gpu_rsp_cycles(void)
+{
+ static uint32_t buf[4] __attribute__((aligned(16)));
+ volatile uint32_t *out=UncachedAddr(buf);
+ data_cache_hit_writeback_invalidate(buf,sizeof(buf));
+ out[1]=0;
+ rspq_write(b64_gpu_overlay,3,PhysicalAddr(buf));
+ b64_gpu_rsp_wait();
+ return out[1];
+}
+#endif
 /* The RSP goes idle by reading SP_STATUS for SIG_MORE and then halting
  * itself (rsp_queue.inc, RSPQCmd_WaitNewInput); rspq_flush sets SIG_MORE
  * and clears the halt in one write. A flush landing between that read and
@@ -226,7 +261,7 @@ static void texture(const b64_gpu_material_t *m,int filter)
  unsigned bytes=pitch*m->rows,words=pitch/8u,slot=0,expect,half=filter ? 2u : 0u;
  uint32_t tile,key,format,*p,*begin;
  const uint8_t *edge=ci8 && filter ? m->edge : NULL;
- int load_texels=m->texels!=gpu.texels || m->rows!=gpu.texture_rows,load_tlut=0,load_ramp=0,load_edge=0;
+ int load_texels=m->texels!=gpu.texels || m->rows!=gpu.texture_rows,load_tlut=0,load_ramp=0,load_edge=0,loads;
  /* A palette format keeps the upper half of TMEM for the palette. */
  if(!bytes || bytes>(ramp ? 4096u : 2048u))sys_error("gpu: piece of %ux%u exceeds TMEM",m->width,m->rows);
  if(ramp) { load_ramp=m->tlut!=gpu.ramp; format=m->format==B64_GPU_I4 ? FMT_I4 : FMT_IA4; }
@@ -242,12 +277,21 @@ static void texture(const b64_gpu_material_t *m,int filter)
  tile=(m->flags&B64_GPU_WRAP_T ? log2_of(m->rows)<<14 : 1u<<19)|(m->flags&B64_GPU_WRAP_S ? log2_of(m->width)<<4 : 1u<<9)|slot<<20;
  key=tile|(uint32_t)filter<<31;   /* the tile size depends on the filter */
  if(!load_texels && !load_tlut && !load_ramp && !load_edge && key==gpu.tile_word)return;
- /* syncs 16, palette load 32, edge colour 32, ramp colours 16, texel load 40, render tile 16 */
- expect=16u+(load_tlut ? 32u : 0u)+(load_edge ? 32u : 0u)+(load_ramp ? 16u : 0u)+(load_texels ? 40u : 0u)+16u;
+ /* syncs 16, palette load 32, edge colour 32, ramp colours 16, texel load
+  * 40, a SYNC_TILE before each load after the first, render tile 16. Every
+  * load goes through tile 7 and leaves it busy until the RDP has done it:
+  * the next SET_TILE 7 waits for it (libdragon's validator, rdpq_debug:
+  * "tile 7 might be busy, SYNC_TILE is missing" before the texel load that
+  * follows a palette load). */
+ loads=load_tlut+load_edge+load_texels;
+ expect=16u+(load_tlut ? 32u : 0u)+(load_edge ? 32u : 0u)+(load_ramp ? 16u : 0u)+(load_texels ? 40u : 0u)+16u+
+        (loads>1 ? 8u*(uint32_t)(loads-1) : 0u);
+ loads=0;
  p=record(expect); begin=p;
  word(&p,0xe7000000u,0); word(&p,0xe8000000u,0);
  if(load_tlut) {
   unsigned entries=ci8 ? 256u : 16u;
+  ++loads;
   word(&p,0xfd000000u|(uint32_t)FMT_RGBA16<<19|(entries-1u),PhysicalAddr(m->tlut));
   word(&p,0xf5000000u|(uint32_t)FMT_I4<<19|(256u+16u*slot),7u<<24);
   word(&p,0xe6000000u,0); word(&p,0xf0000000u,7u<<24|(entries-1u)<<14);
@@ -257,6 +301,7 @@ static void texture(const b64_gpu_material_t *m,int filter)
  }
  if(load_edge) {
   /* One entry, quadrupled, at TLUT entry 255 (TMEM word 256 + 255). */
+  if(loads++)word(&p,0xe8000000u,0);
   word(&p,0xfd000000u|(uint32_t)FMT_RGBA16<<19,PhysicalAddr(edge));
   word(&p,0xf5000000u|(uint32_t)FMT_I4<<19|511u,7u<<24);
   word(&p,0xe6000000u,0); word(&p,0xf0000000u,7u<<24);
@@ -276,6 +321,7 @@ static void texture(const b64_gpu_material_t *m,int filter)
    * word count: e 0). Otherwise LOAD_TILE of pitch/2 x rows texels, line =
    * words (slower on the RDP, so only where needed). */
   unsigned dxt=(2048u+words-1u)/words;
+  if(loads++)word(&p,0xe8000000u,0);
   if((uint32_t)m->rows*(dxt*words-2048u)>=dxt) {
    word(&p,0xfd000000u|(uint32_t)FMT_RGBA16<<19|(pitch/2u-1u),PhysicalAddr(m->texels));
    word(&p,0xf5000000u|(uint32_t)FMT_RGBA16<<19|words<<9,7u<<24);
@@ -303,7 +349,7 @@ static void texture(const b64_gpu_material_t *m,int filter)
 }
 void b64_gpu_material(const b64_gpu_material_t *m)
 {
- int mode=m->flags&MODE_MASK,kind=kind_of(m),filter=kind!=KIND_FLAT && (m->flags&B64_GPU_FILTER); uint32_t began=TICKS_READ();
+ int mode=m->flags&MODE_MASK,kind=kind_of(m),filter=kind!=KIND_FLAT && (m->flags&B64_GPU_FILTER); uint32_t began=item_ticks();
  if(!gpu.in_frame)sys_error("gpu: material outside a frame");
  flush();
  ++gpu.count.materials;
@@ -319,7 +365,7 @@ void b64_gpu_material(const b64_gpu_material_t *m)
  /* Point sampled: s, t taken at pixel centres as the host does (point_poly). */
  gpu.half_pixel=kind!=KIND_FLAT && !filter;
  gpu.material=*m;
- gpu.material_ticks+=TICKS_READ()-began;
+ gpu.material_ticks+=item_ticks()-began;
 }
 /* floor(x) for |x| <= 32767: the FPU's FLOOR.W.S (as truncation corrected
  * for negative fractions, one instruction). */
@@ -347,49 +393,69 @@ __attribute__((noinline,cold)) static void moved_poly(const b64_gpu_vertex_t *in
 typedef char vertex_is_5_words[sizeof(b64_gpu_vertex_t)==20 ? 1 : -1];   /* rsp_gpu.S's record */
 void b64_gpu_poly(const b64_gpu_vertex_t *in,unsigned count)
 {
- uint32_t nearest=in[0].depth,i,words,began=TICKS_READ(); const uint32_t *from=(const uint32_t *)(const void *)in; unsigned k;
+ uint32_t nearest=in[0].depth,i,words,began=item_ticks(); const uint32_t *from=(const uint32_t *)(const void *)in; unsigned k;
  volatile uint64_t *p;
  if(gpu.in_frame!=1 || count<3 || count>B64_GPU_POLY_MAX) { moved_poly(in,count); return; }
  if(gpu.half_pixel) { gpu.half_pixel=0; point_poly(in,count); gpu.half_pixel=1; return; }
  for(i=1;i<count;++i)if((uint32_t)in[i].depth<nearest)nearest=in[i].depth;
  if(nearest<B64_GPU_NEAR*8u)sys_error("gpu: vertex at depth %lu",(unsigned long)nearest>>4);
  k=nearest<B64_GPU_BAND1*16u ? 0 : nearest<B64_GPU_BAND2*16u ? 1 : 2;
- /* The record of rsp_gpu.S: count, decal and band; the nearest depth; the
-  * vertices as they are; padding to 8 bytes. */
+ /* The record of rsp_gpu.S: count, decal, flat (a material with no texels,
+  * a stand-in's colour: untextured triangles) and band; the nearest depth;
+  * the vertices as they are; padding to 8 bytes. */
  words=5u*count;
  p=room((8u+4u*words+7u)&~7u);
- *p++=(uint64_t)(count|(gpu.material.flags&B64_GPU_DECAL ? 256u : 0u)|k<<16)<<32|nearest;
+ *p++=(uint64_t)(count|(gpu.material.flags&B64_GPU_DECAL ? 256u : 0u)|(gpu.material.texels ? 0u : 512u)|k<<16)<<32|nearest;
  for(i=0;i+1u<words;i+=2u)*p++=(uint64_t)from[i]<<32|from[i+1u];
  if(words&1u)*p=(uint64_t)from[words-1u]<<32;
  ++gpu.count.polygons; gpu.count.triangles+=count-2u; gpu.count.vertices+=count;
  gpu.count.command_bytes+=28u*count+8u*(count-2u);
- gpu.poly_ticks+=TICKS_READ()-began;
+ gpu.poly_ticks+=item_ticks()-began;
 }
 /* The RDP takes a pixel's s, t at its corner, the host (plat/host/gpu.c)
  * at its centre; point sampled, a 1:1 quad (the 2D layer's text) then
  * lands on texel edges and some rows round to the neighbour. So s, t move
- * by half a pixel in x and y: the affine gradient of the first triangle
- * in screen space (exact for the 2D layer's constant depth, a fraction of
- * a texel elsewhere). Filtered materials keep their half-texel tile rule
- * only (texture()). */
+ * by half a pixel in x and y: the affine gradient of the fan's largest
+ * triangle in screen space (exact for the 2D layer's constant depth, a
+ * fraction of a texel elsewhere). Not the first triangle's: a cut puts
+ * corners on an edge, and three corners nearly in a line have a gradient
+ * of rounding (BB1's distant grass: a move past the 16-bit s, t, every
+ * corner held at one limit, one texel column across the floor). The move
+ * is cut so that no corner passes the s10.5 range: a corner held at a
+ * limit would change the polygon's gradient. Filtered materials keep
+ * their half-texel tile rule only (texture()). */
 __attribute__((noinline,cold)) static void point_poly(const b64_gpu_vertex_t *in,unsigned count)
 {
- b64_gpu_vertex_t v[B64_GPU_POLY_MAX]; float x[3],y[3],area,ds,dt; unsigned i;
- for(i=0;i<3;++i) {
+ b64_gpu_vertex_t v[B64_GPU_POLY_MAX]; float x[B64_GPU_POLY_MAX],y[B64_GPU_POLY_MAX],area=0.0f,ds,dt; unsigned i,b=1;
+ for(i=0;i<count;++i) {
   float inverse=1.0f/(float)(uint32_t)in[i].depth;
   x[i]=(float)B64_GPU_FOCAL_X*(float)in[i].side*inverse; y[i]=-153.6f*(float)in[i].up*inverse;
  }
- area=(x[1]-x[0])*(y[2]-y[0])-(x[2]-x[0])*(y[1]-y[0]);
+ for(i=1;i+1u<count;++i) {
+  float a=(x[i]-x[0])*(y[i+1u]-y[0])-(x[i+1u]-x[0])*(y[i]-y[0]);
+  if(__builtin_fabsf(a)>__builtin_fabsf(area)) { area=a; b=i; }
+ }
  memcpy(v,in,count*sizeof(*v));
  if(area>1e-3f || area<-1e-3f) {
-  float s1=(float)(in[1].s-in[0].s),s2=(float)(in[2].s-in[0].s),t1=(float)(in[1].t-in[0].t),t2=(float)(in[2].t-in[0].t);
+  float s1=(float)(in[b].s-in[0].s),s2=(float)(in[b+1u].s-in[0].s),t1=(float)(in[b].t-in[0].t),t2=(float)(in[b+1u].t-in[0].t);
+  float x1=x[b]-x[0],x2=x[b+1u]-x[0],y1=y[b]-y[0],y2=y[b+1u]-y[0];
+  int32_t slo=in[0].s,shi=slo,tlo=in[0].t,thi=tlo;
+  for(i=1;i<count;++i) {
+   if(in[i].s<slo)slo=in[i].s;
+   if(in[i].s>shi)shi=in[i].s;
+   if(in[i].t<tlo)tlo=in[i].t;
+   if(in[i].t>thi)thi=in[i].t;
+  }
   /* half of (d/dx + d/dy), in the vertices' 1/32 texels */
-  ds=0.5f*((s1*(y[2]-y[0])-s2*(y[1]-y[0]))+((x[1]-x[0])*s2-(x[2]-x[0])*s1))/area;
-  dt=0.5f*((t1*(y[2]-y[0])-t2*(y[1]-y[0]))+((x[1]-x[0])*t2-(x[2]-x[0])*t1))/area;
+  ds=0.5f*((s1*y2-s2*y1)+(x1*s2-x2*s1))/area;
+  dt=0.5f*((t1*y2-t2*y1)+(x1*t2-x2*t1))/area;
+  if(ds>(float)(32767-shi))ds=(float)(32767-shi);
+  if(ds<(float)(-32768-slo))ds=(float)(-32768-slo);
+  if(dt>(float)(32767-thi))dt=(float)(32767-thi);
+  if(dt<(float)(-32768-tlo))dt=(float)(-32768-tlo);
   for(i=0;i<count;++i) {
-   float s=(float)v[i].s+ds,t=(float)v[i].t+dt;
-   v[i].s=(int16_t)(s<-32768.0f ? -32768 : s>32767.0f ? 32767 : floor_of(s+0.5f));
-   v[i].t=(int16_t)(t<-32768.0f ? -32768 : t>32767.0f ? 32767 : floor_of(t+0.5f));
+   v[i].s=(int16_t)floor_of((float)v[i].s+ds+0.5f);
+   v[i].t=(int16_t)floor_of((float)v[i].t+dt+0.5f);
   }
  }
  b64_gpu_poly(v,count);
@@ -446,7 +512,7 @@ void b64_gpu_rects(const b64_gpu_material_t *m,const b64_gpu_rect_t *r,unsigned 
  b64_gpu_material(m);
  gpu.mode=mode|KIND_RECT<<8;
  gpu.ramp=NULL;   /* PRIM no longer holds a ramp end */
- began=TICKS_READ();
+ began=item_ticks();
  p=record(24u*count); begin=p;
  for(i=0;i<count;++i,++r) {
   uint32_t c=(uint32_t)r->r<<24|(uint32_t)r->g<<16|(uint32_t)r->b<<8|255u;
@@ -459,7 +525,7 @@ void b64_gpu_rects(const b64_gpu_material_t *m,const b64_gpu_rect_t *r,unsigned 
  used=(uint32_t)((uintptr_t)p-(uintptr_t)begin);
  gpu.record_used-=24u*count-used; gpu.count.command_bytes-=24u*count-used;
  rdpq_exec(begin,(int)used);
- gpu.material_ticks+=TICKS_READ()-began;
+ gpu.material_ticks+=item_ticks()-began;
 }
 void b64_gpu_clear_depth(void)
 {

@@ -8,9 +8,11 @@
 #include "aiunit.h"
 #include "asound.h"
 #include "blood.h"
+#include "bot.h"
 #include "config.h"
 #include "controls.h"
 #include "db.h"
+#include "droppack.h"
 #include "dude.h"
 #include "endgame.h"
 #include "eventq.h"
@@ -278,6 +280,9 @@ static UNIT_CODE(gstart) int StartLevelLoad(GAMEOPTIONS *pOpt, const game_map_t 
     sfxKillAllSounds();
     ambKillAll();
     gameMemMapStart(pMap);
+    /* Packs go with the map (docs/specs/blood-droppack.md 1). */
+    if (gDropPacks)
+        memset(gDropPacks->pack, 0, sizeof(gDropPacks->pack));
     seqKillAll();
     memset(gInput, 0, sizeof(gInput));
     /* Every mode: the reference's multiplayer start takes the episode and
@@ -403,12 +408,44 @@ static UNIT_CODE(gstart) void StartLevelPlay(GAMEOPTIONS *pOpt)
     gGameStarted = 1;
 }
 
+/* An online client's map start (thin mode, D26, net.c): the per-map tables
+ * and the map's records, the view's per-map tables (sector effects, link
+ * tables, the level's title) and the tile hints; no simulation. */
+static UNIT_CODE(gstart) void StartLevelThinUnit(const game_map_t *pMap)
+{
+    gameMemMapStart(pMap);
+    seqKillAll();
+    dbLoadMapThin(pMap);
+    levelSelectMap(pMap->name);
+    levelSetupOptions(gGameOptions.nEpisode, gGameOptions.nLevel);
+    InitSectorFXThin();
+    warpInitThin();
+    viewForgetFrames();
+    PreloadCache();
+    gFrameClock = 0;
+    gFrame = 0;
+    gLevelTime = 0;
+    totalclock = 0;
+    gPaused = 0;
+}
+
 UNIT_CODE(gstart) uint32_t b64_unit_gstart(uint32_t nOp)
 {
     if (nOp == kGStartLoad)
         return (uint32_t)StartLevelLoad(pStartOptions, pStartMap);
+    if (nOp == kGStartThin)
+    {
+        StartLevelThinUnit(pStartMap);
+        return 0;
+    }
     StartLevelPlay(pStartOptions);
     return 0;
+}
+
+void StartLevelThin(const game_map_t *pMap)
+{
+    pStartMap = pMap;
+    eng_code_run("gstart", kGStartThin);
 }
 
 void StartLevel(GAMEOPTIONS *pOpt, const game_map_t *pMap)
@@ -429,18 +466,7 @@ void StartLevel(GAMEOPTIONS *pOpt, const game_map_t *pMap)
 void ProcessFrame(void)
 {
     for (int i = connecthead; i >= 0; i = connectpoint2[i])
-    {
-        const GINPUT *pInput = &gInput[i];
-        gPlayer[i].input.buttonFlags = pInput->buttonFlags;
-        gPlayer[i].input.keyFlags.word |= pInput->keyFlags.word;
-        gPlayer[i].input.useFlags.byte |= pInput->useFlags.byte;
-        if (pInput->newWeapon)
-            gPlayer[i].input.newWeapon = pInput->newWeapon;
-        gPlayer[i].input.forward = pInput->forward;
-        gPlayer[i].input.q16turn = pInput->q16turn;
-        gPlayer[i].input.strafe = pInput->strafe;
-        gPlayer[i].input.q16mlook = pInput->q16mlook;
-    }
+        playerLatchInput(&gPlayer[i], &gInput[i]);
     /* The reference computes the network checksum here every eighth frame,
      * also in single player; its first word is a draw from wrand. The
      * checksum is not ported, the draw is (it moves every later draw). */
@@ -465,6 +491,11 @@ void ProcessFrame(void)
     viewClearInterpolations();
     if (gPaused)
         return;
+    /* Drop packs' lifetimes, before anything this tick may make or take
+     * one: a pack made in tick T is still there after tick T+899 and gone
+     * after tick T+900. */
+    if (dropPacksOn())
+        dropPackProcess(); /* code unit mp: loaded in a match */
     for (int i = connecthead; i >= 0; i = connectpoint2[i])
     {
         PLAYER *pPlayer = &gPlayer[i];
@@ -517,7 +548,7 @@ void ProcessFrame(void)
 /* The connect list of a local match: players 0..n-1, player 0 the local
  * one of the reference (gMe: the oracle's sessions run on player 0's
  * machine, so the simulation's gMe branches keep player 0). */
-static void SetPlayers(int nPlayers)
+void SetPlayers(int nPlayers)
 {
     connecthead = 0;
     for (int i = 0; i < nPlayers; i++)
@@ -531,8 +562,10 @@ static void SetPlayers(int nPlayers)
 /* Port: the body is code unit ginit's (gameunit.h). */
 UNIT_CODE(ginit) uint32_t b64_unit_ginit(uint32_t nOp)
 {
-    (void)nOp;
-    gameMemBoot();
+    if (nOp == kGInitThin)
+        gameMemThinBoot();
+    else
+        gameMemBoot();
     build_set_spritelists(BUILD_LISTS_TAIL);
     /* Effects (status 1) never carry the blocking bits (cstat 1, 256): they
      * enter only through gFX_fxSpawn (InsertSprite's cstat 128, the effect
@@ -612,6 +645,7 @@ void game_map_start(const game_map_t *map)
     nSessionTick = 0;
     if (nSessionFlags & GAME_SESSION_GOD)
         SessionGive(&gPlayer[myconnectindex]);
+    BOT_MAP_START();
 }
 
 /* The episode menu (gGameOptions.nEpisode) and the difficulty menu's
@@ -630,7 +664,9 @@ void game_map_start(const game_map_t *map)
  * after a boot. View-only state is left as the last game left it (the
  * view generator qrand, the delirium roll's decay): the save runs game_new
  * in the middle of a game too and must not change what is drawn after it. */
-void game_new(int32_t episode, int32_t skill)
+/* bTables: the per-boot tables back to their boot state (an online client
+ * in thin mode has only some of them, all set up by its map start). */
+static void NewGame(int32_t episode, int32_t skill, bool bTables)
 {
     int nSkill = ClipRange(skill, 0, 4);
     SetPlayers(1);
@@ -645,7 +681,8 @@ void game_new(int32_t episode, int32_t skill)
     gGameOptions.nLevel = 0;
     gGameOptions.uGameFlags = kGameFlagNone;
     gNextLevel = 0;
-    gameMemNewGame();
+    if (bTables)
+        gameMemNewGame();
     memset(gHealthTemp, 0, sizeof(gHealthTemp));
     memset(&gHitInfo, 0, sizeof(gHitInfo));
     levelRestartRequested();
@@ -659,11 +696,32 @@ void game_new(int32_t episode, int32_t skill)
  * switching, and "Player n"), on top of a new game (game_new). Mode 0 is a
  * new single-player game. The limits end a BloodBath or teams match (D23,
  * not the reference's). */
+static void MatchSetOptions(const game_match_t *match);
+
 void game_new_match(const game_match_t *match)
 {
-    int nPlayers = ClipRange(match->players, 1, GAME_PLAYERS_MAX);
-    int nMode = ClipRange(match->mode, kGameTypeSinglePlayer, kGameTypeTeams);
     game_new(match->episode, match->skill);
+    MatchSetOptions(match);
+}
+
+void game_new(int32_t episode, int32_t skill)
+{
+    NewGame(episode, skill, true);
+}
+
+void MatchStartThin(const game_match_t *match)
+{
+    NewGame(match->episode, match->skill, false);
+    MatchSetOptions(match);
+}
+
+static void MatchSetOptions(const game_match_t *match)
+{
+    /* Online matches have up to GAME_NET_PLAYERS_MAX players (D26: the
+     * game's tables hold 8); a split-screen match has one pad each, at most
+     * GAME_PLAYERS_MAX, which the front end gives. */
+    int nPlayers = ClipRange(match->players, 1, GAME_NET_PLAYERS_MAX);
+    int nMode = ClipRange(match->mode, kGameTypeSinglePlayer, kGameTypeTeams);
     gGameOptions.nLevel = ClipLow(match->level, 0);
     if (nMode == kGameTypeSinglePlayer)
         return;
@@ -675,6 +733,8 @@ void game_new_match(const game_match_t *match)
     gGameOptions.nRespawnSettings = ClipRange(match->respawn, 0, 2);
     gGameOptions.bFriendlyFire = match->friendly_fire != 0;
     gGameOptions.bPlayerKeys = ClipRange(match->keys, 0, 2);
+    if (gDropPacks) /* NULL on a thin client */
+        gDropPacks->bOn = match->drop_packs != 0;
     for (int i = 0; i < nPlayers; i++)
     {
         PROFILE *pProfile = &gProfile[i];
@@ -692,7 +752,7 @@ void game_new_match(const game_match_t *match)
     }
 }
 
-static void ToGINPUT(const game_input_t *input, GINPUT *pInput)
+void ToGINPUT(const game_input_t *input, GINPUT *pInput)
 {
     memset(pInput, 0, sizeof(*pInput));
     pInput->forward = input->forward;

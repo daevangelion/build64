@@ -47,6 +47,58 @@ settings are the same as for every run. The interpreter is slower than the
 recompiler in wall time; emulated frame times are not comparable between the
 two lanes.
 
+## Harness speed (2026-12-03)
+
+`test/run/ares.sh` runs ares with `Video/Driver=None`: the harness's
+pictures are copied from RDRAM by the test harness device and the guest log
+is the emulator's output, so nothing needs presenting. Before, every frame
+was presented through OpenGL 3.2 on Mesa's llvmpipe in the private Xvfb
+(`ARES_VIDEO=gl` restores that; it stays the default with `ARES_DRIVER`,
+whose commands take pictures of the X screen). The RDP is paraLLEl-RDP on
+the GPU either way.
+
+Measured on the build host (12 cores, load average 20-41 from other work), E6M9
+campaign scene (`campaign.py` routes, oracle session), two variants side by
+side through the slots, each pair twice with the start order swapped; CPU =
+the ares process's user + system seconds:
+
+| scene | `gl` wall s | `none` wall s | `gl` CPU s (threads) | `none` CPU s (threads) |
+|---|---|---|---|---|
+| 600 ticks | 142.5, 153.7 | 131.3, 148.8 | 151-153 (43) | 111-112 (18) |
+| 3,000 ticks, `--timing --full-cart` | 254.5, 285.4 | 246.6, 269.9 | 259.4, 260.5 (43) | 195.2, 194.6 (18) |
+
+`none` saves 3-8 % of the wall time of one run and about 25 % of its CPU
+(llvmpipe's 25 threads per emulator), which the other slots get back.
+Pictures (sha256 of the run's `ares-test-*.ppm`: 600 `0201b14199bdf9f8`,
+3,000 `65e5c3c06d6736f9`) and the guest log less paraLLEl-RDP's `[WARN]`
+GPU memory-budget lines (their count varies from run to run within one
+variant) are byte-identical in every run (600 `7fdc7307b3e5a78a`, 3,000
+`c9308b391b5c0a06`).
+
+GPU presentation was measured too (VirtualGL 3.1.5 unpacked outside the
+tree, `VGL_DISPLAY=egl` on the GTX 1060, `LD_PRELOAD` of its GLX faker,
+same Xvfb): 600 ticks 396.4 and 404.2 s against `gl` 212.0 and 214.5 s in
+the same pairs, 348-403 CPU s; its per-frame read-back and copy into the X
+server cost more than llvmpipe. Not kept.
+
+Lane cost: the same 600-tick E6M9 scene with `B64_ARES_HW=1`
+(interpreter, `ForceInterpreter=true`) against the default recompiler, side by
+side, both `none`, the two start orders: 418.9 and 347.1 s against 137.9
+and 135.5 s (2.6-3.0 times, 210-280 s more per check), 335-348 against
+111-112 CPU s. Pictures equal the recompiler's; the guest log's emulated
+timings differ (both caches are emulated).
+
+Load gate (`ARES_LOAD_MAX`, default 2 x cores, 24 on a 12-core host; `ARES_LOAD_SPACING`,
+default 20 s): with another slot in use, a new emulator waits while the 1-minute
+load average is at least the limit or the previous start was under the
+spacing ago, without holding a slot; an emulator alone starts at once. The
+wait is logged on stderr (`ares: load gate: ...`) and its seconds written to
+`gate.txt`.
+The default was cores - 1 in 294e7e0; the build host's background load from other
+projects (20-41) then held three of the four slots, and a 600-tick campaign
+smoke would have run at one job (about 1.5-2 h). At 2 x cores the gate
+only stops a run piling onto a badly overloaded host.
+
 ## Measured (2026-11-19)
 
 Boot scene, test profile (`B64_TEST=1`), Expansion Pak off:
@@ -66,14 +118,24 @@ Fixed build, host = cart in both lanes, the same hashes as the host:
 | scene | result | lane wall / stock wall |
 |---|---|---|
 | `test/scenes/trace-test-e1m1.route` (test game; closures `{a, b}` then `{b, c}`, `b` called through a resident pointer) | 600 ticks, last `9ec006c94d7710a2` | 68 s / 19 s |
-| `$B64_WORK/evidence/m6/GamePerf/gp-e4m5.route` (E4M5, oracle session, 450 ticks, shipping profile; `ai_cult`, `ai_garg`, `ai_spid`, `ai_small` loaded) | tick 450 `5b000a81c54fac32`, same picture | 56 s / 22 s |
-| `game/blood/test/e1m1-complete.route` (`TRACE_PACK_ARGS=--sound`) | 4,440 ticks, last `b5cdda5fde6061bb` | 2,193 s / 971 s |
+| `$B64_WORK/evidence/m6/GamePerf/gp-e4m5.route` (E4M5, oracle session, 450 ticks, shipping profile; `ai_cult`, `ai_garg`, `ai_spid`, `ai_small` loaded) | tick 450 `5b000a81c54fac32` then, same picture; now (m8-savelate, the game's free-slot hash, host scene with the campaign pack) `4bc62b04567ffbe8`, equal to `make blood-camp`'s E4M5 tick 450 | 56 s / 22 s |
+| `game/blood/test/e1m1-complete.route` (`TRACE_PACK_ARGS=--sound`) | 4,440 ticks, last `563d6a287e0a04f7` (`b5cdda5fde6061bb` before the game's free-slot hash, m8-savelate) | 2,193 s / 971 s |
 
 The main ROM of the E4M5 scene faults in the lane as the boot scene does, at
 the `init` unit's first call (`EPC C3F0000C`).
 With `B64_ARES_HW_LIKE=fetch,icache` the fixed boot scene passes too (state
 and checked picture equal; the raw picture, which carries emulated timings,
 differs).
+
+# SC64 model and real hardware (2026-12-04, m8-link-hw)
+
+The shared ares' SC64 model (`ares/n64/cartridge/sc64.cpp`) hid two
+differences that broke the online link on the M64 + SC64 (`docs/design/net.md` 3.6):
+commands complete at once (real: 70-190 us, `CMD_BUSY` set meanwhile), and
+`m` leaves no read DMA running (real: `u` bit 31 set after `m` for every
+frame). Its buffer also answers CPU word accesses only (PI DMA reads open
+bus), so `plat/n64/net.c` probes at open and keeps a word path for ares;
+the SC64 takes PI DMA. ares was not patched.
 
 # Cache-trace ares
 

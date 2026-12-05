@@ -5,6 +5,8 @@
 #include "b64/ui.h"
 #include "b64/eng.h"
 #include "b64/tiles.h"
+#include "b64/render.h"
+#include "b64/limits.h"
 #include "engine/ui/front.h"
 #define VERSION 1u
 #define HEADER 32u
@@ -23,6 +25,17 @@ static const uint8_t *style(unsigned s) { return at(16)+STYLE*s; }
 /* Per header table (fonts, pictures, styles, layout, strings): entry size
  * and the entries the unit's ids need. */
 static const uint16_t tables[10] = { FONT, 1, PICTURE, PIC_COUNT, STYLE, ST_COUNT, 2, L_COUNT, 2, S_COUNT };
+/* SCREEN EDGE (b64_draw2d_edge) for the screens: what lies within ZONE
+ * rows of the top or bottom (titles, banners, prompts, the cart's title
+ * line) moves down or up by the view's inset; rows `top`..`bottom`. The
+ * lists and values lie further in. */
+#define ZONE 40
+static int32_t edge_dy(int32_t top,int32_t bottom)
+{
+ int32_t e[4];
+ b64_draw2d_inset(e);
+ return top<ZONE ? e[1] : bottom>B64_HEIGHT-ZONE ? -e[3] : 0;
+}
 /* The failed check's number is in the message (docs/formats/n64-ui.md 2). */
 void front_check(void)
 {
@@ -62,8 +75,11 @@ int32_t front_layout(unsigned id) { return (int16_t)be16(at(20)+2u*id); }
 void front_picture(unsigned id)
 {
  const uint8_t *p=at(12)+PICTURE*id; int32_t tile=(int16_t)be16(p),layer=p[8];
+ int32_t y=(int16_t)be16(p+4);
  if(tile<0)return;
- eng_rotatesprite(layer,(int32_t)(int16_t)be16(p+2)<<16,(int32_t)(int16_t)be16(p+4)<<16,(int32_t)be32(p+12),0,tile,
+ /* full-screen pictures (the view layer) stay; a HUD picture by its anchor's row */
+ if(layer!=ENG_2D_VIEW) { y+=edge_dy(y,y); layer|=B64_DRAW2D_PLACED; }
+ eng_rotatesprite(layer,(int32_t)(int16_t)be16(p+2)<<16,y<<16,(int32_t)be32(p+12),0,tile,
                   (int8_t)p[6],p[7],(int32_t)be16(p+10),0,0,319,layer==ENG_2D_VIEW ? 199 : 239);
 }
 static const uint8_t *font_of(unsigned s,int small) { return font(style(small ? ST_DETAIL : s)[0]); }
@@ -92,12 +108,14 @@ void front_text(unsigned s,int small,int32_t x,int32_t y,const char *text,int al
  if(st[3]&F_PULSE) { int32_t t=clock&31; shade+=(t<16 ? t : 31-t)*(int8_t)st[4]/16; }
  if(align==FRONT_CENTRE)x-=front_width(s,small,text)>>1;
  else if(align==FRONT_RIGHT)x-=front_width(s,small,text);
+ y+=edge_dy(y,y+f[4]);
  for(;*text;++text) {
   int g=glyph(f,(unsigned char)*text);
   if(g<0)continue;
   if(st[3]&F_SHADOW)
-   eng_rotatesprite(ENG_2D_HUD_TOP,(x+1)<<16,(y+1)<<16,65536,0,first+g,SHADOW_SHADE,pal,TEXT_STAT,0,0,319,239);
-  eng_rotatesprite(ENG_2D_HUD_TOP,x<<16,y<<16,65536,0,first+g,shade,pal,TEXT_STAT,0,0,319,239);
+   eng_rotatesprite(ENG_2D_HUD_TOP|B64_DRAW2D_PLACED,(x+1)<<16,(y+1)<<16,65536,0,first+g,SHADOW_SHADE,pal,TEXT_STAT,0,0,
+                    319,239);
+  eng_rotatesprite(ENG_2D_HUD_TOP|B64_DRAW2D_PLACED,x<<16,y<<16,65536,0,first+g,shade,pal,TEXT_STAT,0,0,319,239);
   x+=f[8+g]+f[3];
  }
 }

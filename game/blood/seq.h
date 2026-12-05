@@ -78,7 +78,17 @@ SEQINST* GetInstance(int nType, int nXIndex);
 void seqSpawn(int nSeq, int nType, int nXIndex, int nCallbackID);
 void seqKill(int nType, int nXIndex);
 void seqKillAll(void);
+#if defined(B64_HOST) && !defined(B64_PC)
+/* Server bots: the active list's copy and its restore (seq.c). */
+int seqActiveSave(ACTIVE *pOut);
+void seqActiveRestore(const ACTIVE *pIn, int nCount);
+#endif
 int seqGetStatus(int nType, int nXIndex);
 int seqGetID(int nType, int nXIndex);
 void seqProcess(int nTicks);
+/* seqProcess for one instance only (a player's prediction). */
+void seqProcessOne(int nType, int nXIndex, int nTicks);
+/* Online client: set an instance as a record gives it (the sequence by its
+ * number, frame, time, callback), in the active list while it plays. */
+void seqSetInstance(int nType, int nXIndex, int nSeq, int nFrame, int nTimeCount, int nCallbackID, bool bPlaying);
 #endif

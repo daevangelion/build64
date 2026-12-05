@@ -149,9 +149,22 @@ extern bool byte_1A76C6, byte_1A76C7, byte_1A76C8;
 /* Extension records reused from the purge list since map start (db.c). */
 extern int gXSpriteRecycled;
 /* Extension records in use and their peak since map start, within ticks
- * included (db.c); dbCountXSprites recounts them from the table. */
+ * included (db.c); dbCountXSprites recounts them from the free list. */
 extern int gXSpriteLive, gXSpritePeak;
 void dbCountXSprites(void);
+/* port: the extension records on the free list (nextXSprite from the head
+ * in slot 0 to the 0 that ends it) as a bitmap, rebuilt by dbXSpriteFreeMap,
+ * which returns their number. Slot 0, the list's head, is never free. For
+ * the save's free records (game_save_tables) and the state hash: a saved
+ * game need not keep what a free record holds (build-world.md "Free slots
+ * and saved games"), so a loaded free record's `reference` may be 0, and
+ * only the list says which records are free. */
+extern uint8_t gXSpriteFree[kSpritePoolCap/8];
+int dbXSpriteFreeMap(void);
+static inline bool dbXSpriteIsFree(int nXSprite)
+{
+    return (gXSpriteFree[nXSprite>>3] >> (nXSprite&7)) & 1;
+}
 
 /* Pool tables (gamemem.c). */
 extern XSPRITE *xsprite;         /* [kMaxXSprites] */
@@ -210,4 +223,7 @@ void PropagateMarkerReferences(void);
  * the world records are bound, the extension records arrive in source
  * layout. Returns the editor start and the stored checksum as it does. */
 int dbLoadMap(const game_map_t *pMap, int *pX, int *pY, int *pZ, short *pAngle, short *pSector, unsigned int *pCRC);
+/* An online client's thin map start: the map's extension records at the
+ * server's indices, the fillers; the world tables are only read. */
+void dbLoadMapThin(const game_map_t *pMap);
 #endif

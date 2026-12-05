@@ -90,6 +90,7 @@ void b64_scene_frame(const b64_route_t *route,uint32_t tick)
   p.horiz_q16=100<<16; p.sect=map->startsect;
  }
  view.x=p.x; view.y=p.y; view.z=p.z; view.ang_q16=p.ang_q16; view.horiz_q16=p.horiz_q16; view.sect=p.sect;
+ b64_render_sharp=(uint8_t)(p.flags>>1&1u);   /* route.h pose flag 2: TEXTURES SHARP */
  view.visibility=map->visibility; view.clock=0; view.tilt=0; view.palette=0;
  view.tint_r=view.tint_g=view.tint_b=view.tint_a=0;
  if(with_game) {

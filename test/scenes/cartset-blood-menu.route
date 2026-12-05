@@ -1,0 +1,736 @@
+# SPDX-License-Identifier: MIT
+# The Blood (episodes 1-4, BloodBath) cart's front end (the two-cart set, tools/cook/carts.py),
+# every path a player can take from the pad, on an erased medium. Written by
+# test/run/menu-route.py blood (its docstring says what the scene does). Run with
+# the cart's pack (n64_pack --cart blood, docs/formats/n64-pack.md section 5):
+#   B64_GAME=blood ROUTE_PAD=4096 B64_PACK=<cart pack> ARES_TIMEOUT=9000
+#   ARES_EXPANSION_PAK=false test/run/scene.sh --ares -j 1 --checks test/run/m5-checks.py
+#   --checks test/run/menu-checks.py test/scenes/cartset-blood-menu.route
+# (under the harness ares starts from an erased FlashRAM unless ARES_FLASH_IN
+# names an image, and ARES_FLASH_OUT gets the medium at the scene's end; on the
+# host a fresh B64_SAVE_FILE). Its medium is cartset-other-saves.route's input
+# on the other cart.
+scene cartset-blood-menu
+start boot
+map e1m1
+ticks 4620
+seed 0
+game blood front
+observe pools
+observe front
+observe front-paths 0,1,2,3,4 e0
+observe res-miss
+observe log '^snd-music: .* playing=0$'
+observe saves 5
+at 16 shot title
+# title, main menu, MULTIPLAYER: co-op's episodes and maps, then BloodBath's
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 27 shot main
+at 28 pad 0x0400 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x0400 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x0400 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x8000 0 0
+at 54 pad 0x0000 0 0
+at 59 shot mp-coop
+at 60 pad 0x0400 0 0
+at 62 pad 0x0000 0 0
+at 68 pad 0x0400 0 0
+at 70 pad 0x0000 0 0
+at 76 pad 0x0400 0 0
+at 78 pad 0x0000 0 0
+at 83 shot mp-coop-ep0-map0
+at 84 pad 0x0100 0 0
+at 86 pad 0x0000 0 0
+at 92 pad 0x0100 0 0
+at 94 pad 0x0000 0 0
+at 100 pad 0x0100 0 0
+at 102 pad 0x0000 0 0
+at 108 pad 0x0100 0 0
+at 110 pad 0x0000 0 0
+at 116 pad 0x0100 0 0
+at 118 pad 0x0000 0 0
+at 124 pad 0x0100 0 0
+at 126 pad 0x0000 0 0
+at 132 pad 0x0100 0 0
+at 134 pad 0x0000 0 0
+at 139 shot mp-coop-ep0-last
+at 140 pad 0x0800 0 0
+at 142 pad 0x0000 0 0
+at 148 pad 0x0100 0 0
+at 150 pad 0x0000 0 0
+at 156 pad 0x0400 0 0
+at 158 pad 0x0000 0 0
+at 163 shot mp-coop-ep1-map0
+at 164 pad 0x0100 0 0
+at 166 pad 0x0000 0 0
+at 172 pad 0x0100 0 0
+at 174 pad 0x0000 0 0
+at 180 pad 0x0100 0 0
+at 182 pad 0x0000 0 0
+at 188 pad 0x0100 0 0
+at 190 pad 0x0000 0 0
+at 196 pad 0x0100 0 0
+at 198 pad 0x0000 0 0
+at 204 pad 0x0100 0 0
+at 206 pad 0x0000 0 0
+at 212 pad 0x0100 0 0
+at 214 pad 0x0000 0 0
+at 220 pad 0x0100 0 0
+at 222 pad 0x0000 0 0
+at 227 shot mp-coop-ep1-last
+at 228 pad 0x0800 0 0
+at 230 pad 0x0000 0 0
+at 236 pad 0x0100 0 0
+at 238 pad 0x0000 0 0
+at 244 pad 0x0400 0 0
+at 246 pad 0x0000 0 0
+at 251 shot mp-coop-ep2-map0
+at 252 pad 0x0100 0 0
+at 254 pad 0x0000 0 0
+at 260 pad 0x0100 0 0
+at 262 pad 0x0000 0 0
+at 268 pad 0x0100 0 0
+at 270 pad 0x0000 0 0
+at 276 pad 0x0100 0 0
+at 278 pad 0x0000 0 0
+at 284 pad 0x0100 0 0
+at 286 pad 0x0000 0 0
+at 292 pad 0x0100 0 0
+at 294 pad 0x0000 0 0
+at 300 pad 0x0100 0 0
+at 302 pad 0x0000 0 0
+at 307 shot mp-coop-ep2-last
+at 308 pad 0x0800 0 0
+at 310 pad 0x0000 0 0
+at 316 pad 0x0100 0 0
+at 318 pad 0x0000 0 0
+at 324 pad 0x0400 0 0
+at 326 pad 0x0000 0 0
+at 331 shot mp-coop-ep3-map0
+at 332 pad 0x0100 0 0
+at 334 pad 0x0000 0 0
+at 340 pad 0x0100 0 0
+at 342 pad 0x0000 0 0
+at 348 pad 0x0100 0 0
+at 350 pad 0x0000 0 0
+at 356 pad 0x0100 0 0
+at 358 pad 0x0000 0 0
+at 364 pad 0x0100 0 0
+at 366 pad 0x0000 0 0
+at 372 pad 0x0100 0 0
+at 374 pad 0x0000 0 0
+at 380 pad 0x0100 0 0
+at 382 pad 0x0000 0 0
+at 388 pad 0x0100 0 0
+at 390 pad 0x0000 0 0
+at 395 shot mp-coop-ep3-last
+at 396 pad 0x0800 0 0
+at 398 pad 0x0000 0 0
+at 404 pad 0x0100 0 0
+at 406 pad 0x0000 0 0
+at 412 pad 0x0800 0 0
+at 414 pad 0x0000 0 0
+at 420 pad 0x0800 0 0
+at 422 pad 0x0000 0 0
+at 428 pad 0x0100 0 0
+at 430 pad 0x0000 0 0
+at 435 shot mp-bloodbath
+at 436 pad 0x0400 0 0
+at 438 pad 0x0000 0 0
+at 444 pad 0x0400 0 0
+at 446 pad 0x0000 0 0
+at 452 pad 0x0400 0 0
+at 454 pad 0x0000 0 0
+at 459 shot mp-bb-ep0-map0
+at 460 pad 0x0100 0 0
+at 462 pad 0x0000 0 0
+at 468 pad 0x0100 0 0
+at 470 pad 0x0000 0 0
+at 476 pad 0x0100 0 0
+at 478 pad 0x0000 0 0
+at 484 pad 0x0100 0 0
+at 486 pad 0x0000 0 0
+at 492 pad 0x0100 0 0
+at 494 pad 0x0000 0 0
+at 500 pad 0x0100 0 0
+at 502 pad 0x0000 0 0
+at 508 pad 0x0100 0 0
+at 510 pad 0x0000 0 0
+at 516 pad 0x0100 0 0
+at 518 pad 0x0000 0 0
+at 524 pad 0x0100 0 0
+at 526 pad 0x0000 0 0
+at 532 pad 0x0100 0 0
+at 534 pad 0x0000 0 0
+at 539 shot mp-bb-ep0-last
+at 540 pad 0x0800 0 0
+at 542 pad 0x0000 0 0
+at 548 pad 0x0100 0 0
+at 550 pad 0x0000 0 0
+at 555 shot mp-bb-ep0-next
+at 556 pad 0x4000 0 0
+at 558 pad 0x0000 0 0
+at 563 shot main-after-mp
+at 564 pad 0x0400 0 0
+at 566 pad 0x0000 0 0
+# options: every item past both ends, back to the defaults
+at 572 pad 0x0400 0 0
+at 574 pad 0x0000 0 0
+at 580 pad 0x0400 0 0
+at 582 pad 0x0000 0 0
+at 588 pad 0x8000 0 0
+at 590 pad 0x0000 0 0
+at 595 shot options
+at 596 pad 0x0100 0 0
+at 598 pad 0x0000 0 0
+at 604 pad 0x0100 0 0
+at 606 pad 0x0000 0 0
+at 612 pad 0x0100 0 0
+at 614 pad 0x0000 0 0
+at 620 pad 0x0100 0 0
+at 622 pad 0x0000 0 0
+at 628 pad 0x0200 0 0
+at 630 pad 0x0000 0 0
+at 636 pad 0x0200 0 0
+at 638 pad 0x0000 0 0
+at 644 pad 0x0200 0 0
+at 646 pad 0x0000 0 0
+at 652 pad 0x0200 0 0
+at 654 pad 0x0000 0 0
+at 660 pad 0x0200 0 0
+at 662 pad 0x0000 0 0
+at 668 pad 0x0200 0 0
+at 670 pad 0x0000 0 0
+at 676 pad 0x0200 0 0
+at 678 pad 0x0000 0 0
+at 684 pad 0x0200 0 0
+at 686 pad 0x0000 0 0
+at 692 pad 0x0200 0 0
+at 694 pad 0x0000 0 0
+at 700 pad 0x0200 0 0
+at 702 pad 0x0000 0 0
+at 708 pad 0x0200 0 0
+at 710 pad 0x0000 0 0
+at 716 pad 0x0200 0 0
+at 718 pad 0x0000 0 0
+at 724 pad 0x0200 0 0
+at 726 pad 0x0000 0 0
+at 732 pad 0x0200 0 0
+at 734 pad 0x0000 0 0
+at 740 pad 0x0200 0 0
+at 742 pad 0x0000 0 0
+at 748 pad 0x0200 0 0
+at 750 pad 0x0000 0 0
+at 756 pad 0x0100 0 0
+at 758 pad 0x0000 0 0
+at 764 pad 0x0100 0 0
+at 766 pad 0x0000 0 0
+at 772 pad 0x0100 0 0
+at 774 pad 0x0000 0 0
+at 780 pad 0x0100 0 0
+at 782 pad 0x0000 0 0
+at 788 pad 0x0100 0 0
+at 790 pad 0x0000 0 0
+at 796 pad 0x0100 0 0
+at 798 pad 0x0000 0 0
+at 804 pad 0x0100 0 0
+at 806 pad 0x0000 0 0
+at 812 pad 0x0100 0 0
+at 814 pad 0x0000 0 0
+at 820 pad 0x0100 0 0
+at 822 pad 0x0000 0 0
+at 828 pad 0x0100 0 0
+at 830 pad 0x0000 0 0
+at 836 pad 0x0100 0 0
+at 838 pad 0x0000 0 0
+at 844 pad 0x0100 0 0
+at 846 pad 0x0000 0 0
+at 852 pad 0x0400 0 0
+at 854 pad 0x0000 0 0
+at 860 pad 0x0100 0 0
+at 862 pad 0x0000 0 0
+at 868 pad 0x0100 0 0
+at 870 pad 0x0000 0 0
+at 876 pad 0x0100 0 0
+at 878 pad 0x0000 0 0
+at 884 pad 0x0100 0 0
+at 886 pad 0x0000 0 0
+at 892 pad 0x0200 0 0
+at 894 pad 0x0000 0 0
+at 900 pad 0x0200 0 0
+at 902 pad 0x0000 0 0
+at 908 pad 0x0200 0 0
+at 910 pad 0x0000 0 0
+at 916 pad 0x0200 0 0
+at 918 pad 0x0000 0 0
+at 924 pad 0x0200 0 0
+at 926 pad 0x0000 0 0
+at 932 pad 0x0200 0 0
+at 934 pad 0x0000 0 0
+at 940 pad 0x0200 0 0
+at 942 pad 0x0000 0 0
+at 948 pad 0x0200 0 0
+at 950 pad 0x0000 0 0
+at 956 pad 0x0200 0 0
+at 958 pad 0x0000 0 0
+at 964 pad 0x0200 0 0
+at 966 pad 0x0000 0 0
+at 972 pad 0x0200 0 0
+at 974 pad 0x0000 0 0
+at 980 pad 0x0200 0 0
+at 982 pad 0x0000 0 0
+at 988 pad 0x0200 0 0
+at 990 pad 0x0000 0 0
+at 996 pad 0x0200 0 0
+at 998 pad 0x0000 0 0
+at 1004 pad 0x0200 0 0
+at 1006 pad 0x0000 0 0
+at 1012 pad 0x0200 0 0
+at 1014 pad 0x0000 0 0
+at 1020 pad 0x0100 0 0
+at 1022 pad 0x0000 0 0
+at 1028 pad 0x0100 0 0
+at 1030 pad 0x0000 0 0
+at 1036 pad 0x0100 0 0
+at 1038 pad 0x0000 0 0
+at 1044 pad 0x0100 0 0
+at 1046 pad 0x0000 0 0
+at 1052 pad 0x0100 0 0
+at 1054 pad 0x0000 0 0
+at 1060 pad 0x0100 0 0
+at 1062 pad 0x0000 0 0
+at 1068 pad 0x0100 0 0
+at 1070 pad 0x0000 0 0
+at 1076 pad 0x0100 0 0
+at 1078 pad 0x0000 0 0
+at 1084 pad 0x0100 0 0
+at 1086 pad 0x0000 0 0
+at 1092 pad 0x0100 0 0
+at 1094 pad 0x0000 0 0
+at 1100 pad 0x0100 0 0
+at 1102 pad 0x0000 0 0
+at 1108 pad 0x0100 0 0
+at 1110 pad 0x0000 0 0
+at 1116 pad 0x0400 0 0
+at 1118 pad 0x0000 0 0
+at 1124 pad 0x0100 0 0
+at 1126 pad 0x0000 0 0
+at 1132 pad 0x0200 0 0
+at 1134 pad 0x0000 0 0
+at 1140 pad 0x8000 0 0
+at 1142 pad 0x0000 0 0
+at 1148 pad 0x8000 0 0
+at 1150 pad 0x0000 0 0
+at 1155 shot options-controls
+at 1156 pad 0x0400 0 0
+at 1158 pad 0x0000 0 0
+at 1164 pad 0x0100 0 0
+at 1166 pad 0x0000 0 0
+at 1172 pad 0x0100 0 0
+at 1174 pad 0x0000 0 0
+at 1180 pad 0x0100 0 0
+at 1182 pad 0x0000 0 0
+at 1188 pad 0x0100 0 0
+at 1190 pad 0x0000 0 0
+at 1196 pad 0x0100 0 0
+at 1198 pad 0x0000 0 0
+at 1204 pad 0x0200 0 0
+at 1206 pad 0x0000 0 0
+at 1212 pad 0x0200 0 0
+at 1214 pad 0x0000 0 0
+at 1220 pad 0x0200 0 0
+at 1222 pad 0x0000 0 0
+at 1228 pad 0x0200 0 0
+at 1230 pad 0x0000 0 0
+at 1236 pad 0x0200 0 0
+at 1238 pad 0x0000 0 0
+at 1244 pad 0x0200 0 0
+at 1246 pad 0x0000 0 0
+at 1252 pad 0x0200 0 0
+at 1254 pad 0x0000 0 0
+at 1260 pad 0x0200 0 0
+at 1262 pad 0x0000 0 0
+at 1268 pad 0x0200 0 0
+at 1270 pad 0x0000 0 0
+at 1276 pad 0x0100 0 0
+at 1278 pad 0x0000 0 0
+at 1284 pad 0x0100 0 0
+at 1286 pad 0x0000 0 0
+at 1292 pad 0x0100 0 0
+at 1294 pad 0x0000 0 0
+at 1300 pad 0x0100 0 0
+at 1302 pad 0x0000 0 0
+at 1308 pad 0x0400 0 0
+at 1310 pad 0x0000 0 0
+at 1316 pad 0x0100 0 0
+at 1318 pad 0x0000 0 0
+at 1324 pad 0x0100 0 0
+at 1326 pad 0x0000 0 0
+at 1332 pad 0x0100 0 0
+at 1334 pad 0x0000 0 0
+at 1340 pad 0x0100 0 0
+at 1342 pad 0x0000 0 0
+at 1348 pad 0x0100 0 0
+at 1350 pad 0x0000 0 0
+at 1356 pad 0x0200 0 0
+at 1358 pad 0x0000 0 0
+at 1364 pad 0x0200 0 0
+at 1366 pad 0x0000 0 0
+at 1372 pad 0x0200 0 0
+at 1374 pad 0x0000 0 0
+at 1380 pad 0x0200 0 0
+at 1382 pad 0x0000 0 0
+at 1388 pad 0x0200 0 0
+at 1390 pad 0x0000 0 0
+at 1396 pad 0x0200 0 0
+at 1398 pad 0x0000 0 0
+at 1404 pad 0x0200 0 0
+at 1406 pad 0x0000 0 0
+at 1412 pad 0x0200 0 0
+at 1414 pad 0x0000 0 0
+at 1420 pad 0x0200 0 0
+at 1422 pad 0x0000 0 0
+at 1428 pad 0x0100 0 0
+at 1430 pad 0x0000 0 0
+at 1436 pad 0x0100 0 0
+at 1438 pad 0x0000 0 0
+at 1444 pad 0x0100 0 0
+at 1446 pad 0x0000 0 0
+at 1452 pad 0x0100 0 0
+at 1454 pad 0x0000 0 0
+at 1460 pad 0x4000 0 0
+at 1462 pad 0x0000 0 0
+at 1468 pad 0x4000 0 0
+at 1470 pad 0x0000 0 0
+at 1475 shot title-after-options
+# every listed episode started; every skill used
+# episode 0 (e1m1) skill 2
+at 1480 pad 0x1000 0 0
+at 1482 pad 0x0000 0 0
+at 1488 pad 0x8000 0 0
+at 1490 pad 0x0000 0 0
+at 1495 shot episodes
+at 1496 pad 0x8000 0 0
+at 1498 pad 0x0000 0 0
+at 1504 pad 0x8000 0 0
+at 1506 pad 0x0000 0 0
+at 1516 pad 0x0000 0 60
+at 1546 shot play-0-e1m1
+at 1576 pad 0x1000 0 0
+at 1578 pad 0x0000 0 0
+at 1588 pad 0x0800 0 0
+at 1590 pad 0x0000 0 0
+at 1596 pad 0x8000 0 0
+at 1598 pad 0x0000 0 0
+at 1603 shot title-0
+# episode 1 (e2m1) skill 0
+at 1608 pad 0x1000 0 0
+at 1610 pad 0x0000 0 0
+at 1616 pad 0x8000 0 0
+at 1618 pad 0x0000 0 0
+at 1624 pad 0x0400 0 0
+at 1626 pad 0x0000 0 0
+at 1632 pad 0x8000 0 0
+at 1634 pad 0x0000 0 0
+at 1640 pad 0x0800 0 0
+at 1642 pad 0x0000 0 0
+at 1648 pad 0x0800 0 0
+at 1650 pad 0x0000 0 0
+at 1656 pad 0x8000 0 0
+at 1658 pad 0x0000 0 0
+at 1668 pad 0x0000 0 60
+at 1698 shot play-1-e2m1
+at 1728 pad 0x1000 0 0
+at 1730 pad 0x0000 0 0
+at 1740 pad 0x0800 0 0
+at 1742 pad 0x0000 0 0
+at 1748 pad 0x8000 0 0
+at 1750 pad 0x0000 0 0
+at 1755 shot title-1
+# episode 2 (e3m1) skill 1
+at 1760 pad 0x1000 0 0
+at 1762 pad 0x0000 0 0
+at 1768 pad 0x8000 0 0
+at 1770 pad 0x0000 0 0
+at 1776 pad 0x0400 0 0
+at 1778 pad 0x0000 0 0
+at 1784 pad 0x0400 0 0
+at 1786 pad 0x0000 0 0
+at 1792 pad 0x8000 0 0
+at 1794 pad 0x0000 0 0
+at 1800 pad 0x0800 0 0
+at 1802 pad 0x0000 0 0
+at 1808 pad 0x8000 0 0
+at 1810 pad 0x0000 0 0
+at 1820 pad 0x0000 0 60
+at 1850 shot play-2-e3m1
+at 1880 pad 0x1000 0 0
+at 1882 pad 0x0000 0 0
+at 1892 pad 0x0800 0 0
+at 1894 pad 0x0000 0 0
+at 1900 pad 0x8000 0 0
+at 1902 pad 0x0000 0 0
+at 1907 shot title-2
+# episode 3 (e4m1) skill 3
+at 1912 pad 0x1000 0 0
+at 1914 pad 0x0000 0 0
+at 1920 pad 0x8000 0 0
+at 1922 pad 0x0000 0 0
+at 1928 pad 0x0400 0 0
+at 1930 pad 0x0000 0 0
+at 1936 pad 0x0400 0 0
+at 1938 pad 0x0000 0 0
+at 1944 pad 0x0400 0 0
+at 1946 pad 0x0000 0 0
+at 1952 pad 0x8000 0 0
+at 1954 pad 0x0000 0 0
+at 1960 pad 0x0400 0 0
+at 1962 pad 0x0000 0 0
+at 1968 pad 0x8000 0 0
+at 1970 pad 0x0000 0 0
+at 1980 pad 0x0000 0 60
+at 2010 shot play-3-e4m1
+at 2040 pad 0x1000 0 0
+at 2042 pad 0x0000 0 0
+at 2052 pad 0x0800 0 0
+at 2054 pad 0x0000 0 0
+at 2060 pad 0x8000 0 0
+at 2062 pad 0x0000 0 0
+at 2067 shot title-3
+# episode 4 (bb1) skill 4
+at 2072 pad 0x1000 0 0
+at 2074 pad 0x0000 0 0
+at 2080 pad 0x8000 0 0
+at 2082 pad 0x0000 0 0
+at 2088 pad 0x0400 0 0
+at 2090 pad 0x0000 0 0
+at 2096 pad 0x0400 0 0
+at 2098 pad 0x0000 0 0
+at 2104 pad 0x0400 0 0
+at 2106 pad 0x0000 0 0
+at 2112 pad 0x0400 0 0
+at 2114 pad 0x0000 0 0
+at 2120 pad 0x8000 0 0
+at 2122 pad 0x0000 0 0
+at 2128 pad 0x0400 0 0
+at 2130 pad 0x0000 0 0
+at 2136 pad 0x0400 0 0
+at 2138 pad 0x0000 0 0
+at 2144 pad 0x8000 0 0
+at 2146 pad 0x0000 0 0
+at 2156 pad 0x0000 0 60
+at 2186 shot play-4-bb1
+at 2216 pad 0x1000 0 0
+at 2218 pad 0x0000 0 0
+at 2228 pad 0x0800 0 0
+at 2230 pad 0x0000 0 0
+at 2236 pad 0x8000 0 0
+at 2238 pad 0x0000 0 0
+at 2243 shot title-4
+# saves on e1m1: slots 0 and 1, loaded from the main menu and from the pause menu
+at 2248 pad 0x1000 0 0
+at 2250 pad 0x0000 0 0
+at 2256 pad 0x8000 0 0
+at 2258 pad 0x0000 0 0
+at 2264 pad 0x8000 0 0
+at 2266 pad 0x0000 0 0
+at 2272 pad 0x8000 0 0
+at 2274 pad 0x0000 0 0
+at 2284 pad 0x0000 0 60
+at 2344 pad 0x1000 0 0
+at 2346 pad 0x0000 0 0
+at 2356 pad 0x0400 0 0
+at 2358 pad 0x0000 0 0
+at 2364 pad 0x8000 0 0
+at 2366 pad 0x0000 0 0
+at 2372 pad 0x8000 0 0
+at 2374 pad 0x0000 0 0
+at 2379 shot saving-a0
+at 2674 pad 0x8000 0 0
+at 2676 pad 0x0000 0 0
+at 2681 shot saved-a0
+at 2682 pad 0x4000 0 0
+at 2684 pad 0x0000 0 0
+at 2690 pad 0x4000 0 0
+at 2692 pad 0x0000 0 0
+at 2702 pad 0x0000 40 60
+at 2762 pad 0x1000 0 0
+at 2764 pad 0x0000 0 0
+at 2774 pad 0x0400 0 0
+at 2776 pad 0x0000 0 0
+at 2782 pad 0x8000 0 0
+at 2784 pad 0x0000 0 0
+at 2790 pad 0x0400 0 0
+at 2792 pad 0x0000 0 0
+at 2798 pad 0x8000 0 0
+at 2800 pad 0x0000 0 0
+at 2805 shot saving-a1
+at 3100 pad 0x8000 0 0
+at 3102 pad 0x0000 0 0
+at 3107 shot saved-a1
+at 3108 pad 0x4000 0 0
+at 3110 pad 0x0000 0 0
+at 3116 pad 0x0400 0 0
+at 3118 pad 0x0000 0 0
+at 3124 pad 0x0400 0 0
+at 3126 pad 0x0000 0 0
+at 3132 pad 0x0400 0 0
+at 3134 pad 0x0000 0 0
+at 3140 pad 0x8000 0 0
+at 3142 pad 0x0000 0 0
+at 3152 pad 0x1000 0 0
+at 3154 pad 0x0000 0 0
+at 3160 pad 0x0400 0 0
+at 3162 pad 0x0000 0 0
+at 3168 pad 0x8000 0 0
+at 3170 pad 0x0000 0 0
+at 3175 shot load-slots-a
+at 3176 pad 0x8000 0 0
+at 3178 pad 0x0000 0 0
+at 3183 shot loading-a0
+at 3188 pad 0x0000 0 60
+at 3203 shot loaded-a0
+at 3218 pad 0x1000 0 0
+at 3220 pad 0x0000 0 0
+at 3230 pad 0x0400 0 0
+at 3232 pad 0x0000 0 0
+at 3238 pad 0x0400 0 0
+at 3240 pad 0x0000 0 0
+at 3246 pad 0x8000 0 0
+at 3248 pad 0x0000 0 0
+at 3253 shot pause-load-a1
+at 3254 pad 0x0400 0 0
+at 3256 pad 0x0000 0 0
+at 3262 pad 0x8000 0 0
+at 3264 pad 0x0000 0 0
+at 3269 shot loading-a1
+at 3274 pad 0x0000 0 60
+at 3289 shot loaded-a1
+at 3304 pad 0x1000 0 0
+at 3306 pad 0x0000 0 0
+at 3316 pad 0x0800 0 0
+at 3318 pad 0x0000 0 0
+at 3324 pad 0x8000 0 0
+at 3326 pad 0x0000 0 0
+# saves on e2m1: slots 0 and 1, loaded from the main menu and from the pause menu
+at 3336 pad 0x1000 0 0
+at 3338 pad 0x0000 0 0
+at 3344 pad 0x8000 0 0
+at 3346 pad 0x0000 0 0
+at 3352 pad 0x0400 0 0
+at 3354 pad 0x0000 0 0
+at 3360 pad 0x8000 0 0
+at 3362 pad 0x0000 0 0
+at 3368 pad 0x8000 0 0
+at 3370 pad 0x0000 0 0
+at 3380 pad 0x0000 0 60
+at 3440 pad 0x1000 0 0
+at 3442 pad 0x0000 0 0
+at 3452 pad 0x0400 0 0
+at 3454 pad 0x0000 0 0
+at 3460 pad 0x8000 0 0
+at 3462 pad 0x0000 0 0
+at 3468 pad 0x8000 0 0
+at 3470 pad 0x0000 0 0
+at 3475 shot saving-b0
+at 3770 pad 0x8000 0 0
+at 3772 pad 0x0000 0 0
+at 3777 shot saved-b0
+at 3778 pad 0x4000 0 0
+at 3780 pad 0x0000 0 0
+at 3786 pad 0x4000 0 0
+at 3788 pad 0x0000 0 0
+at 3798 pad 0x0000 40 60
+at 3858 pad 0x1000 0 0
+at 3860 pad 0x0000 0 0
+at 3870 pad 0x0400 0 0
+at 3872 pad 0x0000 0 0
+at 3878 pad 0x8000 0 0
+at 3880 pad 0x0000 0 0
+at 3886 pad 0x0400 0 0
+at 3888 pad 0x0000 0 0
+at 3894 pad 0x8000 0 0
+at 3896 pad 0x0000 0 0
+at 3901 shot saving-b1
+at 4196 pad 0x8000 0 0
+at 4198 pad 0x0000 0 0
+at 4203 shot saved-b1
+at 4204 pad 0x4000 0 0
+at 4206 pad 0x0000 0 0
+at 4212 pad 0x0400 0 0
+at 4214 pad 0x0000 0 0
+at 4220 pad 0x0400 0 0
+at 4222 pad 0x0000 0 0
+at 4228 pad 0x0400 0 0
+at 4230 pad 0x0000 0 0
+at 4236 pad 0x8000 0 0
+at 4238 pad 0x0000 0 0
+at 4248 pad 0x1000 0 0
+at 4250 pad 0x0000 0 0
+at 4256 pad 0x0400 0 0
+at 4258 pad 0x0000 0 0
+at 4264 pad 0x8000 0 0
+at 4266 pad 0x0000 0 0
+at 4271 shot load-slots-b
+at 4272 pad 0x8000 0 0
+at 4274 pad 0x0000 0 0
+at 4279 shot loading-b0
+at 4284 pad 0x0000 0 60
+at 4299 shot loaded-b0
+at 4314 pad 0x1000 0 0
+at 4316 pad 0x0000 0 0
+at 4326 pad 0x0400 0 0
+at 4328 pad 0x0000 0 0
+at 4334 pad 0x0400 0 0
+at 4336 pad 0x0000 0 0
+at 4342 pad 0x8000 0 0
+at 4344 pad 0x0000 0 0
+at 4349 shot pause-load-b1
+at 4350 pad 0x0400 0 0
+at 4352 pad 0x0000 0 0
+at 4358 pad 0x8000 0 0
+at 4360 pad 0x0000 0 0
+at 4365 shot loading-b1
+at 4370 pad 0x0000 0 60
+at 4385 shot loaded-b1
+at 4400 pad 0x1000 0 0
+at 4402 pad 0x0000 0 0
+at 4412 pad 0x0800 0 0
+at 4414 pad 0x0000 0 0
+at 4420 pad 0x8000 0 0
+at 4422 pad 0x0000 0 0
+# e2m1's slot 0 loaded over a game of e1m1 from the pause menu
+at 4432 pad 0x1000 0 0
+at 4434 pad 0x0000 0 0
+at 4440 pad 0x8000 0 0
+at 4442 pad 0x0000 0 0
+at 4448 pad 0x8000 0 0
+at 4450 pad 0x0000 0 0
+at 4456 pad 0x8000 0 0
+at 4458 pad 0x0000 0 0
+at 4468 pad 0x0000 0 60
+at 4498 pad 0x1000 0 0
+at 4500 pad 0x0000 0 0
+at 4510 pad 0x0400 0 0
+at 4512 pad 0x0000 0 0
+at 4518 pad 0x0400 0 0
+at 4520 pad 0x0000 0 0
+at 4526 pad 0x8000 0 0
+at 4528 pad 0x0000 0 0
+at 4533 shot pause-load-b0-over-a
+at 4534 pad 0x8000 0 0
+at 4536 pad 0x0000 0 0
+at 4541 shot loading-b0-over-a
+at 4546 pad 0x0000 0 60
+at 4561 shot loaded-b0-over-a
+at 4576 pad 0x1000 0 0
+at 4578 pad 0x0000 0 0
+at 4588 pad 0x0800 0 0
+at 4590 pad 0x0000 0 0
+at 4596 pad 0x8000 0 0
+at 4598 pad 0x0000 0 0
+at 4603 shot end-title

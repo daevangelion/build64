@@ -12,6 +12,9 @@
 #include "engine/core/sys.h"
 #include "engine/core/log.h"
 #include "engine/res/tileint.h"
+#ifdef B64_BAKE
+#include "engine/render/bake.h"
+#endif
 static uint32_t pad16(uint32_t n) { return (n+15u)&~15u; }
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3]; }
 static uint32_t be16(const uint8_t *p) { return (uint32_t)p[0]<<8|p[1]; }
@@ -88,6 +91,10 @@ void init_tiles_boot(void)
   model_bytes=b64_mem_alloc(B64_MEM_tiles,models.room);
   b64_pack_load(MODEL_SECTION,model_bytes,models.room);
  }
+#ifdef B64_BAKE
+ /* the static lists' cache and its tables (engine/render/bake.c): the `lists` row */
+ r_bake_region=b64_mem_alloc(B64_MEM_lists,BAKE_REGION_BYTES);
+#endif
  b64_mem_stats(B64_MEM_tiles,&pool);
  tc->arena_bytes=(pool.budget-pad16(pool.used))&~15u;
  if(tc->arena_bytes>(0xffffu<<4))tc->arena_bytes=0xffffu<<4;

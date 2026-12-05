@@ -95,9 +95,10 @@ void eng_music_stop(void);
  * layout allows and clears them at every map start and loaded game. Any
  * time after boot (also inside game_tick). */
 void eng_msg(const char *text, int32_t pal, int32_t priority);
-/* The same line for one player's view only (`player` 0..GAME_PLAYERS_MAX-1),
- * or for every view (-1, = eng_msg). Each view shows its own live lines
- * inside its viewport. */
+/* The same line for one player's view only (`player` 0..GAME_PLAYERS_MAX-1;
+ * online 0..GAME_NET_PLAYERS_MAX-1, sent to that player's client), or for
+ * every view (-1, = eng_msg). Each view shows its own live lines inside its
+ * viewport. */
 void eng_msg_to(int32_t player, const char *text, int32_t pal, int32_t priority);
 /* The 2D layer (docs/specs/blood-view.md 5.1, 5.6). Only inside
  * game_draw_2d. Blood's rotatesprite on the 320x200 virtual screen: sx, sy
@@ -127,4 +128,13 @@ void eng_log(const char *fmt, ...) __attribute__((format(printf,1,2)));
 /* The fatal path used by the rest of the engine: message, registers and a
  * backtrace on screen and in the log; never returns. */
 void sys_error(const char *fmt, ...) __attribute__((noreturn,format(printf,1,2)));
+/* Online play (docs/design/net-qw.md 4.6). The origin of the service calls
+ * that follow (sounds, messages) until eng_net_origin(-1, 0). flags 0: they
+ * belong to `player`'s own movement, which that player's client predicts
+ * and voices itself, so the server does not send them to that client.
+ * ENG_NET_ONLY: they are sent to that player's client only (sounds meant for
+ * one player). The server records the origin with each event; in local
+ * play and on a client the call changes nothing. Not nested. */
+#define ENG_NET_ONLY 1u
+void eng_net_origin(int32_t player, uint32_t flags);
 #endif

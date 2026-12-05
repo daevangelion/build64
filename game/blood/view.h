@@ -36,6 +36,13 @@ void viewUpdateDelirium(void);
  * player nPlayer's (game_view and the view's later calls); the roll's
  * reset for one player. */
 void viewSetView(int nPlayer);
+/* The player's body is in the world tables (a status, a sector): always in
+ * local play and on the server; a thin client's table can lack it while
+ * the move record names it (the server's frames). Without it game_view
+ * keeps that player's last camera and game_net_predict does nothing. */
+bool viewBodyPresent(const PLAYER *pPlayer);
+/* The kept cameras back to none (sector 0): a thin client's map start. */
+void viewForgetFrames(void);
 void viewSelectDelirium(int nPlayer);
 void viewResetDelirium(int nPlayer);
 void viewUpdateShake(void);

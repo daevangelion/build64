@@ -64,6 +64,7 @@ int sys_snd_pump(void)
  }
  return 1;
 }
+void sys_snd_counters(uint32_t out[4]) { out[0]=out[1]=out[2]=out[3]=0; }
 void sys_snd_report(void)
 {
  header();

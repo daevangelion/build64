@@ -33,6 +33,7 @@ void build_set_spritelists(int discipline)
 
 void world_lists_require_discipline(void)
 { if (chosen < 0) sys_error("world: sprite list discipline not chosen (build_set_spritelists)"); }
+int world_lists_tail(void) { return tail_lists; }
 
 /* Reports an input outside the function's domain; 1 when it is. */
 static int outside(int condition, const char *function)
@@ -47,7 +48,7 @@ static inline int status_ok(int32_t t) { return (uint32_t)t < (uint32_t)MAXSTATU
 static uint8_t passive[MAXSTATUS / 8];
 static int32_t passive_count;
 int16_t *world_side_head, *world_side_next; /* [numsectors], [pool] */
-enum { SIDE_OFF = -2, SIDE_STATUS = 0, SIDE_TAIL = 1, SIDE_HEAD = 2 }; /* next of a sprite on no list: SIDE_OFF */
+enum { SIDE_OFF = -2, SIDE_STATUS = WORLD_SIDE_STATUS, SIDE_TAIL = WORLD_SIDE_TAIL, SIDE_HEAD = WORLD_SIDE_HEAD }; /* next of a sprite on no list: SIDE_OFF */
 static inline int status_passive(int32_t t) { return status_ok(t) && ((passive[t >> 3] >> (t & 7)) & 1); }
 
 void build_sprite_passive_status(int16_t statnum)
@@ -103,7 +104,7 @@ static int16_t side_before(int32_t s, int16_t x)
 /* After a list function changed sprite x, which was in sector `from`
  * before: how is SIDE_TAIL or SIDE_HEAD when x was put at that end of its
  * sector list, SIDE_STATUS when its place there did not change. */
-static void side_fix(int16_t x, int32_t from, int how)
+void world_side_fix(int16_t x, int32_t from, int how)
 {
  int32_t s;
  int on, want;
@@ -271,7 +272,7 @@ int32_t insertsprite(int16_t sectnum, int16_t statnum)
  }
  sprite[x].statnum = statnum; sprite[x].sectnum = sectnum;
  ++Numsprites;
- side_fix(x, -1, tail_lists ? SIDE_TAIL : SIDE_HEAD);
+ world_side_fix(x, -1, tail_lists ? SIDE_TAIL : SIDE_HEAD);
  return x;
 }
 
@@ -290,7 +291,7 @@ int32_t deletesprite(int16_t spritenum)
   tail_append(&headspritestat[MAXSTATUS], prevspritestat, nextspritestat, spritenum);
   p->statnum = MAXSTATUS; p->sectnum = -1;
   --Numsprites;
-  side_fix(spritenum, from, SIDE_TAIL);
+  world_side_fix(spritenum, from, SIDE_TAIL);
   return spritenum;
  }
  if (p->statnum == MAXSTATUS) return -1;
@@ -301,7 +302,7 @@ int32_t deletesprite(int16_t spritenum)
  head_insert(&headspritesect[numsectors], prevspritesect, nextspritesect, spritenum);
  p->statnum = MAXSTATUS; p->sectnum = numsectors;
  --Numsprites;
- side_fix(spritenum, from, SIDE_HEAD);
+ world_side_fix(spritenum, from, SIDE_HEAD);
  return 0;
 }
 
@@ -324,7 +325,7 @@ int32_t changespritesect(int16_t spritenum, int16_t newsectnum)
   head_insert(&headspritesect[newsectnum], prevspritesect, nextspritesect, spritenum);
  }
  p->sectnum = newsectnum;
- side_fix(spritenum, from, tail_lists ? SIDE_TAIL : SIDE_HEAD);
+ world_side_fix(spritenum, from, tail_lists ? SIDE_TAIL : SIDE_HEAD);
  return 0;
 }
 
@@ -345,7 +346,7 @@ int32_t changespritestat(int16_t spritenum, int16_t newstatnum)
   head_insert(&headspritestat[newstatnum], prevspritestat, nextspritestat, spritenum);
  }
  p->statnum = newstatnum;
- side_fix(spritenum, p->sectnum, SIDE_STATUS);
+ world_side_fix(spritenum, p->sectnum, SIDE_STATUS);
  return 0;
 }
 

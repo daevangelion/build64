@@ -12,6 +12,8 @@
  * the map pool at the loaded map's counts and sets kMaxXSprites,
  * kMaxXWalls, kMaxXSectors. */
 void gameMemBoot(void);
+/* Online client: the thin mode's per-boot tables only (the rest NULL). */
+void gameMemThinBoot(void);
 void gameMemMapStart(const game_map_t *pMap);
 /* A new game (game_new): the per-boot tables back to their boot state,
  * zero, but the two game_init fills (costable, weaponQAVTable), so that

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Online test server (docs/design/net-qw.md 11.2 exact-4, loss, join, budget,
+# angle): b64-server --route; BloodBath on BB1, four player slots, the
+# settings of the oracle's bb1-dm4 session.
+scene net-qw-server-bb1
+start boot
+map bb1
+ticks 20000
+seed 0
+game blood play
+hash every 0
+match bloodbath 4 skill 2 monsters 0 weapons 2 items 1 respawn 0 ff 1 keys 0
+observe pools

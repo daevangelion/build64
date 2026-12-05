@@ -10,6 +10,8 @@ enum {
  B64_ID_TABLES = 2,    /* TABL: math tables */
  B64_ID_TEXELS = 3,    /* TEXL: tile texel store (read by piece, never whole) */
  B64_ID_MAPS = 4,      /* MAPS: map directory */
+ B64_ID_TEXELS_EXT = 9,  /* a custom map's overlay: its own tiles' texels, after TEXL (docs/formats/n64-custom.md) */
+ B64_ID_MASKS_EXT = 10,  /* a custom map's overlay: its own tiles' mask bitmaps, after MBIT */
  B64_ID_TILEDIR = 16,  /* + 2 * tile set: TDIR */
  B64_ID_TILEMETA = 17, /* + 2 * tile set: TMET */
  B64_ID_MAP = 256      /* + 2 * map: core; + 1: the game's records */
@@ -18,6 +20,15 @@ enum {
  * A build without a pack mounts nothing; b64_pack_present() is then 0. */
 void b64_pack_mount(void);
 int b64_pack_present(void);
+/* A custom map's overlay (docs/formats/n64-custom.md): a second file table
+ * of `bytes` (at most B64_PACK_OVERLAY_TABLE) at ROM offset `rom`, already
+ * checked (code unit `init`, engine/res/init_overlay.c). Until
+ * b64_pack_overlay_off its sections take the place of the pack's of the
+ * same id; b64_pack_overlay_gen changes at every on and off. */
+#define B64_PACK_OVERLAY_TABLE (32u + 24u * 12u)
+void b64_pack_overlay_on(uint32_t rom, const uint8_t *table, uint32_t bytes);
+void b64_pack_overlay_off(void);
+uint32_t b64_pack_overlay_gen(void);
 /* Fatal, naming the id, when the section is absent. out->size is the
  * section's bytes as used; out->room the bytes b64_pack_load needs. */
 void b64_pack_find(uint32_t id, b64_file_t *out);

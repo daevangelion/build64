@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: MIT
+# M8 (TexFilter): the SCREEN EDGE option from the options menu (title,
+# main menu, OPTIONS, down to SCREEN EDGE, right 3 then 3 more), its guide
+# frame at 0, 3 and 6, B back (the settings record written), then a new
+# game: the HUD and the pause menu at 6. B64_GAME=blood, a --game --ui
+# pack cooked from this tree; a fresh B64_SAVE_FILE on the host.
+scene m8-screenedge-menu
+start boot
+map e1m1
+ticks 180
+seed 0
+game blood front
+observe pools
+at 10 pad 0x1000 0 0
+at 12 pad 0x0000 0 0
+at 14 pad 0x0400 0 0
+at 16 pad 0x0000 0 0
+at 18 pad 0x0400 0 0
+at 20 pad 0x0000 0 0
+at 22 pad 0x8000 0 0
+at 24 pad 0x0000 0 0
+at 26 pad 0x0400 0 0
+at 28 pad 0x0000 0 0
+at 30 pad 0x0400 0 0
+at 32 pad 0x0000 0 0
+at 34 pad 0x0400 0 0
+at 36 pad 0x0000 0 0
+at 38 pad 0x0400 0 0
+at 40 pad 0x0000 0 0
+at 42 pad 0x0400 0 0
+at 44 pad 0x0000 0 0
+at 46 pad 0x0400 0 0
+at 48 pad 0x0000 0 0
+at 54 pad 0x0100 0 0
+at 56 pad 0x0000 0 0
+at 58 pad 0x0100 0 0
+at 60 pad 0x0000 0 0
+at 62 pad 0x0100 0 0
+at 64 pad 0x0000 0 0
+at 70 pad 0x0100 0 0
+at 72 pad 0x0000 0 0
+at 74 pad 0x0100 0 0
+at 76 pad 0x0000 0 0
+at 78 pad 0x0100 0 0
+at 80 pad 0x0000 0 0
+at 86 pad 0x4000 0 0
+at 88 pad 0x0000 0 0
+at 94 pad 0x0800 0 0
+at 96 pad 0x0000 0 0
+at 98 pad 0x0800 0 0
+at 100 pad 0x0000 0 0
+at 102 pad 0x8000 0 0
+at 104 pad 0x0000 0 0
+at 106 pad 0x8000 0 0
+at 108 pad 0x0000 0 0
+at 110 pad 0x8000 0 0
+at 112 pad 0x0000 0 0
+at 170 pad 0x1000 0 0
+at 172 pad 0x0000 0 0
+at 50 shot edge0-menu
+at 66 shot edge3-menu
+at 82 shot edge6-menu
+at 160 shot edge6-hud
+at 176 shot edge6-pause

@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT
+# The N64 server browser's PC ONLY rows (test/run/net-master.py pconly, pconly-n64):
+# the bridge lists "LAN Server" first and "Custom Map Server" (status flags CUSTOM and
+# PC_ONLY) after it, greyed with PC ONLY. From the title, START, UP (JOIN SERVER), A:
+# the SERVER BROWSER; DOWN at 170 and 176: the cursor passes over the greyed row to
+# REFRESH, then wraps to row 0 (were the greyed row selectable, it would stop on it and
+# then on REFRESH, and A would refresh: no connect); a picture on each; A at 186 joins
+# row 0; then walked and turned until the last tick, where the front logs the client's
+# end and stats lines.
+scene net-master-pconly
+start boot
+map e1m1
+ticks 900
+seed 0
+game blood front
+pads 1
+observe pools
+observe log '(?s)^qw-client: list end entries=2.*^qw-client: connect 0 .*^qw-client: state=PLAYING.*^qw-client-stats: '
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x0800 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 170 pad 0x0400 0 0
+at 172 pad 0x0000 0 0
+at 174 shot refresh
+at 176 pad 0x0400 0 0
+at 178 pad 0x0000 0 0
+at 180 shot browser
+at 186 pad 0x8000 0 0
+at 188 pad 0x0000 0 0
+at 420 pad 0x0000 0 50
+at 620 pad 0x0000 40 0
+at 650 pad 0x0000 0 50
+at 820 pad 0x0000 0 0

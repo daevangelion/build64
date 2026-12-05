@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Online test client (docs/design/net-qw.md 11.2 exact-1): the oracle's CP09
+# campaign session input (input/camp-cp09.txt, 3,000 ticks); map and
+# match are the server's.
+scene net-qw-cp09
+start boot
+map cp09
+ticks 3000
+seed 0
+game blood play input input/camp-cp09.txt
+hash every 0
+match coop 1 skill 2 monsters 1 weapons 0 items 0 respawn 0 ff 1 keys 0
+observe pools

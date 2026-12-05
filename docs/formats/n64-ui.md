@@ -39,9 +39,9 @@ Header, 32 bytes:
 | 8, 10 | u16, u16 | font table offset, font count |
 | 12, 14 | u16, u16 | picture table offset, count (4) |
 | 16, 18 | u16, u16 | style table offset, count (8) |
-| 20, 22 | u16, u16 | layout table offset, count (28) |
-| 24, 26 | u16, u16 | string table offset, count (71) |
-| 28 | u32 | 0 |
+| 20, 22 | u16, u16 | layout table offset, count (29) |
+| 24, 26 | u16, u16 | string table offset, count (84) |
+| 28 | u32 | cart id: 0 the whole game on one cart and the shareware; 1 Blood, 2 Plasma Pak & Cryptic Passage (the two-cart set, `tools/cook/carts.py`). Saves carry it (`n64-save.md` 3.1) |
 
 Counts may exceed what the unit uses (a newer cook may append); the unit
 refuses (`sys_error` "bad UI section (check N)") a section with: 1 no
@@ -138,6 +138,7 @@ always drawn there, 1:1; y is the top of the glyphs):
 | 25 | MSG_SHADE_TOP | 48 | with n lines shown the top one has shade min(MSG_SHADE_STEP x n, MSG_SHADE_TOP) |
 | 26 | MSG_SHADE_STEP | 8 | |
 | 27 | MSG_SHADE_SPREAD | 64 | each line below has MSG_SHADE_SPREAD div n less, not below -128 |
+| 28 | TITLE_Y | -1 | y of the title screen's line (string TITLE, BANNER style, centred on ITEM_X); negative: no line (the picture names the game). Plasma Pak & Cryptic Passage cart: 4 |
 
 **Strings**: count x u16 offsets of NUL-terminated ASCII strings (32..126,
 at most 31 characters), then the strings. Every character must have a
@@ -169,6 +170,37 @@ CONTROLLER, MATCH OVER, FRAGS, DEATHS, RED, BLUE, "START: AGAIN   B:
 QUIT". A pack cooked before M7 has 32 strings: the front unit refuses it
 (check 7).
 
+Ids 71, 72, the cart (the two-cart set, 2026-12-02): TITLE, the title
+screen's line (`n64_ui.LOOK_TITLES`: BLOOD, drawn only on the Plasma Pak
+and Cryptic Passage cart as CRYPTIC PASSAGE), and OTHER CART, the slot
+text of a save whose cart id is not this cart's. A pack cooked before has
+71 strings and 28 layout numbers: the front unit refuses it (checks 6, 7).
+
+Ids 73..76, the options (M8 TexFilter): TEXTURES, SMOOTH, SHARP, SCREEN
+EDGE. A pack cooked before has 73 strings: the front unit refuses it
+(check 7).
+
+Id 77, SAVE TOO LARGE (M8 SaveLate, 2026-12-03): the busy line of a save
+whose payload the store cannot hold (`n64-save.md` 3.1). A pack cooked
+before has 77 strings: the front unit refuses it (check 7).
+
+Ids 78..83, online play (`docs/design/net-qw.md`, D26): JOIN SERVER (the
+main menu's last row, present when the platform has a link transport),
+ADDRESS, NAME, CONNECT (the PC's server screen), DISCONNECT and ONLINE
+(the online menu and its banner). A pack cooked before has 78 strings: the
+front unit refuses it (check 7).
+
+Id 84, DROP PACKS (`docs/specs/blood-droppack.md` 2): the MULTIPLAYER
+screen's row after KEYS (OFF / ON, co-op, BloodBath and teams; kept in the
+settings record, `n64-save.md` 4). A pack cooked before has 84 strings:
+the front unit refuses it (check 7).
+
+Ids 85..92, the server browser (`docs/specs/net-master.md` 3): SERVER
+BROWSER (its banner, and the PC server screen's row), REFRESH,
+SEARCHING..., NO SERVERS FOUND, NO REPLY, OTHER VERSION, PC ONLY and " MS"
+(after a ping). A pack cooked before has 85 strings: the front unit
+refuses it (check 7).
+
 ## 3. Blood's values and where they come from
 
 | Value | Source |
@@ -181,6 +213,7 @@ QUIT". A pack cooked before M7 has 32 strings: the front unit refuses it
 | font 1 for titles and items, font 3 for small text | blood-view.md 6 use [static]; font 2 (large titles) is dark grey on black and unreadable on these backgrounds, so it is not used (this project's choice, by eye) |
 | title picture 2518 (320x200, BLOOD with Plasma) at centre (160, 96) | this project: its 4 black top rows are cut to lift the stone by about 5 screen rows (it ends at row 230), so PRESS START at y 224 overlaps only the stone's lower edge, not its lettering |
 | shareware title picture 2046 (320x200, the gargoyle over the BLOOD logo) at centre (160, 100) (`n64_ui.LOOKS["shareware"]`) | Main: the shareware's ART has no tile 2518 and the game names no other title |
+| the two-cart set (`n64_ui.LOOKS`, `LOOK_TITLES`): Blood's cart has the shareware's title picture 2046 (its tile set 0's: no Plasma Pak on that cart, so not 2518's WITH PLASMA); the Plasma Pak & Cryptic Passage cart 2518 with the line CRYPTIC PASSAGE at y 4 | this project (CartSplit, 2026-12-02), by eye on the cart's title |
 | menu picture 2049 (stone frame) at centre (160, 100) | this project: its empty stone middle holds the lists |
 | dim: tile 2048 (16x16, opaque) zoom 20, shade 127, stat 1 + 64 (+ 2 + 8) | this project: the frozen view darkened by a third (Blood's maps are dark; two thirds left E1M1 near black on the host run) so text reads over it and the scene still shows |
 | ITEM shade 20, SELECT pal 7 (red lookup) shade 0 pulsing to 15 and back every 128 clock ticks, OFF shade 40, PROMPT blinking every 64 clock ticks, DETAIL font 3 shade 4 | this project, by eye on mock pictures; OFF was 44 until M6 HudPerf: EMPTY and DAMAGED rows were barely readable over the dimmed game view (pause lists); 28 read there, 12 was as bright as ITEM (host pictures pause-load-empty, pause-save-empty, viewed). 28 became 40 at M7 MpUiFix: a match's SAVE GAME and LOAD GAME (pause) looked as bright as OPTIONS at 28 and still close at 36; at 40 their brightest pixels are 0.58 of ITEM's over the dimmed view (28: 0.81) and they still read (host pictures mp-menu-coop coop2-pause-p2, viewed) |
@@ -196,7 +229,7 @@ All text is on `ENG_2D_HUD_TOP`; menus draw, in order: the background
 (TITLE on the title screen; DIM when `b64_ui.in_game`, else MENU), the
 banner and its title, the rows, then the busy line when `b64_ui.busy` is
 not idle (`SAVING...`, `LOADING...`, `SAVED`, `SAVE FAILED`, `LOAD
-FAILED` in BUSY at (ITEM_X, BUSY_Y)).
+FAILED`, `SAVE TOO LARGE` in BUSY at (ITEM_X, BUSY_Y)).
 
 Under DIM is the frozen game view. The pause screens (pause, its save,
 load and options lists) keep the game's 2D layer in it: the HUD, the
@@ -212,11 +245,11 @@ view as play left it, undimmed.
 |---|---|---|
 | title | PRESS START (PROMPT; hidden while a busy line shows) | START or A: main menu |
 | main menu | NEW GAME, LOAD GAME, OPTIONS | episode list, load slots, options; B: title |
-| episode list | `b64_ui.episode[0..episodes)`; an episode with no levels (`b64_ui.levels[e]` 0: the shareware's episodes 2-4) in OFF | skill list; an episode with no levels cannot be chosen |
+| episode list | `b64_ui.episode[0..episodes)` but those of `b64_ui.absent` (an episode with levels none of whose maps the pack's directory lists: the other cart's of the two-cart set; not listed at all, also not in MULTIPLAYER); an episode with no levels (`b64_ui.levels[e]` 0: the shareware's episodes 2-4) in OFF | skill list; an episode with no levels cannot be chosen |
 | skill list (DIFFICULTY) | `b64_ui.skill[0..skills)`, cursor opens on `skill_default` | action NEW_GAME (episode, skill) |
 | load slots | per slot: number, EMPTY / DAMAGED / its level title, detail `<MAP>  m:ss` (DETAIL) for a good slot, MAP the saved map's name in capitals; NO SAVE MEDIUM at NOTE_Y without a medium | action LOAD (slot), only for a B64_SAVE_OK slot (others in OFF) |
 | save slots (pause) | as load | action SAVE (slot), any slot with a medium |
-| options | EFFECTS VOLUME 0..15, MUSIC VOLUME 0..15, CONTROLS STANDARD / SWAPPED, TURN SPEED 1..9, LOOK SPEED 1..9: name left, value right | left / right: one step within the range, action OPTIONS per step; A on CONTROLS toggles |
+| options | EFFECTS VOLUME 0..15, MUSIC VOLUME 0..15, CONTROLS STANDARD / SWAPPED, TURN SPEED 1..9, LOOK SPEED 1..9, TEXTURES SMOOTH / SHARP, SCREEN EDGE 0..6: name left, value right; on SCREEN EDGE a white one-pixel frame at the inset edge | left / right: one step within the range, action OPTIONS per step; A on CONTROLS and TEXTURES toggles; B back writes the settings record when a value changed (`n64-save.md` 4) |
 | pause (PAUSED) | RESUME, SAVE GAME, LOAD GAME, OPTIONS, QUIT TO TITLE | RESUME and QUIT are actions; START or B: RESUME |
 | statistics | banner: the level title; KILLS a / b, SECRETS a / b, TIME m:ss (level ticks / 30); PRESS START | A or START: action CONTINUE |
 

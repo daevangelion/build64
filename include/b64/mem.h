@@ -5,16 +5,21 @@
 #define B64_MEM_H
 #include <stdint.h>
 #include <stddef.h>
+/* The pool table: include/b64/pools.def, or a diagnostic build's own
+ * (plat/n64/module.mk B64_RDPQ_DEBUG=1). */
+#ifndef B64_POOLS_DEF
+#define B64_POOLS_DEF "b64/pools.def"
+#endif
 enum {
 #define B64_POOL(id, kib, kind) B64_MEM_##id,
-#include "b64/pools.def"
+#include B64_POOLS_DEF
 #undef B64_POOL
  B64_MEM_COUNT
 };
 enum { B64_IMAGE, B64_FIXED, B64_CARVE };
 enum {
 #define B64_POOL(id, kib, kind) B64_BYTES_##id = kib * 1024u,
-#include "b64/pools.def"
+#include B64_POOLS_DEF
 #undef B64_POOL
  B64_BYTES_END = 0
 };

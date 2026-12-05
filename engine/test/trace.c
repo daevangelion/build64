@@ -38,6 +38,7 @@
 #include "b64/tiles.h"
 #include "b64/io.h"
 #include "b64/code.h"
+#include "b64/net.h"
 #include "engine/core/sys.h"
 #include "engine/core/log.h"
 #include "engine/core/frame.h"
@@ -46,8 +47,11 @@
 #include "engine/test/pcprof.h"
 #include "engine/ui/msg.h"
 #include "engine/render/split.h"
+#include "engine/net/qw_client.h"
+#include "engine/code/boot.h"
 #include "game_select.h" /* B64_GAME_NAME: the game this build links (make B64_GAME) */
 #ifdef B64_HOST
+#include <stdio.h>
 #include <stdlib.h>
 #include "statlog.h"
 #endif
@@ -65,11 +69,14 @@ static struct {
  uint16_t held[GAME_PLAYERS_MAX];       /* the pads' buttons at the last tick, by player */
  int32_t players;                      /* players of the game, views a frame */
  game_match_t match; int matched;      /* the match b64_play_match started (matched: one was) */
- int drawn, game_2d;  /* game_2d: this frame draws the game's 2D layer and the messages */
+ int drawn, game_2d, online;  /* game_2d: this frame draws the game's 2D layer and the messages; online: a QW client's view */
+ int online_warm;             /* online: the server's map loaded, its start view not yet warmed (b64_play_online_receive) */
+ uint32_t online_count, online_base;  /* online: frames left of the join's first ONLINE_START_FRAMES; play.standins at the join */
  uint32_t frames, skips, undrawn, worst_us, worst_tick, last_us, standins, shots;
  uint32_t sprites_held, vanished, vanished_anim; /* sprites (b64_render_stats_t), start frames included */
  uint32_t short_frames, short_views;  /* play frames with split views under their full reach; those views */
  uint32_t effects_dropped, effects_frames, effects_max, effects_px; /* effect sprites the detail rule left out; frames with any; most in a frame; largest, pixels */
+ uint32_t record_peak, record_tick;   /* the RDP record buffer's largest frame (b64_gpu_counts_t record_bytes) and its tick */
  b64_render_stats_t worst; /* the worst frame's counts and split */
  b64_gpu_counts_t last;    /* the last drawn frame's counts (a picture's line) */
  void (*ui)(void);
@@ -90,6 +97,10 @@ static struct {
   uint32_t tick_worst_us, tick_worst_at, draw_worst_us, draw_worst_at;
  } loop;
 } play;
+static int booted;   /* the game resources and game_init, once */
+/* Online: the stand-ins of the join's first frames are logged
+ * (`play: online start`), the measure of the start view's warm. */
+#define ONLINE_START_FRAMES 60u
 void b64_play_hash(uint32_t tick)
 {
  uint32_t t0=sys_time_us(); uint64_t hash=game_state_hash();
@@ -110,6 +121,7 @@ static int32_t sprites_hook(spritetype *tsprite,int32_t count,int32_t capacity,c
 {
  game_view_t v=play.views[index<GAME_PLAYERS_MAX ? index : 0];
  v.x=view->x; v.y=view->y; v.z=view->z; v.ang_q16=view->ang_q16; v.horiz_q16=view->horiz_q16; v.sect=view->sect;
+ if(play.online)b64_qw_view_sprites(tsprite,count);   /* other sprites at the render time (net-qw.md 7.2) */
  return game_view_sprites(tsprite,count,capacity,&v);
 }
 /* A view's 2D layer: the game's, its messages, and with a single view the
@@ -136,7 +148,8 @@ static int32_t layout_of(int32_t players)
 static void view_of(int32_t k,b64_view_t *v)
 {
  const game_view_t *g=&play.views[k];
- game_view(k,layout_of(play.players),&play.views[k]);
+ game_view(play.online ? b64_qw_client_player() : k,layout_of(play.players),&play.views[k]);
+ if(play.online)b64_qw_client_view(&play.views[k]);
  v->x=g->x; v->y=g->y; v->z=g->z; v->ang_q16=g->ang_q16; v->horiz_q16=g->horiz_q16;
  v->sect=g->sect; v->visibility=g->visibility; v->clock=g->clock;
  v->tilt=g->tilt; v->palette=g->palette;
@@ -145,6 +158,11 @@ static void view_of(int32_t k,b64_view_t *v)
 void b64_play_load(const char *name)
 {
  game_map_t map;
+#ifdef B64_SHARP
+ b64_render_sharp=1;   /* measurement builds (B64_SHARP=1): play and trace scenes drawn with TEXTURES SHARP */
+#endif
+ b64_qw_local();   /* leaving online play: the game state row back to local mode (net-qw.md 9.5) */
+ play.online=0;
  if(name!=current) { strncpy(current,name,sizeof(current)-1u); current[sizeof(current)-1u]=0; }
  b64_game_loading(1);
  b64_game_map(name,&map);
@@ -199,13 +217,8 @@ static void split_load(void)
 }
 void b64_play_boot(const b64_route_t *route)
 {
- if(!B64_GAME_NAME[0] || !game_init || !game_map_start || !game_tick || !game_state_hash || !game_stop_info ||
-    (route->play && (!game_view || !game_view_sprites || !game_draw_2d)))
-  sys_error("trace: scene needs the game %s and this build links no game (make B64_GAME=%s)",route->game,route->game);
- if(strcmp(route->game,B64_GAME_NAME))
-  sys_error("trace: scene needs the game %s and this build links the game %s",route->game,B64_GAME_NAME);
- if(route->session && !game_session)
-  sys_error("trace: scene needs the game %s's session settings and this build's game has no game_session",route->game);
+ /* the build's game against the route (code unit init, engine/test/init_play.c) */
+ init_route_call.route=route; (void)code_run("init",INIT_OP_PLAY_CHECK);
  memset(&play,0,sizeof(play));
  play.players=1;
  play.every=route->play && route->every;
@@ -214,6 +227,7 @@ void b64_play_boot(const b64_route_t *route)
  (void)b64_ui_section_load();   /* the message font (and the front end's look) */
  b64_msg_begin();
  game_init();
+ booted=1;
  if(route->session) {
   game_session((int32_t)((route->session>>8)&0xffu),route->session&0xffu);
   log_printf("trace: session skill=%lu flags=%lu\n",(unsigned long)((route->session>>8)&0xffu),
@@ -257,6 +271,71 @@ void b64_play_single(void)
 }
 const game_match_t *b64_play_current_match(void) { return play.matched ? &play.match : NULL; }
 int32_t b64_play_player_count(void) { return play.players; }
+
+/* ---- online play (docs/design/net-qw.md 9.2, the QW client's loop) ---- */
+static void online_hooks(void)
+{
+ b64_render_hooks_t hooks;
+ hooks.sprites=sprites_hook; hooks.overlay=overlay_hook;
+ b64_render_set_hooks(&hooks);
+}
+int b64_play_online_begin(const b64_qw_join_t *join)
+{
+#ifdef B64_SHARP
+ b64_render_sharp=1;   /* measurement builds (B64_SHARP=1): online play drawn with TEXTURES SHARP too */
+#endif
+ if(!booted) {
+  memset(&play,0,sizeof(play));
+  b64_game_loading(1); b64_game_boot(); (void)b64_ui_section_load(); b64_msg_begin(); game_init(); b64_game_loading(0);
+  booted=1;
+ }
+ if(play.matched)b64_play_single();
+ play.players=1; play.drawn=1; play.online=1;
+ online_hooks();
+ return b64_qw_client_start(join);
+}
+void b64_play_online_tick(const game_input_t *in) { b64_qw_client_cmd(in); }
+/* The server's map (8.1 step 2, 8.2): loaded and bound for drawing; the
+ * thin map start (unit net) in place of game_map_start. */
+void b64_play_online_receive(void (*before_load)(void))
+{
+ game_map_t map;
+ b64_net_pump();
+ b64_qw_client_receive();
+ /* The join's first frame has placed the player: the start view's tiles
+  * now, as b64_play_load does for a local map (the state change restarts
+  * the frame loop's clock, b64_front_pass). */
+ if(play.online_warm && b64_qw_client_state()==B64_QW_PLAYING) {
+  play.online_warm=0; b64_play_warm();
+  play.online_count=ONLINE_START_FRAMES; play.online_base=play.standins;
+ }
+ if(!b64_qw_call.load)return;
+ b64_qw_call.load=0;
+ if(before_load)before_load();
+ memcpy(current,b64_qw_call.map,sizeof(current));
+ b64_game_loading(1);
+ b64_game_map(current,&map);
+ b64_render_map();
+ b64_msg_clear(); b64_msg_preload();
+ b64_game_map_start(&map,b64_qw_thin_start);
+ b64_game_loading(0);
+ play.online_warm=1;
+ restart_mark();
+}
+/* The local player's view at the render time; a frame without the world
+ * (ui only) until the join is installed. */
+void b64_play_online_draw(uint32_t tick,int32_t frac_q16,void (*ui)(void))
+{
+ int s=b64_qw_client_state();
+ if(s!=B64_QW_PLAYING && s!=B64_QW_INTERRUPTED) { b64_gpu_counts_t c; b64_render_frame_2d(0,ui,&c); return; }
+ b64_qw_present_begin(frac_q16);
+ b64_play_draw(tick,ui,1);
+ b64_qw_present_end();
+}
+/* BYE, then the game back to local mode at once (net-qw.md 9.5): the menus
+ * after online play (NEW GAME, LOAD GAME, a match) call the game's local
+ * services before any map load, and a thin game has no local state. */
+void b64_play_online_end(void) { b64_qw_client_stop(); b64_qw_local(); }
 void b64_trace_begin(const b64_route_t *route)
 {
  b64_play_boot(route);
@@ -351,6 +430,17 @@ void b64_play_draw(uint32_t tick,void (*ui)(void),int game_2d)
 #endif
  for(k=0;k<play.players;++k)view_of(k,&v[k]);
 #ifdef B64_HOST
+ {
+  /* B64_VIEW_AT=FIRST,LAST,X,Y,Z,ANG,HORIZ,SECT: player 1's camera at
+   * that place over ticks FIRST..LAST, the world the game's (host
+   * diagnostics: a fixed camera on something the game moves). */
+  static int on=-1; static long a[8];
+  if(on<0) { const char *e=getenv("B64_VIEW_AT"); on=e && sscanf(e,"%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld",&a[0],&a[1],&a[2],&a[3],&a[4],&a[5],&a[6],&a[7])==8; }
+  if(on && (long)tick>=a[0] && (long)tick<=a[1]) {
+   v[0].x=(int32_t)a[2]; v[0].y=(int32_t)a[3]; v[0].z=(int32_t)a[4];
+   v[0].ang_q16=(int32_t)(a[5]<<16); v[0].horiz_q16=(int32_t)(a[6]<<16); v[0].sect=(int32_t)a[7];
+  }
+ }
  b64_statlog_check(0);
 #endif
  play.ui=ui; play.game_2d=game_2d;
@@ -361,6 +451,9 @@ void b64_play_draw(uint32_t tick,void (*ui)(void),int game_2d)
 #endif
  play.ui=NULL;
  ++play.frames; play.last_us=stats.gpu.done_us; play.standins+=stats.standins; play.last=stats.gpu;
+ if(play.online_count && !--play.online_count)
+  log_printf("play: online start frames=%lu standins=%lu\n",(unsigned long)ONLINE_START_FRAMES,(unsigned long)(play.standins-play.online_base));
+ if(stats.gpu.record_bytes>play.record_peak) { play.record_peak=stats.gpu.record_bytes; play.record_tick=tick; }
  play.sprites_held+=stats.held; play.vanished+=stats.vanished; play.vanished_anim+=stats.vanished_anim;
  play.short_views+=stats.short_views; play.short_frames+=stats.short_views!=0u;
  play.effects_dropped+=stats.effects_dropped; play.effects_frames+=stats.effects_dropped!=0;
@@ -369,7 +462,27 @@ void b64_play_draw(uint32_t tick,void (*ui)(void),int game_2d)
  if(stats.gpu.done_us>=play.worst_us) { play.worst_us=stats.gpu.done_us; play.worst_tick=tick; play.worst=stats; }
  if(stats.gpu.done_us>FRAME_LIMIT_US)frame_line("play-over",tick,&stats,v[0].tint_a);
 #ifdef B64_HOST
- if(every)frame_line("play-frame",tick,&stats,v[0].tint_a);
+ if(every) {
+  frame_line("play-frame",tick,&stats,v[0].tint_a);
+  log_frame_printf("play-cam: tick=%lu x=%ld y=%ld z=%ld ang=%ld horiz=%ld sect=%ld\n",(unsigned long)tick,(long)v[0].x,(long)v[0].y,
+                   (long)v[0].z,(long)(v[0].ang_q16>>16),(long)(v[0].horiz_q16>>16),(long)v[0].sect);
+ }
+ {
+  /* B64_SHOT_TICKS=FIRST,LAST,STEP: a picture of every STEPth frame's tick
+   * in FIRST..LAST as B64_SHOT_DIR/tNNNNN.ppm (host diagnostics). */
+  static long first=-1,last,step; static const char *dir;
+  if(first==-1) {
+   const char *e=getenv("B64_SHOT_TICKS"); dir=getenv("B64_SHOT_DIR");
+   first=-2;
+   if(e && dir && sscanf(e,"%ld,%ld,%ld",&first,&last,&step)!=3)first=-2;
+   if(step<1)step=1;
+  }
+  if(first>=0 && (long)tick>=first && (long)tick<=last && !(((long)tick-first)%step)) {
+   char path[512];
+   snprintf(path,sizeof(path),"%s/t%05lu.ppm",dir,(unsigned long)tick);
+   (void)sys_shot(path);
+  }
+ }
  if(every || stats.gpu.done_us>FRAME_LIMIT_US)log_flush();
 #endif
  if(play.loop.open)loop_record(tick,tick_us,stats.gpu.done_us);
@@ -441,6 +554,9 @@ void b64_trace_tick(const b64_route_t *route,uint32_t tick)
   if(route->play && !route->runs) {
    b64_input_t pad=route->pads ? (k ? route->inputs[k] : b64_eng_state()->input) : b64_input_read((unsigned)k);
    b64_input_game(pad,play.held[k],&input[k]); play.held[k]=pad.buttons;
+#if B64_PC
+   if(!route->pads)sys_pad_game((unsigned)k,&input[k]);
+#endif
   } else b64_route_game_input(route,(uint32_t)k,tick,&input[k]);
  }
  /* The map start's picture: the state before game tick 1, drawn until its
@@ -510,6 +626,16 @@ void b64_trace_draw(const b64_route_t *route,uint32_t tick)
   /* The effects' detail (docs/design/render.md 10), start frames included. */
   log_printf("play-effects: dropped=%lu frames=%lu most=%lu largest_px=%lu\n",(unsigned long)play.effects_dropped,
              (unsigned long)play.effects_frames,(unsigned long)play.effects_max,(unsigned long)play.effects_px);
+  log_printf("play-gpu: record_peak=%lu at_tick=%lu\n",(unsigned long)play.record_peak,(unsigned long)play.record_tick);
+#ifdef B64_STANDIN_LOG
+  { extern void r_standin_flush(void); r_standin_flush(); }
+#endif
+  {
+   /* Tiles the cart's pack lacks (tools/cook/carts.py; must be 0; music: snd-music missing). */
+   b64_tile_stats_t ts;
+   b64_tiles_stats(&ts);
+   log_printf("play-res: absent_tiles=%lu\n",(unsigned long)ts.absent);
+  }
   {
    const b64_render_stats_t *w=&play.worst;
    log_printf("play-worst: tick=%lu frame_us=%lu build_us=%lu flood_us=%lu collect_us=%lu sort_us=%lu submit_us=%lu "

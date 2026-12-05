@@ -57,6 +57,11 @@ orientation of the outer loops, and each polygon starts at its lowest wall
 number that turns. 10 corners leave room for the view volume's six cuts
 within `B64_GPU_POLY_MAX` (16). Campaign (68 maps): 139,005 triangles,
 53,300 polygons; CP09, the most triangles, 6,197 and 2,432.
+They are made over the map file's (or the snapshot's) points: where the
+game moves points so that they no longer cover the outline (a door loop
+turning inside its sector), the renderer cuts the live outline into
+polygons of the same format (`engine/render/flatcut.c`, `flatlive.c`,
+`docs/design/render.md` 2).
 
 The loader reads the header, checks every offset against the counts, swaps
 the words to the host's order on the host (the cart uses them as read),

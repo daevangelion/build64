@@ -20,8 +20,14 @@ int RunViewCheck(const char *pzData, int nPool, int nGrowth);
 int RunResetCheck(const char *pzData, int nPool, int nGrowth);
 /* blood-trace --mp-rules (mp.c): the local match's rules (D23). */
 int RunMpRules(const char *pzData, int nPool, int nGrowth);
+/* blood-trace --drop-packs (droppack.c): the drop packs' rule
+ * (docs/specs/blood-droppack.md 3 item 1). */
+int RunDropPacks(const char *pzData, int nPool, int nGrowth);
 /* blood-trace --skill (skill.c): the menu's skill on every path from the
  * menu (new game, save, load, next level), with the damage tables and a
  * known hit. */
 int RunSkillCheck(const char *pzData, int nPool, int nGrowth);
+/* blood-trace --hostile (hostile.c): crafted bad maps, each refused through
+ * the fatal path or played on with the excess dropped. */
+int RunHostileCheck(const char *pzData, int nPool, int nGrowth);
 #endif

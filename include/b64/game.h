@@ -102,12 +102,15 @@ void game_session(int32_t skill, uint32_t flags);
  * 2 respawn, 3 markers; items 0 no respawn, 1 respawn, 2 markers; respawn
  * 0 random places, 1 near weapons, 2 away from enemies; friendly_fire 0/1;
  * keys 0 lost on death, 1 kept, 2 shared; frag_limit 0 none (BloodBath,
- * teams); time_limit_ticks 0 none (30 Hz ticks). */
+ * teams); time_limit_ticks 0 none (30 Hz ticks); drop_packs 0 off, 1 on (a
+ * dead player's kit drops as one pickup, docs/specs/blood-droppack.md;
+ * ignored in single player). */
 enum { GAME_MODE_SP, GAME_MODE_COOP, GAME_MODE_BLOODBATH, GAME_MODE_TEAMS };
 typedef struct {
  int32_t mode, players, episode, level, skill;
  int32_t monsters, weapons, items, respawn, friendly_fire, keys;
  int32_t frag_limit, time_limit_ticks;
+ int32_t drop_packs;
 } game_match_t;
 /* Once after game_init, before the match's first game_map_start, in place
  * of game_new (the front end) or game_session (a scene; a scene never
@@ -179,6 +182,24 @@ typedef struct {
 } game_level_stats_t;
 /* Streams the save through `sink` in pieces; returns the total bytes. */
 uint32_t game_save_sink(void (*sink)(const uint8_t *bytes, uint32_t count, void *ctx), void *ctx);
+/* Save-stream tables whose free records need not be kept
+ * (build-world.md "Free slots and saved games"). */
+typedef struct {
+  uint32_t offset;        /* byte offset of record 0 in the game_save stream */
+  uint32_t record_bytes;  /* stride */
+  uint32_t count;         /* records */
+  uint8_t  nkeep;         /* byte ranges of a free record that must be kept (0..4) */
+  uint8_t  pad[3];
+  struct { uint16_t off, len; } keep[4];
+} game_save_table_t;
+/* Fills up to max entries, in stream order, and returns the count. The tables:
+ * the sprite table (keep statnum, sectnum), the per-sprite xvel, yvel, zvel,
+ * the extension-record table and its hit table. Valid for the live state at
+ * the moment of the call, until the next game_tick or game_load. */
+int32_t game_save_tables(game_save_table_t *out, int32_t max);
+/* Whether record `record` of table `table` (index into game_save_tables'
+ * output) is free in the live state. */
+int32_t game_save_free(int32_t table, int32_t record);
 void game_new(int32_t episode, int32_t skill);
 int32_t game_episode_count(void);
 const char *game_episode_title(int32_t episode);
@@ -205,4 +226,296 @@ typedef struct {
  int32_t kills, deaths[8];
 } game_match_stats_t;
 void game_match_stats(game_match_stats_t *out);
+
+/* ---- Online play (D26): docs/design/net-qw.md, docs/specs/blood-net.md ----
+ * The server is the host build running the game as in local play
+ * (game_new_match, game_map_start, game_tick) plus the server calls below.
+ * A client runs the game in thin mode: the engine never calls
+ * game_new_match, game_new, game_session, game_map_start, game_tick,
+ * game_save, game_save_sink, game_load or game_state_hash there, and the
+ * game reads only the world tables, the map's records (game_map_t), its
+ * resources and what the calls below hand it. Records are built member-wise,
+ * little endian, every bit defined: equal bytes on host and cart for equal
+ * state. Player numbers are 0..GAME_NET_PLAYERS_MAX-1. */
+
+/* Players of an online match; split-screen matches keep GAME_PLAYERS_MAX. */
+#define GAME_NET_PLAYERS_MAX 8
+
+/* Fixed for a game build; the engine compares server and client at a join. */
+typedef struct {
+ uint16_t move_bytes;      /* move record (net-qw.md 4.5), at most 256 */
+ uint16_t hud_bytes;       /* HUD record, at most 512 */
+ uint16_t global_bytes;    /* global record, at most 512 */
+ uint8_t sprite_extra;     /* per-sprite extra bytes, 0..8 */
+ uint8_t sector_extra;     /* per-sector extra bytes, 0..16 */
+ uint8_t wall_extra;       /* per-wall extra bytes, 0..4 */
+ uint8_t tags;             /* bit 0: sector lotag/hitag/extra change in play, bit 1: wall's */
+ uint32_t excl_sprite;     /* spritetype fields the client never reads: bit n =
+                              the n-th field in declaration order (x = 0, y, z,
+                              cstat, picnum, shade, pal, clipdist, blend,
+                              xrepeat, yrepeat, xoffset, yoffset, sectnum,
+                              statnum, ang, owner, xvel, yvel, zvel, lotag,
+                              hitag, extra = 22); the engine does not send them */
+ uint16_t client_sprites;  /* C: client-only sprite slots the game uses in thin mode */
+ uint32_t oneshot_buttons; /* GAME_IN_* cleared when the server substitutes a missing usercmd */
+ uint32_t strip_buttons;   /* GAME_IN_* the server always removes from usercmds */
+} game_net_layout_t;
+void game_net_layout(game_net_layout_t *out);
+
+/* Both sides. The records of the state after the last game_tick (server)
+ * or the last game_net_predict / game_net_set_* (client); each returns the
+ * bytes written, which equal the layout's size. */
+uint32_t game_net_move_record(int32_t player, uint8_t *out);
+uint32_t game_net_hud_record(int32_t player, uint8_t *out);
+uint32_t game_net_global_record(uint8_t *out);
+/* An item's extra bytes (the layout's sizes): presentation and prediction
+ * state of that item that is not in its table record; all zero for none. */
+void game_net_sprite_extra(int32_t sprite, uint8_t *out);
+void game_net_sector_extra(int32_t sector, uint8_t *out);
+void game_net_wall_extra(int32_t wall, uint8_t *out);
+/* The player's body sprite (also while dead), -1 when the slot has none. */
+int32_t game_net_player_sprite(int32_t player);
+/* The player's view angle, 16.16 Build angle units. A client sends its
+ * predicted angle with each usercmd; after a substituted tick the server
+ * adds the difference to that usercmd's `turn` once (net-qw.md 3.4). */
+int32_t game_net_player_angle(int32_t player);
+/* 1 while the player is alive and in control; 0 from the killing blow
+ * until the respawned body is under control. Server and thin client agree
+ * (blood-net.md 6; the angle check counts only alive ticks). */
+int32_t game_net_player_alive(int32_t player);
+
+/* Server. After game_map_start the engine calls active 0 for every slot
+ * without a client. active 1 puts the player into the running match as a
+ * respawn does; active 0 removes the body. `name`: at most 15 characters,
+ * NUL-terminated (NULL when active is 0). */
+void game_net_player_slot(int32_t player, int32_t active, const char *name);
+
+/* Client. The engine resets the game state row (b64_mem_reset) and calls
+ * this at a map load where the mode changes (net-qw.md 9.5): GAME_RUN_LOCAL
+ * allocates the full state again as game_init does (the state after it is
+ * the state after game_init); GAME_RUN_THIN allocates nothing. No pointer
+ * into the game state row survives the call. */
+enum { GAME_RUN_LOCAL, GAME_RUN_THIN };
+void game_set_mode(int32_t mode);
+/* Thin mode, at every map load in place of game_new_match and
+ * game_map_start, after the engine reset the game state row and took its
+ * own part of it: the game's per-map thin state (eng_game_state_alloc,
+ * eng_map_alloc), tile keeps, the view's per-map tables, from `map` and
+ * `match` alone; no AI units, events, triggers, sounds or music. `player`
+ * is the local player. */
+void game_net_thin_map_start(const game_map_t *map, const game_match_t *match, int32_t player);
+/* The server's bytes (layout sizes), written by the engine when a frame
+ * carries them; the view, HUD, prediction and game_match_stats use them. */
+void game_net_set_move_record(int32_t player, const uint8_t *bytes);
+void game_net_set_hud_record(int32_t player, const uint8_t *bytes);
+void game_net_set_global_record(const uint8_t *bytes);
+void game_net_set_sprite_extra(int32_t sprite, const uint8_t *bytes);
+void game_net_set_sector_extra(int32_t sector, const uint8_t *bytes);
+void game_net_set_wall_extra(int32_t wall, const uint8_t *bytes);
+/* One usercmd of `player`'s own movement (net-qw.md 6): reads the world
+ * tables, the records and the extras; writes only the player's sprite
+ * (position, angle, sector through changespritesect, picture and flags from
+ * its animation), its velocity and the move record. No random generator,
+ * hitscan, neartag, trigger, pickup or change to another sprite, sector or
+ * wall. Sounds only when `first` (the usercmd's first prediction; replays
+ * pass 0). For equal move record, tables and usercmd the result equals the
+ * server's for that player whenever nothing else touched the player in that
+ * tick. */
+void game_net_predict(int32_t player, const game_input_t *cmd, int32_t first);
+/* Remove every write the view made to the world tables (sector lighting:
+ * sector and wall shade and pal of shaded sectors, with their extension
+ * values); idempotent. Called before the engine writes a frame into the
+ * tables. */
+void game_net_unview(void);
+/* A reliable event from the server. v1: a player's name, made by the engine
+ * from game_net_player_slot: bytes[0] = GAME_NET_EV_NAME, bytes[1] = player,
+ * bytes[2..17] = the name, NUL-padded (n = 18); an empty name when the slot
+ * is emptied. */
+enum { GAME_NET_EV_NAME = 1 };
+void game_net_event(const void *bytes, uint32_t n);
+/* Once per client tick, after prediction: `tick` is the server tick the
+ * view shows (the view's clock, shake and roll). */
+void game_net_client_tick(uint32_t tick);
+
+#if defined(B64_HOST) && !defined(B64_PC)
+/* ---- Bots (docs/specs/blood-bots.md section 6): server builds only ----
+ * Computer players inside b64-server (engine/bot/, engine/net/qws_bot.c).
+ * Only host builds see these declarations; the game's definitions and
+ * engine/bot/ are linked into the host programs only, so a cart or PC
+ * client build that references them fails to build. Arrays are sized for
+ * online play (GAME_NET_PLAYERS_MAX). */
+
+/* 6.1 Body and the move hook. */
+typedef struct {
+ int32_t x, y, z;          /* Build units; z of the feet */
+ int32_t xvel, yvel, zvel; /* the player's velocity, game units */
+ int32_t ang;              /* 16.16 angle units, as game_input_t.turn */
+ int16_t sector;
+ uint16_t flags;           /* GAME_BOT_POSE_* */
+ int32_t damage;           /* health lost during the probe (0 on input) */
+} game_bot_pose_t;
+#define GAME_BOT_POSE_GROUND  (1u << 0)
+#define GAME_BOT_POSE_WATER   (1u << 1)
+#define GAME_BOT_POSE_CROUCH  (1u << 2)
+#define GAME_BOT_POSE_HURT    (1u << 3)  /* damage > 0 */
+#define GAME_BOT_POSE_DEAD    (1u << 4)
+#define GAME_BOT_POSE_BLOCKED (1u << 5)  /* moved under 1/8 of the asked distance */
+
+typedef struct {
+ int32_t radius, height_stand, height_crouch, eye_stand, eye_crouch;
+ int32_t step_up;        /* largest floor rise walked over */
+ int32_t jump_up;        /* largest floor rise reachable by a standing jump */
+ int32_t run_speed;      /* units per tick at full forward + run */
+ int32_t fall_safe;      /* largest drop without damage */
+ int32_t use_reach;      /* how far USE reaches along the eye's direction */
+ int32_t air_ticks;      /* time under water before drowning damage */
+} game_bot_body_t;
+void game_bot_body(game_bot_body_t *out);
+
+/* Runs `ticks` usercmds of one player's movement from `from`, with the same
+ * code as play, and writes the end pose. It changes nothing else: no world
+ * table, sprite, sound, event, random number or other player. The world
+ * state hash is the same before and after. During a probe other players
+ * never block, movers stand still, and damage is counted, not dealt; fire,
+ * use, weapon and item inputs are ignored. Callable on the server after the
+ * map start (a player body must exist) and between ticks. Returns 0; -1 if
+ * `from` is not a valid standing pose (outside the sector, inside a wall)
+ * or no player is alive. Hazards reported through `damage`: falls,
+ * crushing, leaving the map, lava; drowning is not modelled (the engine
+ * limits underwater path segments to air_ticks). */
+int32_t game_bot_probe(const game_bot_pose_t *from, const game_input_t *cmds,
+                       int32_t ticks, game_bot_pose_t *to);
+
+/* 6.2 Movers: Blood's moving sector types. */
+enum { GAME_BOT_MOVER_DOOR, GAME_BOT_MOVER_LIFT, GAME_BOT_MOVER_SLIDE,
+       GAME_BOT_MOVER_ROTATE, GAME_BOT_MOVER_PATH, GAME_BOT_MOVER_TELEPORT,
+       GAME_BOT_MOVER_OTHER };
+enum { GAME_BOT_TRIG_NONE, GAME_BOT_TRIG_ENTER, GAME_BOT_TRIG_USE,
+       GAME_BOT_TRIG_SWITCH, GAME_BOT_TRIG_SHOOT, GAME_BOT_TRIG_BLAST,
+       GAME_BOT_TRIG_TIMED, GAME_BOT_TRIG_START };
+#define GAME_BOT_MOVER_TRIGGERS 32
+typedef struct {
+ int16_t sector;
+ uint8_t kind;          /* GAME_BOT_MOVER_* */
+ uint8_t trigger;       /* GAME_BOT_TRIG_* of the sector itself */
+ int16_t ntrig;         /* switches that operate it */
+ int16_t trig_wall[GAME_BOT_MOVER_TRIGGERS];   /* wall to use or shoot, or -1 */
+ int16_t trig_sprite[GAME_BOT_MOVER_TRIGGERS]; /* sprite to use or shoot, or -1 */
+ int16_t trig_sector[GAME_BOT_MOVER_TRIGGERS]; /* sector to enter, or to use (USE = at its walls), or -1 */
+ uint8_t trig_kind[GAME_BOT_MOVER_TRIGGERS];   /* GAME_BOT_TRIG_* per switch */
+ int32_t floorz[2], ceilingz[2]; /* DOOR, LIFT: the two end states; [0] = at map start */
+ int32_t travel_ticks;
+ int32_t return_ticks;  /* ticks before it returns by itself, 0 = stays */
+ int32_t dest_x, dest_y, dest_z; /* TELEPORT: where a player arrives */
+ int16_t dest_sector;
+} game_bot_mover_t;
+int32_t game_bot_movers(game_bot_mover_t *out, int32_t max); /* count, all if out is NULL */
+/* Puts DOOR, LIFT or SLIDE mover `index` into end state 0 or 1 at once
+ * (DOOR, LIFT: heights; SLIDE: the sector's walls and sprites moved to that
+ * end; no sound, event or trigger). Builder use only. Ignored for other
+ * kinds. */
+void game_bot_mover_set(int32_t index, int32_t state);
+
+/* 6.3 Items, self, weapons. */
+enum { GAME_BOT_ITEM_WEAPON, GAME_BOT_ITEM_AMMO, GAME_BOT_ITEM_HEALTH,
+       GAME_BOT_ITEM_ARMOR, GAME_BOT_ITEM_POWERUP, GAME_BOT_ITEM_INVENTORY,
+       GAME_BOT_ITEM_KEY, GAME_BOT_ITEM_FLAG, GAME_BOT_ITEM_PACK };
+typedef struct {
+ int16_t sprite, sector;
+ int32_t x, y, z;
+ uint8_t cls;         /* GAME_BOT_ITEM_* */
+ uint8_t id;          /* weapon number, ammo type, armour kind, power-up or item kind, key number */
+ int16_t amount;      /* PACK: the game's value of its contents */
+ int32_t respawn_ticks; /* 30 Hz ticks; 0 = does not respawn */
+ uint8_t present;     /* 1 if the item is in the world now */
+} game_bot_item_t;
+int32_t game_bot_items(game_bot_item_t *out, int32_t max); /* every item spawn of the map, then live packs */
+/* The map's player start points for the match's mode (BloodBath and teams:
+ * the deathmatch starts; co-op: the co-op starts), pose at the feet with
+ * ang set. Returns the count; all of them if out is NULL. */
+int32_t game_bot_spawns(game_bot_pose_t *out, int32_t max);
+/* What item `item` (an index into game_bot_items) is worth to `player` now:
+ * 0 = no use (ammo for a weapon it lacks, armour it is full of, a weapon it
+ * cannot take), else a worth on the game's scale. A GOTO_ITEM executor goes
+ * to the known present item of its class with the best worth per path tick. */
+int32_t game_bot_item_value(int32_t player, int32_t item);
+
+#define GAME_BOT_AMMO_TYPES 16
+#define GAME_BOT_INV_KINDS 8
+typedef struct {
+ int32_t alive, health, health_max;
+ int32_t armor[3];        /* per armour kind */
+ int32_t weapon;          /* current weapon number */
+ int32_t weapon_ready;    /* 1 when the current weapon can fire now */
+ uint32_t weapons_owned;  /* bit per weapon number */
+ int32_t ammo[GAME_BOT_AMMO_TYPES]; /* per ammo type */
+ int32_t inv[GAME_BOT_INV_KINDS];   /* carried item amounts (medkit, ...) */
+ uint32_t powerups;       /* bit per power-up kind active */
+ uint32_t keys;           /* bit per key */
+ int32_t burning;         /* ticks of burning left, 0 = not burning */
+ int32_t air;             /* ticks of air left under water */
+ int32_t look;            /* current look up/down, game units */
+ int16_t sprite;          /* the player's body sprite */
+} game_bot_self_t;
+void game_bot_self(int32_t player, game_bot_self_t *out);
+
+typedef struct {
+ uint8_t valid, ammo_type, hitscan, alt;
+ uint8_t thrown;          /* arcs under gravity (TNT, spray can bottle) */
+ uint8_t detonate;        /* needs a second input to explode (remote) */
+ uint8_t self_splash;     /* its splash hurts the shooter */
+ int32_t range;           /* useful range, units */
+ int32_t speed;           /* projectile units per tick, 0 if hitscan */
+ int32_t splash;          /* splash radius, 0 if none */
+ int32_t refire_ticks;
+ int32_t damage;          /* typical damage per shot against an unarmoured player */
+ int32_t rating;          /* the game's preference, higher is better */
+} game_bot_weapon_t;
+void game_bot_weapon(int32_t weapon, int32_t alt, game_bot_weapon_t *out);
+
+/* 6.4 Facts, actions, goals. Facts are up to 64 bits per bot, named and
+ * computed by the game from the bot's state and the engine's view. */
+typedef struct {
+ int32_t enemies;              /* known enemies, nearest first */
+ int16_t enemy_player[GAME_NET_PLAYERS_MAX];
+ int32_t enemy_dist[GAME_NET_PLAYERS_MAX];
+ uint8_t enemy_visible[GAME_NET_PLAYERS_MAX];
+ int32_t items;                /* known present items, by path cost */
+ int16_t item_index[64];       /* indexes into game_bot_items */
+ int32_t item_cost[64];        /* path ticks */
+ int32_t damage_recent;        /* damage taken in the last 2 s */
+} game_bot_view_t;
+
+/* What the engine does for an action (spec 4, executors). GOTO_ITEM and
+ * PICKUP: arg = item class (GAME_BOT_ITEM_*); path to (and arrive at) the
+ * known present item of that class with the best game_bot_item_value per
+ * path tick; GOTO adds that path's ticks to the cost and the action is not
+ * available while no such item of nonzero worth is known. SELECT: arg =
+ * weapon number, 0 = the best owned loaded weapon by game_bot_weapon
+ * rating. ATTACK: arg 0 primary, 1 alternate fire, at the nearest known
+ * enemy. FLEE, ROAM, RESPAWN: arg 0. USE: arg = wall number, or -2 - sprite.
+ * INVENTORY: arg = index into game_bot_self_t.inv; the executor presses
+ * the matching GAME_IN_* item button. GOTO_ENEMY: path to the nearest
+ * enemy's last known position (arg 0). */
+enum { GAME_BOT_EXEC_GOTO_ITEM, GAME_BOT_EXEC_PICKUP, GAME_BOT_EXEC_SELECT, GAME_BOT_EXEC_ATTACK,
+       GAME_BOT_EXEC_FLEE, GAME_BOT_EXEC_ROAM, GAME_BOT_EXEC_USE, GAME_BOT_EXEC_RESPAWN,
+       GAME_BOT_EXEC_INVENTORY, GAME_BOT_EXEC_GOTO_ENEMY };
+typedef struct {
+ const char *name;
+ uint64_t pre_set, pre_clear;   /* facts that must be set / clear */
+ uint64_t eff_set, eff_clear;   /* facts the action makes set / clear */
+ int32_t cost;                  /* base cost; GOTO adds path ticks */
+ uint8_t exec;                  /* GAME_BOT_EXEC_* */
+ int32_t arg;                   /* see GAME_BOT_EXEC_* */
+} game_bot_action_t;
+const game_bot_action_t *game_bot_actions(int32_t *count);
+
+typedef struct { const char *name; uint64_t want_set, want_clear; } game_bot_goal_t;
+const game_bot_goal_t *game_bot_goals(int32_t *count);
+
+uint64_t game_bot_facts(int32_t player, const game_bot_view_t *view);
+/* One score per goal (0 = not wanted); higher wins. */
+void game_bot_scores(int32_t player, const game_bot_view_t *view, uint64_t facts,
+                     int32_t *scores);
+#endif
 #endif

@@ -12,7 +12,7 @@ As a test/run/scene.py --checks plugin (with test/run/m5-checks.py for
                           hash logged right after the load equals the one
                           logged at that tick before the save; at least MIN
                           loads
-    observe front-paths [PLAYABLE]
+    observe front-paths [PLAYABLE [ABSENT]]
                           the episodes PLAYABLE (comma-separated, default
                           every episode of `ui: front end ... episodes=E
                           skills=S`) each started once or more and no other
@@ -21,7 +21,15 @@ As a test/run/scene.py --checks plugin (with test/run/m5-checks.py for
                           each option at both ends of its range (fx, music
                           0..15 reaching the sound engine as n x 17; layout
                           0..1; turn, look 1..9), every new game quit to
-                          the title from the pause menu
+                          the title from the pause menu; with ABSENT (hex),
+                          the front end's mask of the episodes not on this
+                          cart (`absent=`, tools/cook/carts.py) is that
+    observe res-miss      nothing the game asked for was missing from the
+                          pack: no `res-miss:` line, and `snd-music: ...
+                          missing=0` where the log has one
+    observe other-cart N  the two-cart set's save refusal: N slots listed as
+                          another cart's (`ui: slot K ... other-cart`), no
+                          load started (`ui: load slot=`) or done
 
 As a program (the negative control: a log with one hash changed must fail):
 
@@ -110,9 +118,35 @@ def observe_paths(ctx, args):
     ctx["results"]["episodes"] = f"{len(playable)}/{episodes}"
     ctx["results"]["option-steps"] = len(steps)
     ctx["results"]["quits"] = quits
+    if len(args) > 1:
+        absent = re.search(r"^ui: front end game \S+ episodes=\d+ skills=\d+ absent=([0-9a-f]+) ", log, re.M)
+        if not absent or int(absent[1], 16) != int(args[1], 16):
+            raise ValueError(f"front-paths: absent episodes {absent[1] if absent else 'not logged'}, want {args[1]}")
+        ctx["results"]["absent"] = absent[1]
 
 
-CHECKS = {"saves": observe_saves, "front-paths": observe_paths}
+def observe_res_miss(ctx, args):
+    log = ctx["log"]
+    lines = re.findall(r"^res-miss: .*$", log, re.M)
+    music = re.findall(r"^snd-music: .* missing=(\d+) ", log, re.M)
+    if lines or any(int(m) for m in music):
+        raise ValueError(f"res-miss: {lines[:3]} missing tracks {music}")
+    ctx["results"]["res-miss"] = 0
+
+
+def observe_other_cart(ctx, args):
+    log = ctx["log"]
+    want = int(args[0]) if args else 1
+    other = set(re.findall(r"^ui: slot (\d+) state=1 .* other-cart$", log, re.M))
+    if len(other) != want:
+        raise ValueError(f"other-cart: {len(other)} slots of another cart listed, want {want}")
+    if re.search(r"^ui: load (?:slot=|done)", log, re.M):
+        raise ValueError("other-cart: a save of another cart was loaded")
+    ctx["results"]["other-cart"] = ",".join(sorted(other))
+
+
+CHECKS = {"saves": observe_saves, "front-paths": observe_paths, "res-miss": observe_res_miss,
+          "other-cart": observe_other_cart}
 
 
 def main(argv):

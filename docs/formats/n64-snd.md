@@ -227,6 +227,99 @@ every tick alone 128 ms (measured: game tick 3.6 ms, draw 10.5 ms). Without
 the hash a gameplay tick lasts 35-40 ms, close to what a full three-buffer
 queue holds: 10 underruns in 450 ticks. Now: 0 in both (section 8).
 
+### 6.1 The mixer on the RSP (`B64_SND_RSP`, AudioRsp, 2026-12-02)
+
+Architecture D5, reopened: the decode and the mix move to RSP microcode;
+the CPU keeps the voice work. Build flag `B64_SND_RSP` (plat/n64/module.mk):
+0 the CPU mixer (the host always), 1 the RSP mixer (the cart's default
+since merge set 15, user 2026-12-02), 2 the RSP
+mixer with every buffer also mixed on the CPU and compared (snd-rsp-check:
+line), 3 = 2 with one predictor coefficient of the microcode off by one
+step (the comparison's negative control).
+
+**Plan and execute.** `b64_snd_mix` is two halves (engine/snd/snd_sys.h).
+The planner does everything above that is not a sample: voice rule, gains,
+positions, loops, read planning, starvation and the counters; per stream it
+writes *ops*: an op names the stream's decoder state (history and the
+samples held between ops, `b64_snd_dec_t`, in RDRAM), its *segments* (runs
+of frames in one piece or resident sample: address, frames, samples kept,
+the in-frame skip of a loop start, the history a start or loop sets), and
+the frames to mix (count, out, position and step 16.16, left and right
+gain). An op decodes at most 384 samples with the held ones, 8 segments;
+a stream that needs more takes several ops. Ops reproduce one run over the
+buffer exactly: positions stay frac + c x step and the decoded samples are
+the same sequence. Executors: C (`exec_op`, the arithmetic of section 6;
+`b64_snd_mix` plans and executes at once) and the RSP (`plat/n64/rsp_snd.S`,
+one rspq command per AI buffer: job address, frames, output, done word).
+
+**The RSP executor** (4-bit B64A only; the cook writes 4). Per op: DMA the
+op and, on the stream's first op, its state; the held samples start the
+run; per segment DMA its frames (any alignment) and decode them; mix; keep
+the samples from `used` in the state; DMA it back on the stream's last
+op. Decode carries the recurrence in lane 0: VMULF and three VMACF put
+2 h1 (k0 << 8) twice and 2 h2 (k1 << 8) twice on top of VMULF's 0x8000,
+i.e. 1024 (h1 k0 + h2 k1 + 32), whose bits 47..16 are the C prediction
+(h1 k0 + h2 k1 + 32) >> 6; VMADH adds the residual at bit 16 and clamps
+to 16 bits as the C clamp. A frame's residuals are two vectors from one
+LPV (high nibbles by mask, low ones by VMUDN x 16 and mask, then VMUDM by
+2^(16 - shift) unless shift is 0), taken one element at a time. Mix: four
+arrays of 16-bit halves hold a 32-bit left and right sum per frame (any
+op offset: LQV/LRV, SQV/SRV); each group of 8 frames restores the sums in
+the accumulator (VMUDH high, VMADN low), adds sample x gain (VMADM; gains
+are below 2^15), reads them back (VSAR); step 1 loads 8 consecutive
+samples, other steps gather the nearest sample of each frame on the scalar
+unit; lanes past the op's count are zeroed (VLT, VMRG). Output: sum x 8
+restored and VMADH's clamp of bits 47..16 = clamp16(sum >> 13), which is
+the C mixer's left (centre >> 13) and right ((centre + difference) >> 13 =
+sum of sample x right gain >> 13). IMEM 2,240 B with rspq's own code; DMEM
+704 B of data (rspq's part included) and 3,376 B of buffers (sums 1,920,
+run 896, segment input 224, op 160, state 80, the rest 96), 16 B spare.
+
+**Output path (cart).** The frame loop plans each premixed buffer, writes
+the job back from the D-cache, invalidates the buffer and queues the
+command as an rspq high-priority sequence, so it runs at the next command
+boundary instead of behind the frame's graphics (two overlay switches,
+about 9 us each, RspBench); the RSP DMAs the job's sequence number to an
+uncached `done` word after the samples. The AI interrupt waits for that
+word (bounded at 200 ms, kicking a halted RSP as plat/n64/gpu.c does)
+before its copy. A frame loop that finds the ring empty (late) plans the
+next buffer with interrupts off and queues it the same way. Buffers the
+AI interrupt mixes itself (the ring empty during a long tick) are mixed on
+the CPU by the C executor: the states are in RDRAM and both executors are
+bit-exact, so either may mix the next buffer. The microcode
+is a ROM file (`rsp_snd.b64rsp`, after the pack, found through the ROM's
+table of contents) loaded into the audio pool at boot, so it takes no
+resident image.
+
+**Exactness.** Host: the planner and the C executor give WAV files byte
+for byte equal to the earlier mixer on all seven `m4.sh` scenes (both
+starve controls included). Cart, `B64_SND_RSP=2` (every RSP buffer mixed
+again on the CPU from the same job and states): m4-bench 738 buffers,
+e2m4 to tick 749 1,594, e6m9 to 2563 5,955, e4m5 to 592 1,432, cp05 to
+1271 2,439, the play check (cart-blood-play, 3,800 ticks) 10,676: no sample
+and no state differs (error energy 0). Negative control `B64_SND_RSP=3`
+(filter 1's k0 off by one step) on m4-bench: 736 of 738 buffers differ,
+320,024 samples, largest error 1,054. The game's state hash is the same
+with either mixer on every route.
+
+**Measured** (ares at 4 MiB, shipping builds, AudioRsp 2026-12-02;
+evidence `$B64_WORK/evidence/m8/AudioRsp/`). Audio CPU per 1/30 s of
+output (planning, the pump, buffers still mixed on the CPU), CPU mixer ->
+RSP mixer: e2m4 1.86 -> 0.43 ms, e6m9 2.21 -> 0.45, e4m5 2.03 -> 0.41,
+cp05 2.02 -> 0.42, play check 1.25 -> 0.88 (its state hash leaves 64 % of
+the buffers to the interrupt, mixed on the CPU either way); audio in the
+draw (PC profile, 10 ticks) 4.4 -> 0.8, 6.4 -> 1.1, 5.2 -> 0.85,
+6.5 -> 0.9 ms. Underruns 0 (voices, music, AI) on all of them and on
+`m4.sh --ares` with `B64_SND_RSP=1` (`B64_SND_RSP=2` itself starves the
+play check's voices: 358). The interrupt waits for the RSP at most 565 us
+(a late buffer queued just before it). RSP per
+buffer of 224 frames, from the command to the done word: 655 us mean for
+eight voices and the music on an idle RSP (m4-bench), 493-574 us mean in
+the play routes (waiting for the running graphics command included), at
+most 918 us; about 3 % of the RSP. Buffers the AI interrupt mixes (the
+frame loop behind by the whole ring: ticks over about 60 ms, the play
+scenes' state hash) stay on the CPU: 3-10 % of the buffers on these routes.
+
 ## 7. Memory (audio row, 128 KiB)
 
 One boot arena plus the output's own buffers, nothing after boot:
@@ -238,10 +331,13 @@ One boot arena plus the output's own buffers, nothing after boot:
 | resident samples | 5,088 |
 | voice slots 8 x 4 x 1,008 | 32,256 |
 | music slots 4 x 4,032 | 16,128 |
-| mixer banks 2 x 256 x 4, decode run | 2,048 + 3,168 |
-| **arena** | **90,576** |
+| mixer banks 2 x 256 x 4, decode run (384 samples, section 6.1) | 2,048 + 768 |
+| decoder states 9 x 80 | 720 |
+| **arena** | **88,896** |
 | cart: SDK AI buffers, two premix buffers, allocation headers | 4,832 |
-| **audio pool peak, cart** | **95,408** of 131,072 (revision 1: 101,936) |
+| **audio pool peak, cart** | **93,728** of 131,072 (95,408 before section 6.1; revision 1: 101,936) |
+| `B64_SND_RSP=1`: two jobs 2 x 4,096, the microcode 2,976 + 16 B header, the done word | +11,232: **104,960** |
+| `B64_SND_RSP=2`: the check's state copies and output | +2,384: 107,344 |
 
 ## 8. Gate (`test/run/m4.sh [--ares]`)
 

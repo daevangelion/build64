@@ -106,7 +106,7 @@ def main():
     png(one(build / "shipping/scenes/ares/boot", "ares-test-*.ppm"), ns.out / "boot-card-cart-shipping.png")
     shutil.copyfile(scenes / "ares/boot/engine.log", ns.out / "boot-cart-4mib.log")
     shutil.copyfile(scenes / "host/boot/engine.log", ns.out / "boot-host.log")
-    for probe in ("unloaded", "pool", "heap", "highmem", "missing-loader"):
+    for probe in ("unloaded", "pool", "heap", "highmem", "check", "missing-loader"):
         run = build / "controls" / probe / "run"
         png(one(run, "ares-test-*.ppm"), ns.out / f"fatal-{probe}.png")
         shutil.copyfile(run / "engine.log", ns.out / f"fatal-{probe}.log")

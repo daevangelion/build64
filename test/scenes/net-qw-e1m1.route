@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Online test client (docs/design/net-qw.md 11.2 exact-1, desync control):
+# the oracle's E1M1 campaign session input (input/camp-e1m1.txt, 3,000
+# ticks) as one player's usercmds; map and match are the server's.
+scene net-qw-e1m1
+start boot
+map e1m1
+ticks 3000
+seed 0
+game blood play input input/camp-e1m1.txt
+hash every 0
+match coop 1 skill 2 monsters 1 weapons 0 items 0 respawn 0 ff 1 keys 0
+observe pools

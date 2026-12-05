@@ -33,7 +33,7 @@ import tempfile
 import urllib.request
 
 LIBDRAGON_URL = "https://github.com/daevangelion/libdragon"
-LIBDRAGON_REV = "dde6197a28aaa26b721685bfd5f2eabd32e89aa5"     # branch tlbcode; Makefile LIBDRAGON_REV
+LIBDRAGON_REV = "87ae4713d92227df32d9fee8fe2637786bd827c4"     # branch tlbcode; Makefile LIBDRAGON_REV
 TOOLCHAIN_URL = ("https://github.com/DragonMinded/libdragon/releases/download/"
                  "toolchain-continuous-prerelease/gcc-toolchain-mips64-x86_64.deb")
 TOOLCHAIN_SIZE = 105_106_762

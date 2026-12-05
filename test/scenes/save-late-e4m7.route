@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# M8 (SaveLate): a save over the largest copy (49,024 B) without the
+# free-record rule (docs/formats/n64-save.md 3.1): E4M7 on the oracle's
+# campaign session, saved after game tick 1800 (57,764 B at 2e009d2),
+# loaded, and run on 600 ticks; every tick's state hash equals the plain
+# run's (test/run/save-late.py, `make save-late`; scene-test source
+# engine/test/scene-saveload.c, the save and the load as engine/ui does
+# them).
+# The session has no give1800: its gifts come 1801 ticks after the latest
+# map start, and a load is one (the saved and loaded runs would get them at
+# tick 3601, the plain run at 1801). Up to tick 1800 the run is the
+# campaign session's.
+scene save-late-e4m7
+start boot
+map e4m7
+ticks 2400
+seed 0
+game blood play input input/camp-e4m7.txt
+session 4 god noexit
+render every-tick
+observe pools
+observe trace

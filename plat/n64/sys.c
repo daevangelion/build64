@@ -9,6 +9,7 @@
 #include "b64/io.h"
 #include <stdlib.h>
 #include "b64/route.h"
+#include "b64/code.h"
 #include "engine/core/sys.h"
 #include "engine/core/frame.h"
 #include "engine/core/fmt.h"
@@ -19,6 +20,52 @@
 extern char __bss_end[];
 extern uintptr_t sys_fb_base(void),sys_stack_base(void);
 static surface_t *last;
+#ifdef B64_FBRING
+/* Diagnostic builds (make B64_FBRING=1): online play's frames, each as it
+ * is shown, into a ring in the SummerCart64's SDRAM above the cart (from
+ * the cart's content end rounded up to 1 MiB to the SC64's save area at
+ * 0x3FE0000, slots of FR_SLOT bytes: the picture, then 8 header words:
+ * magic, seq, time us, width << 16 | height, stride, ring base, frame_us,
+ * slots), written by PI DMA after the frame has finished.
+ * The SC64's ROM writes are enabled by its config command (id 1). START
+ * freezes the ring: the frames before it stay for tools/net/fbring.py
+ * (`sc64deployer dump` after the session). Coexists with the online
+ * link's bridge: the link moves its frames through the SC64's buffer,
+ * this ring goes to SDRAM. */
+#include "engine/net/link.h"
+#include "b64/in.h"
+#define FR_SLOT 0x28000u
+/* Initialized (in .data): a new .bss byte can move the resident image's
+ * .bss by its 8 KiB step. state: 2 not set up, 1 recording, -1 off. */
+static struct { uint32_t head[8]; int32_t state; uint32_t frozen, seq, last_us, base, slots; } fr __attribute__((aligned(16)))={{0},2,0,0,0,0,0};
+static void fr_settle(void) { while(*(volatile uint32_t *)0xA4600010u&3u) { } }
+static void fr_frame(const surface_t *s)
+{
+ volatile uint32_t *scr=(volatile uint32_t *)0xBFFF0000u;
+ uint32_t bytes=(uint32_t)s->stride*s->height,at,now=sys_time_us(),t;
+ if(fr.state<0 || fr.frozen || !b64_net_on || bytes+32u>FR_SLOT)return;
+ if(fr.state==2) {
+  fr.base=(sys_cart_size()+0xFFFFFu)&~0xFFFFFu;
+  fr.slots=fr.base<0x3FE0000u ? (0x3FE0000u-fr.base)/FR_SLOT : 0u;
+  /* the link's open unlocked the SC64; CONFIG_SET ROM_WRITE_ENABLE 1 */
+  fr_settle(); scr[1]=1u; fr_settle(); scr[2]=1u; fr_settle(); scr[0]='C'; fr_settle();
+  t=sys_time_us();
+  while((scr[0]&0x80000000u) && sys_time_us()-t<10000u)fr_settle();
+  fr.state=(scr[0]&0xC0000000u) || fr.slots<2u ? -1 : 1;
+  log_printf("fbring: rom writes %s (scr %08lx) ring at %08lx slots %lu\n",fr.state>0 ? "on" : "refused",(unsigned long)scr[0],
+             (unsigned long)fr.base,(unsigned long)fr.slots);
+  if(fr.state<0)return;
+ }
+ at=0x10000000u+fr.base+(fr.seq%fr.slots)*FR_SLOT;
+ fr.head[0]=0x46425247u; fr.head[1]=fr.seq; fr.head[2]=now; fr.head[3]=(uint32_t)s->width<<16|s->height;
+ fr.head[4]=s->stride; fr.head[5]=fr.base; fr.head[6]=now-fr.last_us; fr.head[7]=fr.slots;
+ data_cache_hit_writeback(fr.head,sizeof(fr.head));
+ fr_settle();
+ dma_wait_finished(dma_write_raw_async(s->buffer,at,bytes));
+ dma_wait_finished(dma_write_raw_async(fr.head,at+FR_SLOT-32u,32u));
+ ++fr.seq; fr.last_us=now;
+}
+#endif
 static uint64_t ticket;
 static uint64_t read_started,total_bus_us;
 static int active;
@@ -110,6 +157,9 @@ void sys_memory_report(void)
  log_printf("placement: stack=%08lx end=%08lx sp=%08lx highest_owned=%08lx\n",(unsigned long)sys_stack_base(),(unsigned long)(sys_stack_base()+B64_BYTES_stack-1),(unsigned long)sp,(unsigned long)(sys_stack_base()+B64_BYTES_stack-1));
  log_printf("vi: late_vblank_interrupts=%lu\n",(unsigned long)sys_vi_late);
  sys_heap_report(); log_flush();
+#ifdef B64_RDPQ_DEBUG
+ { extern void sys_rdpq_report(void); sys_rdpq_report(); }
+#endif
  log_report();
 }
 /* The log goes to one shared ISViewer buffer (libdragon debug.c copies a
@@ -149,13 +199,55 @@ void sys_log_write(const char *s,uint32_t n)
  (void)write(2,s,n); log_last=s[n-1];
  if(log_last=='\n')isr_flush();
 }
-void sys_sdk_log_write(const char *s,uint32_t n)
+static void sdk_write(const char *s,uint32_t n)
 {
  uint32_t room,take;
  if(!interrupt_exception_frame) { sys_log_write(s,n); return; }
  room=(uint32_t)sizeof(isr_text)-isr_len; take=n<room?n:room;
  memcpy(isr_text+isr_len,s,take); isr_len+=take; isr_lost+=n-take;
 }
+#ifdef B64_RDPQ_DEBUG
+/* Diagnostic builds (make B64_RDPQ_DEBUG=1): the RDP validator's reports
+ * (rdpq_debug, from the DP interrupt) would overflow the held text, so the
+ * SDK's text is taken a line at a time and each distinct report is tallied
+ * with the command line printed before its first one; sys_rdpq_report
+ * prints the tally, its last line with the count of textured triangles
+ * drawn under a combiner that reads no texel (textured_flat: a stand-in's
+ * flat colour, test/run/rdpq-online.sh). Other lines pass as before. */
+#define RDPQ_KINDS 24u
+static char rdpq_msg[RDPQ_KINDS][120],rdpq_first[RDPQ_KINDS][120],rdpq_ctx[120];
+static uint32_t rdpq_count[RDPQ_KINDS],rdpq_kinds,rdpq_other,rdpq_textured_flat;
+static void rdpq_copy(char *to,const char *from,uint32_t len)
+{ if(len>119u)len=119u; memcpy(to,from,len); to[len]=0; }
+void sys_sdk_log_write(const char *s,uint32_t n)
+{
+ static char line[160]; static uint32_t len; uint32_t i,k;
+ for(i=0;i<n;++i) {
+  if(s[i]!='\n') { if(len<sizeof(line)-2u)line[len++]=s[i]; continue; }
+  line[len]=0;
+  if(!strncmp(line,"[0x",3))rdpq_copy(rdpq_ctx,line,len);
+  else if(!strncmp(line,"[RDPQ_VALIDATION]",17)) {
+   if(strstr(line,"textured primitive drawn but the color combiner does not use"))++rdpq_textured_flat;
+   for(k=0;k<rdpq_kinds && strncmp(rdpq_msg[k],line,119u);++k) { }
+   if(k==rdpq_kinds && k<RDPQ_KINDS) {
+    rdpq_copy(rdpq_msg[k],line,len); memcpy(rdpq_first[k],rdpq_ctx,sizeof(rdpq_ctx)); ++rdpq_kinds;
+   }
+   if(k<RDPQ_KINDS)++rdpq_count[k]; else ++rdpq_other;
+  } else { line[len++]='\n'; sdk_write(line,len); }
+  len=0;
+ }
+}
+void sys_rdpq_report(void)
+{
+ uint32_t k;
+ for(k=0;k<rdpq_kinds;++k)log_printf("rdpq-validate: count=%lu %s | first after %s\n",(unsigned long)rdpq_count[k],rdpq_msg[k],rdpq_first[k]);
+ log_printf("rdpq-validate: kinds=%lu other=%lu textured_flat=%lu\n",(unsigned long)rdpq_kinds,(unsigned long)rdpq_other,
+            (unsigned long)rdpq_textured_flat);
+ log_flush();
+}
+#else
+void sys_sdk_log_write(const char *s,uint32_t n) { sdk_write(s,n); }
+#endif
 void sys_error(const char *fmt,...)
 {
  char line[256]; va_list ap;
@@ -217,6 +309,9 @@ void sys_pad_read(unsigned port,b64_pad_t *p)
  enable_interrupts();
  *p=pad_last[port];
  if(any)p->buttons=held;
+#ifdef B64_FBRING
+ if(p->buttons&B64_PAD_START && fr.state>0 && !fr.frozen) { fr.frozen=1; log_printf("fbring: frozen at seq %lu\n",(unsigned long)fr.seq); }
+#endif
 }
 uint32_t sys_pad_connected(void)
 {
@@ -230,9 +325,20 @@ uint32_t sys_cart_size(void)
  if(!cart_size) { cart_base=0x10000000u; cart_size=rom_content_extent(); }
  return cart_size;
 }
+uint32_t sys_slot(uint32_t *bytes)
+{
+ uint32_t base=(sys_cart_size()+0xffffu)&~0xffffu;
+ *bytes=sys_cart_size() && base<B64_SLOT_END ? B64_SLOT_END-base : 0u;
+ return *bytes ? base : 0u;
+}
 int sys_read_start(void *dst,uint32_t off,uint32_t n)
 {
- if(active || !n || n>B64_IO_PIECE || n>cart_size || off>cart_size-n)return -1;
+ uint32_t slot,bytes;
+ if(active || !n || n>B64_IO_PIECE)return -1;
+ if(n>cart_size || off>cart_size-n) {
+  slot=sys_slot(&bytes);
+  if(!bytes || off<slot || n>bytes || off-slot>bytes-n)return -1;
+ }
  data_cache_hit_writeback_invalidate(dst,n);
  read_started=get_ticks();
  ticket=dma_read_async(dst,cart_base+off,n); active=1; return 0;
@@ -255,11 +361,66 @@ void sys_present(const uint16_t *p)
 void sys_gpu_present(surface_t *surface)
 {
  if(!surface)sys_error("video: NULL GPU surface");
+#ifdef B64_FBRING
+ fr_frame(surface);
+#endif
  last=surface;display_show(surface);
 }
+#ifdef B64_HWSHOT
+/* Diagnostic builds (make B64_HWSHOT=1): a scene's pictures on a console
+ * (no test harness) with a SummerCart64 go to tools/net/hwshot.py over its
+ * USB, through the SC64's 8 KiB buffer (PI 0x1FFE0000, SC64 0x05000000):
+ * 4 KiB of the picture at offset 0, then the control words at 0x1E00 (magic,
+ * seq, picture, offset, bytes, total, width << 16 | height), seq written
+ * last; the PC reads them and writes seq to 0x1E40, then the next piece
+ * goes. No answer within 2 s to the first piece: no receiver, no pictures
+ * this boot. The game waits while a picture goes (about 0.3 s). */
+#define HS_REG(o) ((volatile uint32_t *)(0xBFFF0000u+(o)))
+#define HS_BUF(o) ((volatile uint32_t *)(0xBFFE0000u+(o)))
+#define HS_PI ((volatile uint32_t *)0xA4600010u)
+static int hs_state;   /* 0 not probed, 1 sending, -1 off */
+static uint32_t hs_seq;
+static void hs_settle(void) { while(*HS_PI&3u) { } }
+static void hs_wr(volatile uint32_t *r,uint32_t v) { hs_settle(); *r=v; hs_settle(); }
+static uint32_t hs_rd(volatile uint32_t *r) { hs_settle(); return *r; }
+static void hwshot(const surface_t *s,unsigned index)
+{
+ const volatile uint32_t *px=(const volatile uint32_t *)UncachedAddr(s->buffer);
+ uint32_t total=(uint32_t)s->stride*s->height,off,i;
+ if(hs_state<0)return;
+ if(!hs_state) {
+  hs_wr(HS_REG(0x10),0); hs_wr(HS_REG(0x10),0x5F554E4Cu); hs_wr(HS_REG(0x10),0x4F434B5Fu);
+  if(hs_rd(HS_REG(0x0C))!=0x53437632u) { hs_state=-1; return; }
+  hs_seq=hs_rd(HS_BUF(0x1E04)); hs_state=1;
+ }
+ for(off=0;off<total;off+=4096u) {
+  uint32_t n=total-off<4096u ? total-off : 4096u,began=TICKS_READ();
+  for(i=0;i<n;i+=4u)hs_wr(HS_BUF(i),px[(off+i)/4u]);
+  hs_wr(HS_BUF(0x1E00),0x48534854u); hs_wr(HS_BUF(0x1E08),index); hs_wr(HS_BUF(0x1E0C),off);
+  hs_wr(HS_BUF(0x1E10),n); hs_wr(HS_BUF(0x1E14),total);
+  hs_wr(HS_BUF(0x1E18),(uint32_t)s->width<<16|s->height); hs_wr(HS_BUF(0x1E04),++hs_seq);
+  while(hs_rd(HS_BUF(0x1E40))!=hs_seq)
+   if(TICKS_READ()-began>TICKS_FROM_MS(off ? 10000 : 2000)) { hs_state=-1; return; }
+ }
+}
+#endif
 int sys_shot(const char *path)
 {
  (void)path;
+#ifdef B64_HWSHOT
+ if(last) {
+  /* The frames up to the next picture take the next drawing variant
+   * (engine/render/geom.c b64_hw_variant), on ares as on the console:
+   * picture k shows variant k % 4. */
+  extern uint8_t b64_hw_variant,b64_render_sharp;
+  static unsigned shots;
+  int r=0;
+  if(!th_present()) { hwshot(last,shots); r=1; }
+  else th_screenshot(last->buffer,B64_WIDTH,B64_HEIGHT,2);
+  ++shots; b64_hw_variant=(uint8_t)(shots&3u); b64_render_sharp=b64_hw_variant!=3u;
+  return r;
+ }
+#endif
  if(!last || !th_present())return 1;
  th_screenshot(last->buffer,B64_WIDTH,B64_HEIGHT,2); return 0;
 }
@@ -290,6 +451,23 @@ void sys_test_probe(unsigned probe)
   *(volatile uint32_t *)0xa0400000u^=1u;
  } else if(probe==B64_PROBE_HEAP) {
   volatile uint8_t *p=malloc(1); *p=1; free((void *)p);
+ } else if(probe==B64_PROBE_CHECK) {
+  /* A game's check on the cart: ((e) ? (void)0 : __builtin_trap()), one
+   * conditional trap; this one fails (plat/n64/fatal.c CHECK FAILED). */
+  volatile uint32_t one=1;
+  ((one==0) ? (void)0 : __builtin_trap()); /* the check probe's site (test/run/controls.py) */
+ } else if(probe==B64_PROBE_NULL_LOAD) {
+  /* The fatal screen's planted faults (test/run/fatal-qr.py). */
+  volatile uint32_t *volatile none=NULL;
+  (void)*none; /* the null-load probe's site */
+ } else if(probe==B64_PROBE_BAD_STORE) {
+  volatile uint32_t *volatile bad=(volatile uint32_t *)0xc3f00000u;
+  *bad=1; /* the bad-store probe's site */
+ } else if(probe==B64_PROBE_NET_FAULT) {
+  (void)code_run("net",0x0Fu<<24|0x44u); /* engine/net/net_link.c op 0x0F */
+ } else if(probe==B64_PROBE_ASSERT) {
+  volatile uint32_t one=1;
+  assertf(one==0,"assert probe"); /* the assert probe's site */
  } else sys_error("unknown cart probe %u",probe);
 #else
  sys_error("cart test probe %u requires B64_TEST=1",probe);

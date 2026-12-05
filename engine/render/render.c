@@ -12,6 +12,9 @@
 #include "engine/core/sys.h"
 #include "engine/core/log.h"
 #include "engine/ui/msg.h"
+#if defined(B64_BAKE) || defined(B64_BAKE_LOG)
+#include "engine/render/bake.h"
+#endif
 #define VIS_MAX 512u
 #define QUEUE_MAX 1024u
 #define ITEM_MAX 3072u
@@ -386,13 +389,48 @@ void b64_render_map(void)
  rf.map=b64_map_current();
  last_start=-1; start_logged=0;
  r_reach_reset(); r_hold_reset();
+ r_flat_live_map();
  r_split.map=NULL;   /* a split frame resets every view's governor */
  for(i=0;i<rf.map->linkcount;++i) {
   const b64_link_t *l=&rf.map->links[i];
   if(l->ceiling==B64_LINK_MIRROR)mirror_bits[l->target>>3]|=(uint8_t)(1u<<(l->target&7));
   else link_of[2*l->sector+l->ceiling]=(uint16_t)(i+1u);
  }
+#ifdef B64_BAKE
+ r_bake_map();
+#endif
 }
+void b64_render_map_units(void)
+{
+#ifdef B64_BAKE
+ r_bake_map_unit();
+#endif
+}
+#ifdef B64_BAKE
+#ifdef B64_BAKE_COOK
+int r_bake_linked(int32_t sect,int ceiling) { return link_of[2*sect+ceiling]!=0; }
+int r_bake_mirror(int32_t w) { return (mirror_bits[w>>3]>>(w&7))&1; }
+#endif
+const uint8_t *r_bake_wall_seen(void) { return wall_seen; }
+/* ask()'s request of one piece, through the same cache of pieces asked */
+void r_bake_ask(int32_t picnum,unsigned version,unsigned piece,unsigned pal)
+{
+ uint32_t key=((uint32_t)picnum<<9|(uint32_t)version<<8|piece)+1u;
+ uint32_t *a=&asked[((uint32_t)picnum*5u+piece)&(ASKED-1u)];
+ if((*a&0x7fffffffu)!=key)*a=key|(b64_tile_use(picnum,version,piece,pal,NULL) ? 0u : 0x80000000u);
+}
+/* The baked lists of the view being collected and drawn start here (0 for
+ * the main view). */
+static uint32_t bake_first;
+/* add()'s key of an opaque wall or flat */
+uint32_t r_bake_key(int flat,const rsurf_t *s,unsigned first)
+{
+ uint32_t kind=flat ? K_FLAT : K_WALL;
+ if(s->tile.format==B64_TILE_CI8)
+  return (uint32_t)s->pass<<30|kind<<25|(s->pal&15u)<<21|((uint32_t)s->picnum&0x1fffu)<<8|first;
+ return (uint32_t)s->pass<<30|(s->tile.format==B64_TILE_CI4 ? 1u : 2u)<<28|kind<<25|((uint32_t)s->picnum&0x1fffu)<<12|first<<4|(s->pal&15u);
+}
+#endif
 /* Screen columns [*left, *right) a wall covers, seen from its own side;
  * 0 when it faces away or lies behind the viewer. The columns are those of
  * the rays through the wall, so the wall is cut at a depth just above 0,
@@ -509,10 +547,20 @@ static void push(int32_t sect,int32_t lo,int32_t hi,unsigned near)
  * columns and openness are kept for the rest of the flood (spans). */
 static void flood(int32_t start,int32_t lo,int32_t hi)
 {
- uint32_t steps=0;
+ uint32_t steps=0; int32_t free_start=-1;
  nvis=head=count=0;
  memset(wall_seen,0,bitmap_size((uint32_t)numwalls));
  if(start<0 || start>=numsectors)return;
+ {
+  /* build-render.md 9.4: a start sector with no height around the camera
+   * (a swing door's slab, ceiling = floor: the game puts the camera just
+   * outside it) closes none of its walls by its heights; the flood
+   * leaves through every two-sided wall but a 1-way one and draws what
+   * lies beyond, as from that side (oracle e1m1-doors slab poses) */
+  int32_t c,f;
+  getzsofslope((int16_t)start,rf.view.x,rf.view.y,&c,&f);
+  if(c>=f || rf.view.z<=c || rf.view.z>=f)free_start=start;
+ }
  if(!++floods) { memset(spans,0,SPAN_SLOTS*sizeof(*spans)); floods=1; }
  push(start,lo,hi,0);
  while(count && steps<FLOOD_STEPS) {
@@ -534,7 +582,8 @@ static void flood(int32_t start,int32_t lo,int32_t hi)
    if(left>=right)continue;
    wall_seen[w>>3]|=(uint8_t)(1u<<(w&7));
    if(wall[w].nextsector<0)continue;
-   if((c->state>>1)==2u)c->state=(uint8_t)(1u|(unsigned)r_wall_open(p.sect,w)<<1);
+   if((c->state>>1)==2u)
+    c->state=(uint8_t)(1u|(unsigned)(p.sect==free_start ? !(wall[w].cstat&CSTAT_WALL_1WAY) : r_wall_open(p.sect,w))<<1);
    if(c->state>>1)push(wall[w].nextsector,left,right,near_bin(&wall[w]));
   }
  }
@@ -722,6 +771,9 @@ __attribute__((noinline,cold)) static uint32_t give_up(uint32_t est)
   keys[n]=keys[i]; items[n]=*it; order[n]=(uint16_t)n; ++n;
  }
  nitems=n;
+#ifdef B64_BAKE
+ r_bake_give_up(keep);
+#endif
  for(i=n=0;i<nopenings;++i) {
   int32_t sect=rf.map->links[openings[i].link].sector;
   if(slot_of[sect] && vis[slot_of[sect]-1u].near>keep)continue;
@@ -749,9 +801,23 @@ static void collect(int through)
  static const int parts[4]={PART_UPPER,PART_LOWER,PART_MASKED,PART_ONEWAY};
  rsurf_t s; rwall_t part; uint32_t i,first=nsprites,dropped=0,nheld=0,held[(SPRITE_MAX+31)/32];
  int32_t w,k,index,sky_sect=-1,sky_ceiling=0; int column,thinning=!through && !warming;
+#ifdef B64_BAKE
+ static uint32_t bsurf_main;
+ uint32_t bsurf=0;
+ bake_first=through ? r_bake_count() : 0u;
+#endif
  memset(asked,0,sizeof(asked));
  for(i=0;i<nvis;++i) {
   int32_t sect=vis[i].sect; const sectortype *sec=&sector[sect]; uint32_t before=nitems;
+#ifdef B64_BAKE
+  uint32_t bs=0,bp=0; int baked;
+#ifdef B64_HWSHOT
+  baked=b64_hw_variant==2 ? 0 : r_bake_sector(sect,vis[i].near,warming,&bs,&bp);
+#else
+  baked=r_bake_sector(sect,vis[i].near,warming,&bs,&bp);
+#endif
+  bsurf+=bs;
+#endif
   gotsector[sect>>3]|=(uint8_t)(1u<<(sect&7));
   /* Keep the cart reads and the audio's mix-ahead moving while the frame is
    * built (b64_snd_pump returns at once while its ring is full); not while
@@ -759,6 +825,9 @@ static void collect(int through)
   if(!warming) { b64_io_pump(); b64_snd_pump(); }
   for(k=0;k<2;++k) {
    if(link_of[2*sect+k]) { if(!through)opening(link_of[2*sect+k]-1u,&vis[i]); }
+#ifdef B64_BAKE
+   else if(baked && r_bake_flat_skip(k)) {}
+#endif
    else if(r_flat_surface(sect,k,&s,0)) {
     uint32_t at=nitems;
     add(K_FLAT,(uint32_t)sect,(uint32_t)k,0,&s,0);
@@ -767,11 +836,26 @@ static void collect(int through)
    else if(sky_sect<0 && ((k ? sec->ceilingstat : sec->floorstat)&CSTAT_SECTOR_PARALLAX)) { sky_sect=sect; sky_ceiling=k; }
   }
   for(w=sec->wallptr;w<sec->wallptr+sec->wallnum;++w) {
+#ifdef B64_BAKE
+   unsigned skip;
+#endif
    if(!(wall_seen[w>>3]&(1u<<(w&7))))continue;
    ++rf.stats->walls;
    if(mirror_bits[w>>3]&(1u<<(w&7))) { if(!through)mirror(w,&vis[i]); continue; }
    /* A reflected view draws nothing that lies wholly behind the mirror. */
    if(rf.flip && wall_behind(w))continue;
+#ifdef B64_BAKE
+   skip=baked ? r_bake_wall_skip(w) : 0u;
+   if(wall[w].nextsector<0) {
+    if(!(skip&(1u<<PART_SOLID)) && r_wall_surface(sect,w,PART_SOLID,&s,&part,0))add(K_WALL,(uint32_t)w,(uint32_t)sect,PART_SOLID,&s,0);
+   } else {
+    unsigned flags=(unsigned)wall[w].cstat&(CSTAT_WALL_MASKED|CSTAT_WALL_1WAY);
+    unsigned may=3u|(flags==CSTAT_WALL_MASKED ? 4u : 0u)|(flags&CSTAT_WALL_1WAY ? 8u : 0u);
+    for(k=0;k<4;++k)
+     if((may>>k&1u) && !(skip>>parts[k]&1u) && r_wall_surface(sect,w,parts[k],&s,&part,0))
+      add(K_WALL,(uint32_t)w,(uint32_t)sect,parts[k],&s,wall_depth(w));
+   }
+#else
    if(wall[w].nextsector<0) {
     if(r_wall_surface(sect,w,PART_SOLID,&s,&part,0))add(K_WALL,(uint32_t)w,(uint32_t)sect,PART_SOLID,&s,0);
    } else {
@@ -782,8 +866,14 @@ static void collect(int through)
     for(k=0;k<4;++k)
      if((may>>k&1u) && r_wall_surface(sect,w,parts[k],&s,&part,0))add(K_WALL,(uint32_t)w,(uint32_t)sect,parts[k],&s,wall_depth(w));
    }
+#endif
   }
+#ifdef B64_BAKE
+  gov_hist[vis[i].near]+=GOV_SECTOR+GOV_SURFACE*(nitems-before+bs);
+  (void)bp;
+#else
   gov_hist[vis[i].near]+=GOV_SECTOR+GOV_SURFACE*(nitems-before);
+#endif
   for(index=headspritesect[sect];index>=0;index=nextspritesect[index]) {
    if(nsprites==SPRITE_MAX) { ++rf.stats->dropped_items; break; }
    /* build-render.md 6.1: a list the game may edit before it is drawn. */
@@ -839,11 +929,20 @@ static void collect(int through)
  if(sky_sect>=0)for(column=0;column<(1<<rf.map->pskybits);++column)
   if(r_sky_surface(sky_sect,sky_ceiling,column,&s))add(K_SKY,(uint32_t)column,(uint32_t)sky_sect,sky_ceiling,&s,0);
  if(!through && !warming && gov_reach>lim.min) {
+#ifdef B64_BAKE
+  uint32_t listed=nitems+bsurf,p=listed*gov_polys/gov_surfaces,floor=(listed*GOV_PPI)>>8;
+  uint32_t est=estimate(nvis,listed,p>floor ? p : floor,rf.stats->sprites_culled);
+#else
   uint32_t p=nitems*gov_polys/gov_surfaces,floor=(nitems*GOV_PPI)>>8;
   uint32_t est=estimate(nvis,nitems,p>floor ? p : floor,rf.stats->sprites_culled);
+#endif
   if(est>lim.ext)dropped=give_up(est);
  }
  rf.stats->sectors+=nvis-dropped; rf.stats->sprites=nsprites; rf.stats->items=nitems;
+#ifdef B64_BAKE
+ if(!through)bsurf_main=bsurf;
+ rf.stats->items+=bsurf+(through ? bsurf_main : 0u);
+#endif
  for(i=0;i<nvis;++i)slot_of[vis[i].sect]=0;
 }
 static void sort(uint32_t first,uint32_t end)
@@ -859,10 +958,16 @@ static void sort(uint32_t first,uint32_t end)
 static void submit(uint32_t first,uint32_t end,int which)
 {
  rsurf_t s; rwall_t part; uint32_t i,t0,t1,bound,surface=0,bind=0,geometry=0; int ok;
+#ifdef B64_BAKE
+ uint32_t bnext=which!=SUBMIT_SKY ? r_bake_begin(bake_first,r_bake_count()) : ~0u;
+#endif
  r_sprites_begin();
  for(i=first;i<end;++i) {
   const item_t *it=&items[order[i]];
   if(which!=SUBMIT_ALL && (which==SUBMIT_SKY)!=(it->kind==K_SKY))continue;
+#ifdef B64_BAKE
+  if(keys[order[i]]>=bnext)bnext=r_bake_until(keys[order[i]]);
+#endif
   /* the cart reads at every item (a tile asked for is read within the
    * frame); the audio at every eighth (the cart log's snd-out: buffers
    * of 448 samples, 20 ms, two mixed ahead; eight items took 1.4 ms on
@@ -870,14 +975,14 @@ static void submit(uint32_t first,uint32_t end,int which)
    * the calls at 2% of a frame) */
   b64_io_pump();
   if(!(i&7u))b64_snd_pump();
-  t0=sys_profile_ticks();
+  t0=r_item_ticks();
   switch(it->kind) {
   case K_WALL: r_wall_kept(it->h); ok=r_wall_surface(it->b,it->a,it->part,&s,&part,1); r_wall_kept(0xffffu); break;
   case K_FLAT: ok=r_flat_surface(it->a,it->b,&s,1); break;
   case K_SPRITE: ok=r_sprite_kept(&tsprite[it->a],&kept[it->a],&s,1+it->b); break;
   default: ok=r_sky_surface(it->b,it->part,it->a,&s); break;
   }
-  t1=sys_profile_ticks(); surface+=t1-t0;
+  t1=r_item_ticks(); surface+=t1-t0;
   if(!ok)continue;
   bound=rf.bind_ticks;
   switch(it->kind) {
@@ -888,8 +993,11 @@ static void submit(uint32_t first,uint32_t end,int which)
   }
   /* The draw binds each piece it shows: that time is the binding's. */
   bound=rf.bind_ticks-bound; bind+=bound;
-  geometry+=sys_profile_ticks()-t1-bound;
+  geometry+=r_item_ticks()-t1-bound;
  }
+#ifdef B64_BAKE
+ if(bnext!=~0u)(void)r_bake_until(~0u);
+#endif
  rf.stats->surface_us+=sys_profile_us(surface); rf.stats->bind_us+=sys_profile_us(bind);
  rf.stats->geometry_us+=sys_profile_us(geometry);
 }
@@ -971,8 +1079,17 @@ static void through_openings(void)
   if(l->ceiling==B64_LINK_MIRROR) { reflect(&main,l->target,l->sector); start=l->sector; }
   else { rf.view.x=main.x+l->dx; rf.view.y=main.y+l->dy; rf.view.z=main.z+l->dz; rf.view.sect=l->target; start=l->target; }
   vp_scissor(sc[0],sc[1],sc[2],sc[3]);
+#ifdef B64_BAKE
+  {
+   uint32_t bmark=r_bake_count();
+   flood(start,openings[k].lo,openings[k].hi);
+   collect(1); sort(first,nitems); submit(first,nitems,SUBMIT_ALL);
+   r_bake_truncate(bmark); bake_first=0;
+  }
+#else
   flood(start,openings[k].lo,openings[k].hi);
   collect(1); sort(first,nitems); submit(first,nitems,SUBMIT_ALL);
+#endif
   nitems=first; nsprites=sprites; rf.view=main; rf.cosine=c; rf.sine=s; rf.flip=0; rf.special=rf.tilted; ++rf.stats->portals;
  }
  if(rf.stats->portals) {
@@ -1066,12 +1183,26 @@ __attribute__((noinline,cold)) void b64_render_warm(const b64_view_t *view)
  b64_render_stats_t stats; int16_t start=view_setup(view,&stats);
  b64_io_drain();   /* the audio streams' reads: a synchronous read needs none pending */
  nitems=nsprites=nopenings=0; warming=1; r_walls_frame();
+#ifdef B64_BAKE
+ r_bake_frame(1);
+#endif
  flood(start,161-rf.span_h,159+rf.span_h); collect(0);
+#ifdef B64_BAKE
+ gov_us=estimate(nvis,stats.items,stats.items,stats.sprites_culled);
+#else
  gov_us=estimate(nvis,nitems,nitems,stats.sprites_culled);
+#endif
  warming=0; nitems=nsprites=nopenings=0;
 }
 void b64_render_frame(const b64_view_t *view,b64_render_stats_t *stats)
 {
+#if (defined(B64_ST_LOG) || defined(B64_TCCHECK)) && defined(B64_HOST)
+ {
+  extern int32_t b64_gpu_diag_sect,b64_gpu_diag_pose[5];
+  b64_gpu_diag_sect=view->sect; b64_gpu_diag_pose[0]=view->x; b64_gpu_diag_pose[1]=view->y; b64_gpu_diag_pose[2]=view->z;
+  b64_gpu_diag_pose[3]=view->ang_q16; b64_gpu_diag_pose[4]=view->horiz_q16;
+ }
+#endif
  b64_gpu_view_t gv; uint32_t t[5];
  const uint8_t *base; uint8_t tint[4];
  /* split: one view of a split frame (code unit `split`, rintern.h) */
@@ -1089,6 +1220,10 @@ void b64_render_frame(const b64_view_t *view,b64_render_stats_t *stats)
   r_walls_frame();
   if(!split)r_hold_frame();
  }
+#ifdef B64_BAKE
+ r_bake_frame(!split || !rf.view_index);
+ bake_first=0;
+#endif
  /* blood-view.md 4.2, 4.4: the frame's base palette for every tile drawn,
   * 3D and 2D (a palette with no cooked variant: a rectangle over it). */
  base=b64_tiles_base(view->palette<0 ? 0u : (unsigned)view->palette);
@@ -1118,9 +1253,15 @@ void b64_render_frame(const b64_view_t *view,b64_render_stats_t *stats)
   tint[0]=view->tint_r; tint[1]=view->tint_g; tint[2]=view->tint_b; tint[3]=view->tint_a;
   if(base[3])b64_gpu_tint(base,0,0,B64_WIDTH,B64_HEIGHT);
   if(tint[3])b64_gpu_tint(tint,0,0,B64_WIDTH,B64_HEIGHT);
+#ifdef B64_BAKE
+  r_bake_work();
+#endif
   b64_gpu_frame_end(&stats->gpu);
   if(world)gov_uploads=stats->gpu.texture_uploads;
   b64_tiles_stats(&stats->tiles);
+#ifdef B64_BAKE_LOG
+  r_bake_log(stats);
+#endif
  }
  if(world) {
   gov_us=estimate(stats->sectors,stats->items,rf.polygons,stats->sprites_culled);
@@ -1145,8 +1286,14 @@ __attribute__((noinline,cold)) void b64_render_views(const b64_view_t *views,uin
   * unit `split`). */
  if(hooks.overlay)hooks.overlay(B64_RENDER_SCREEN,(B64_HEIGHT/2)*256);
  r_hold_ahead();
+#ifdef B64_BAKE
+ r_bake_work();
+#endif
  b64_gpu_frame_end(&stats->gpu);
  b64_tiles_stats(&stats->tiles);
+#ifdef B64_BAKE_LOG
+ r_bake_log(stats);
+#endif
  ++rf.frame;
 }
 void b64_render_frame_2d(int32_t clock,void (*draw)(void),b64_gpu_counts_t *counts)

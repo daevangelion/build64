@@ -33,6 +33,8 @@ void SectorLightingUndo(void);
 void SectorLightingForget(void);
 void DoSectorPanning(void);
 void InitSectorFX(void);
+/* An online client's lighting list (thin map start). */
+void InitSectorFXThin(void);
 /* default: bClearAll = false */
 void ClearGotSectorSectorFX(const bool bClearAll);
 void UpdateGotSectorSectorFX(void);

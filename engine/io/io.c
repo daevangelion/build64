@@ -8,17 +8,28 @@
 static b64_io_req_t *queue[B64_IO_REQUESTS];
 static unsigned head, count;
 static uint32_t cart_bytes, frame_bytes, inflight;
+/* The custom-map slot (sys_slot). In .bss, not .sbss: plat/n64/hot.ld
+ * starts .bss on a chosen cache set after .sbss, so 16 more bytes of
+ * .sbss cost the resident image a pad of up to 8 KiB. */
+static uint32_t slot_at __attribute__((section(".bss.slot_at")));
+static uint32_t slot_bytes __attribute__((section(".bss.slot_bytes")));
 void b64_io_init(uint32_t size)
 {
  if (size > B64_CART_BYTES) sys_error("io: cart exceeds 64 MiB");
  memset(queue, 0, sizeof(queue)); head = count = 0;
  cart_bytes = size; frame_bytes = inflight = 0;
+ slot_at = sys_slot(&slot_bytes);
+}
+/* Within the ROM, or within the custom-map slot behind it. */
+static int in_cart(uint32_t offset, uint32_t size)
+{
+ if (size <= cart_bytes && offset <= cart_bytes - size) return 1;
+ return slot_bytes && offset >= slot_at && size <= slot_bytes && offset - slot_at <= slot_bytes - size;
 }
 static int check(b64_io_req_t *r)
 {
  unsigned i;
- if (!r || !r->dst || !r->size || r->size > cart_bytes ||
-     r->offset > cart_bytes - r->size ||
+ if (!r || !r->dst || !r->size || !in_cart(r->offset, r->size) ||
      ((uintptr_t)r->dst & 15u) || (r->offset & 1u) || (r->size & 1u)) return B64_IO_SUBMIT_INVALID;
  for (i = 0; i < count; ++i)
   if (queue[(head + i) % B64_IO_REQUESTS] == r) return B64_IO_SUBMIT_INVALID;

@@ -74,6 +74,14 @@ cart's `play-loops:` line gives the worst loop (tick + draw, and both at
 that tick), the loops over 33.3 and 50 ms, the worst tick and the mean; the
 map's gate is then the worst loop within 50 ms (without --timing, the worst
 draw, as recorded before 2026-12-02).
+
+--cart blood|pp-cp (the two-cart set, tools/cook/carts.py): the cart's maps
+(the default of --maps; others refused), cooked with `n64_pack --cart` (or
+--pack, that cart's pack). Every map of every run also needs the pack to
+have everything the game asked for: no `res-miss:` line, `play-res:
+absent_tiles=0` and, with the retail data, `snd-music: ... missing=0` on
+the host and the cart (a tile or CD track the cook left off a cart; the
+`res miss` column, tiles/music host;cart).
 """
 import argparse
 import concurrent.futures
@@ -262,11 +270,13 @@ class Campaign:
 
     def cook(self, group, path):
         data = ["--data", self.data] if self.retail else ["--data-set", self.ns.data_set]
+        if self.ns.cart:
+            data += ["--cart", self.ns.cart]
         # Effects of two pieces as one (their height halved: docs/design/render.md 10); --art reads the
         # oracle fixtures, which the shareware set does not use.
         art = ["--art", EFFECT_ART] if self.retail else []
         args = ["python3", "-m", "tools.cook.n64_pack", *data, "--maps", ",".join(group), "--game",
-                "--tiles", "all", "--sound", "--ui", *art] + shlex.split(os.environ.get("CAMPAIGN_PACK_ARGS", "")) + \
+                "--tiles", "all", "--sound", "--ui", "--lists", *art] + shlex.split(os.environ.get("CAMPAIGN_PACK_ARGS", "")) + \
                ["-o", path, "--report", path.with_suffix(".json")]
         scene.command(args, path.with_suffix(".log"), timeout=3600)
         size = path.stat().st_size
@@ -384,6 +394,11 @@ class Campaign:
         m = re.search(r"^play-effects: dropped=(\d+) frames=(\d+) most=(\d+) largest_px=(\d+)$", text, re.M)
         if m:
             info["effects"] = f"{m[1]}/{m[2]}/{m[3]}/{m[4]}px"
+        # What the pack lacked (a cart's closure, tools/cook/carts.py): tiles, CD tracks.
+        m = re.search(r"^play-res: absent_tiles=(\d+)$", text, re.M)
+        music = re.search(r"^snd-music: .* missing=(\d+) ", text, re.M)
+        info["res_miss"] = (int(m[1]) if m else None, int(music[1]) if music else None,
+                            len(re.findall(r"^res-miss: ", text, re.M)))
         m = re.search(r"^play-worst: (.*)$", text, re.M)
         if m:
             info["worst_split"] = dict((k, int(v)) for k, v in re.findall(r"(\w+)=(\d+)", m[1]))
@@ -411,9 +426,15 @@ class Campaign:
         for m in re.finditer(r"^pool: (\w+) base=[0-9a-f]+ size=(\d+) used=\d+ peak=(\d+)", text, re.M):
             peaks[m[1]] = (int(m[3]), int(m[2]))
         info["peaks"] = peaks
-        m = re.findall(r"^code: frames used=(\d+) free=(\d+)", text, re.M)
+        # The map's code frames: in use after its start (the game's closure
+        # loaded) and the most in use from its load through the run's end
+        # (map_peak of the end's `code: frames`, at least the start's peak),
+        # and the front end's need on top (pause=, docs/design/codefit.md).
+        m = re.findall(r"^code: map \S+ start used=(\d+) peak=(\d+) of (\d+) pause=(\d+)$", text, re.M)
         if m:
-            info["code_frames"] = int(m[-1][0])
+            used, peak, count, pause = (int(x) for x in m[-1])
+            end = re.findall(r"^code: frames used=\d+ free=\d+ .* map_peak=(\d+)$", text, re.M)
+            info["code_frames"] = f"{used}+{pause}/{max([peak] + [int(x) for x in end[-1:]])} of {count}"
         m = re.search(r"^masks: queries=(\d+) misses=(\d+) read_bytes=(\d+)", text, re.M)
         if m:
             info["masks"] = f"{m[1]}/{m[2]}/{m[3]}"
@@ -471,6 +492,7 @@ class Campaign:
         row["held_host"], row["held_cart"] = h.get("held"), c.get("held") if cart is not None else None
         # effect sprites the renderer's detail rule left out (docs/design/render.md 10): dropped/frames/most/largest
         row["effects_host"], row["effects_cart"] = h.get("effects"), c.get("effects") if cart is not None else None
+        row["res_miss_host"], row["res_miss_cart"] = h.get("res_miss"), c.get("res_miss") if cart is not None else None
         row["worst_split"], row["worst_counts"] = src.get("worst_split"), src.get("worst_counts")
         row["peaks_host"] = {k: v[0] for k, v in h.get("peaks", {}).items()}
         row["peaks_cart"] = {k: v[0] for k, v in c.get("peaks", {}).items()}
@@ -490,8 +512,14 @@ class Campaign:
         else:
             ok = ok and (cart is None or (row["worst_us"] is not None and row["worst_us"] <= FRAME_LIMIT_US))
         ok = ok and row["vanished_host"] == 0 and (cart is None or row["vanished_cart"] == 0)
+        ok = ok and self.res_ok(row["res_miss_host"]) and (cart is None or self.res_ok(row["res_miss_cart"]))
         row["status"] = "PASS" if ok else "FAIL"
         return row
+
+    def res_ok(self, miss):
+        """Nothing the game asked for was missing from the pack: (absent tiles,
+        missing CD tracks, res-miss lines); the shareware has no music."""
+        return miss is not None and miss[0] == 0 and miss[2] == 0 and (not self.retail or miss[1] == 0)
 
     def pipeline(self, routes, groups, pad):
         ares = self.ns.ares
@@ -515,7 +543,8 @@ class Campaign:
             loop = f" loop={lp['worst_us']}us@{lp['worst_at']} over33={lp['over_target']} over50={lp['over_limit']}" if lp else ""
             self.log(f"campaign: {name} {row['status']} load={row['load']} host=cart {row['host_cart']} "
                      f"oracle {row['oracle']} worst={row['worst_us']}us@{row['worst_tick']}{loop} "
-                     f"vanished={row.get('vanished_host')}/{row.get('vanished_cart')} held={row.get('held_host')}/{row.get('held_cart')}")
+                     f"vanished={row.get('vanished_host')}/{row.get('vanished_cart')} held={row.get('held_host')}/{row.get('held_cart')} "
+                     f"res_miss={row.get('res_miss_host')}/{row.get('res_miss_cart')} code={row.get('code_frames')}")
 
         finisher = concurrent.futures.ThreadPoolExecutor(max_workers=8)
         for index, (pack, group) in enumerate(groups):
@@ -605,6 +634,27 @@ class Campaign:
             observed, ok = f"build failed: {str(error).splitlines()[0]}", False
         results.append(dict(control=f"{group[0]}: scene in a build without the game", expected=NOGAME,
                             observed=observed, ok=ok))
+        # 3 (--cart): the first map from the cart's closure less the weapons' tiles (n64_pack --break
+        # absent-weapons) must fail the resource-miss verdict.
+        if self.ns.cart:
+            path, meta, data = routes[group[0]]["cart"]
+            base = self.build / "absent"
+            try:
+                broken = self.build / "controls/absent-weapons.pack"
+                broken.parent.mkdir(parents=True, exist_ok=True)
+                scene.command(["python3", "-m", "tools.cook.n64_pack", "--data", self.data, "--cart", self.ns.cart,
+                               "--maps", group[0], "--game", "--tiles", "all", "--sound", "--ui", "--art", EFFECT_ART,
+                               "--break", "absent-weapons", "-o", broken], broken.with_suffix(".log"), timeout=3600)
+                self.make(base, broken, path, "host", pad)
+                result = self.run("host", group[0], dict(meta, scene=meta["scene"] + "-absent"), data,
+                                  base / "build64.z64", base / "host/b64-host")
+                miss = self.parse_log(result["log"]).get("res_miss")
+                observed = f"res miss {miss}"
+                ok = not self.res_ok(miss) and miss is not None and miss[2] > 0
+            except (OSError, RuntimeError) as error:
+                observed, ok = f"failed: {str(error).splitlines()[0]}", False
+            results.append(dict(control=f"{group[0]}: the cart's pack without the weapons' tiles",
+                                expected="res-miss lines, absent tiles", observed=observed, ok=ok))
         for r in results:
             self.log(f"campaign: control {'OK' if r['ok'] else 'BROKEN'}: {r['control']}: expected {r['expected']}, "
                      f"observed {r['observed']}")
@@ -681,8 +731,9 @@ class Campaign:
                  "loops over 33.3 / 50 ms; worst tick ms @tick; mean loop ms; loads = loops with a map load (not timed).", "",
                  "| map | status | load | ticks host/cart | host = cart | oracle | worst cart frame ms @tick | worst loop ms @tick (tick + draw) "
                  "| loops >33.3 / >50 ms | worst tick ms @tick | mean loop ms | loads | worst split | "
-                 "frames | standins | vanished host/cart | held host/cart | effects dropped/frames/most/largest host; cart | start pose | map peak | state peak | render peak | tiles peak | code | masks q/miss/bytes | error |",
-                 "|" + "|".join(["---"] * 8 + ["---:", "---", "---:", "---:"] + ["---"] * 7 + ["---:"] * 5 + ["---"] * 2) + "|"]
+                 "frames | standins | vanished host/cart | held host/cart | effects dropped/frames/most/largest host; cart | start pose | map peak | state peak | render peak | tiles peak | code frames start+pause/peak | masks q/miss/bytes | res miss tiles/music/lines host; cart | error |",
+                 "|" + "|".join(["---"] * 8 + ["---:", "---", "---:", "---:"] + ["---"] * 7 + ["---:"] * 5 + ["---"] * 3) + "|"]
+        res = lambda m: "/".join("-" if v is None else str(v) for v in m) if m else "-"
         for r in rows:
             peaks = r.get("peaks_cart") or r.get("peaks_host") or {}
             worst = f"{r['worst_us'] / 1000:.1f} @{r['worst_tick']}" if r.get("worst_us") is not None else "-"
@@ -711,7 +762,8 @@ class Campaign:
                          f"| {r.get('held_host', '-')}/{r.get('held_cart') if r.get('held_cart') is not None else '-'} "
                          f"| {r.get('effects_host') or '-'}; {r.get('effects_cart') or '-'} "
                          f"| {r.get('start_pose', '-')} | {peaks.get('map', '-')} | {peaks.get('state', '-')} | {peaks.get('render', '-')} "
-                         f"| {peaks.get('tiles', '-')} | {r.get('code_frames', '-')} | {r.get('masks', '-')} | {error.replace('|', '/')} |")
+                         f"| {peaks.get('tiles', '-')} | {r.get('code_frames', '-')} | {r.get('masks', '-')} "
+                         f"| {res(r.get('res_miss_host'))}; {res(r.get('res_miss_cart'))} | {error.replace('|', '/')} |")
         lines += ["", "Pool sizes: " + ", ".join(f"{k} {v}" for k, v in (next((r['pool_sizes'] for r in rows if r.get('pool_sizes')), {})).items()),
                   "", "## Negative controls", ""]
         lines += [f"- {'OK' if c['ok'] else 'BROKEN'}: {c['control']}: expected `{c['expected']}`, observed `{c['observed']}`" for c in controls]
@@ -736,6 +788,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ares", action="store_true", help="also run every scene on ares at 4 MiB")
     ap.add_argument("--data-set", choices=("retail", "shareware"), default="retail")
+    ap.add_argument("--cart", choices=("blood", "pp-cp"),
+                    help="one cart of the two-cart set (tools/cook/carts.py): its maps, its pack")
     ap.add_argument("--maps", help="comma-separated subset (default: all 68; shareware: e1m1..e1m8)")
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--split", type=int, default=1, help="cook N packs of consecutive maps (a whole-campaign pack over the cart)")
@@ -759,9 +813,20 @@ def main():
     ap.add_argument("--evidence", type=pathlib.Path)
     ns = ap.parse_args()
     default = MAPS if ns.data_set == "retail" else SHAREWARE_MAPS
+    if ns.cart:
+        if ns.data_set != "retail":
+            ap.error("--cart: the two-cart set is of the retail data")
+        sys.path.insert(0, str(ROOT))
+        from tools.cook import carts
+        from tools.cook.blood.source import Extract
+        mine = set(carts.maps(Extract(os.environ.get("B64_DATA", str(B64_WORK / "data/blood"))),
+                              carts.CARTS[ns.cart]))
+        default = [m for m in MAPS if m in mine]
+        if len(default) != len(mine):
+            ap.error(f"--cart {ns.cart}: maps outside the campaign list: {sorted(mine - set(default))}")
     maps = default if not ns.maps else ns.maps.split(",")
     if ns.evidence is None:
-        whole = not ns.maps and not ns.ticks
+        whole = not ns.maps and not ns.ticks and not ns.cart
         ns.evidence = pathlib.Path(os.environ.get("B64_EVIDENCE") or (
             B64_WORK / "evidence/m6/CampaignScenes" if whole and ns.data_set == "retail" else
             pathlib.Path(os.environ.get("BUILD_DIR", B64_WORK / "builds/campaign")) / "evidence"))

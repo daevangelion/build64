@@ -1316,7 +1316,7 @@ void actImpactMissile(spritetype *pMissile, int hitCode)
                     actDamageSprite(nOwner, pSpriteHit, kDamageBullet, nDamage);
                 }
             
-                if (surfType[pSpriteHit->picnum] == kSurfFlesh) {
+                if (tileSurf(pSpriteHit->picnum) == kSurfFlesh) {
                     pMissile->picnum = 2123;
                     pXMissile->target = nSpriteHit;
                     pXMissile->targetZ = pMissile->z-pSpriteHit->z;

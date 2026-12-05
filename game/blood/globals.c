@@ -34,12 +34,9 @@ unsigned int qrand(void)
     return randSeed&0x7fff;
 }
 
+#if defined(B64_HOST)
 void __dassert(const char *pzExpr, const char *pzFile, int nLine)
 {
     sys_error("Assertion failed: %s in file %s at line %d", pzExpr, pzFile, nLine);
 }
-
-void __dassert_unit(int nLine)
-{
-    sys_error("Assertion failed in an enemy family's code unit at line %d", nLine);
-}
+#endif

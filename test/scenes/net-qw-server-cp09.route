@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Online test server (docs/design/net-qw.md 11.2 exact-1): b64-server --route;
+# Blood co-op on CP09, one player slot.
+scene net-qw-server-cp09
+start boot
+map cp09
+ticks 20000
+seed 0
+game blood play
+hash every 0
+match coop 1 skill 2 monsters 1 weapons 0 items 0 respawn 0 ff 1 keys 0
+observe pools

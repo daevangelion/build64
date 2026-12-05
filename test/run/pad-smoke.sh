@@ -37,6 +37,9 @@
 # quarters, each view moved and fired.
 # Env: B64_ARES_HW=1 (the hardware-likeness lane; see ares.sh),
 #      ARES_BINARY, PAD_SMOKE_TIMEOUT (emulator wall seconds, default 900),
+#      PAD_SMOKE_MAP (the first map of the first listed episode; default
+#      the cart's, from the front end's `cart=` id (tools/cook/carts.py):
+#      e6m1 on the Plasma Pak and Cryptic Passage cart (2), else e1m1),
 #      TMPDIR.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -103,8 +106,12 @@ if [[ ${1:-} == --drive || ${1:-} == --drive-four ]]; then
  press w; shot episodes-stick-up
  press j; shot skills
  press j
- await_log 'ui: new game episode=0 skill=[0-9]+ map e1m1' 120
- emu 5; shot e1m1-start
+ cart=$(grep -aoE '^ui: front end game [a-z]+ .* cart=[0-9]+' "$ARES_LOG" | head -n 1 || true); cart=${cart##*cart=}
+ case $cart in 2) first=e6m1 ;; *) first=e1m1 ;; esac
+ map=${PAD_SMOKE_MAP:-$first}
+ echo "pad-smoke: cart=$cart new game on $map"
+ await_log "ui: new game episode=[0-9]+ skill=[0-9]+ map $map" 120
+ emu 5; shot "$map-start"
  xdotool keydown w; emu 3; shot walk; xdotool keyup w; emu 1
  xdotool keydown d; emu 1; xdotool keyup d; emu 1; shot turned
  xdotool keydown space; emu 1; shot fire; emu 1; xdotool keyup space; emu 1; shot after-fire

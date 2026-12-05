@@ -27,6 +27,23 @@ FORBIDDEN = (
     "buildgdx", "bloodgdx", "polymost", "transfusion", "zblood", "bloodcm", "kenbuild",
 )
 NAMES = [re.compile(r"(?<!\w)" + re.escape(s) + r"(?!\w)", re.I) for s in FORBIDDEN]
+# Local machine details that must not reach the published tree: home paths,
+# plus host and mount names listed one per line in $B64_WORK/provcheck-local.txt
+# (kept out of the repository so the names themselves are not published).
+LOCAL_EXEMPT = ("docs/provenance-incidents.md", "tools/provcheck/")
+
+
+def local_patterns():
+    pats = [re.compile(r"/home/[a-z_][a-z0-9_-]*/")]
+    work = os.environ.get("B64_WORK") or os.path.join(os.path.expanduser("~"), "work", "build64")
+    listing = pathlib.Path(work) / "provcheck-local.txt"
+    if listing.is_file():
+        for word in listing.read_text().split():
+            pats.append(re.compile(r"(?<![\w.-])" + re.escape(word) + r"(?![\w-])", re.I))
+    return pats
+
+
+LOCAL = local_patterns()
 
 
 def git(root, *args):
@@ -63,11 +80,17 @@ def check(path, content):
         errors.append("missing/wrong SPDX")
     if source and game:
         notice = lines[first + 1] if len(lines) > first + 1 else ""
-        if "Derived from NBlood" not in notice or "game/blood/LICENSE" not in notice or not re.search(r"\b[0-9a-f]{8,40}\b", notice):
+        rev = re.search(r"\b[0-9a-f]{7,40}\b", notice)
+        if path.startswith("game/sw/"):
+            if "Derived from Shadow Warrior" not in notice or "game/sw/LICENSE" not in notice or not rev:
+                errors.append("missing Shadow Warrior source/revision notice")
+        elif "Derived from NBlood" not in notice or "game/blood/LICENSE" not in notice or not re.search(r"\b[0-9a-f]{8,40}\b", notice):
             errors.append("missing NBlood source/revision notice")
     exempt = path in NAME_EXEMPT or path.startswith(NAME_EXEMPT_DIRS)
     if not exempt and any(name.search(path + "\n" + text) for name in NAMES):
         errors.append("forbidden project name")
+    if not path.startswith(LOCAL_EXEMPT) and path not in LOCAL_EXEMPT and any(pat.search(text) for pat in LOCAL):
+        errors.append("local machine path or host name")
     return errors
 
 
@@ -105,6 +128,7 @@ def selftest():
         ("GPL outside game", "engine/plant.c", gpl, "missing/wrong SPDX"),
         ("MIT inside game", "game/blood/plant.c", good, "missing/wrong SPDX"),
         ("game notice", "game/blood/plant.h", gpl, "missing NBlood source/revision notice"),
+        ("sw game notice", "game/sw/plant.h", gpl, "missing Shadow Warrior source/revision notice"),
         ("C++", "engine/plant.cpp", good, "C++ source (the project is C99)"),
         ("file type", "plant.ART", good, "artifact path/type"),
         ("path", "data/plant.c", good, "artifact path/type"),
@@ -113,6 +137,7 @@ def selftest():
         ("signature", "plant.c", b"\x7fELF" + good, "executable/game-data signature"),
         ("binary NUL", "plant.c", good + b"\0", "binary NUL"),
         ("binary bytes", "plant.c", good + b"\xff", "non-UTF-8 binary"),
+        ("home path", "plant.md", good + b"see /home/someone/work\n", "local machine path or host name"),
     ]
     scratch = pathlib.Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
     scratch.mkdir(parents=True, exist_ok=True)
@@ -139,6 +164,9 @@ def selftest():
         ok = b"/* SPDX-License-Identifier: GPL-2.0-only */\n/* Derived from NBlood source/blood/src/actor.cpp at 497385d6; see game/blood/LICENSE. */\n"
         if check("game/blood/actor.c", ok):
             raise AssertionError("permitted game header rejected")
+        ok_sw = b"/* SPDX-License-Identifier: GPL-2.0-only */\n/* Derived from Shadow Warrior src/actor.c at befcdd0; see game/sw/LICENSE. */\n"
+        if check("game/sw/actor.c", ok_sw):
+            raise AssertionError("permitted Shadow Warrior header rejected")
         if check("plant.c", good + b"/* prefix" + FORBIDDEN[0].encode() + b"suffix */"):
             raise AssertionError("project name matched inside a word")
     print(f"provcheck selftest PASS ({2*len(cases)} planted violations; permitted game header and word boundaries pass)")

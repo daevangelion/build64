@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: MIT
+# M8 (TexFilter): SCREEN EDGE in a 2-player co-op match (the
+# MULTIPLAYER menu's defaults otherwise): pictures at 0, then 3 and 6 set
+# from the pause menu's OPTIONS (a match greys SAVE and LOAD: one DOWN). Only the screen's outer edges are inset.
+# B64_GAME=blood, a --game --ui shareware pack, a fresh B64_SAVE_FILE.
+scene m8-screenedge-mp2
+start boot
+map e1m1
+ticks 322
+seed 0
+game blood front
+pads 3
+observe pools
+at 10 pad 0x1000 0 0
+at 12 pad 0x0000 0 0
+at 14 pad 0x0400 0 0
+at 16 pad 0x0000 0 0
+at 18 pad 0x0400 0 0
+at 20 pad 0x0000 0 0
+at 22 pad 0x0400 0 0
+at 24 pad 0x0000 0 0
+at 26 pad 0x8000 0 0
+at 28 pad 0x0000 0 0
+at 30 pad 0x0800 0 0
+at 32 pad 0x0000 0 0
+at 34 pad 0x8000 0 0
+at 36 pad 0x0000 0 0
+at 42 pad 0x1000 0 0
+at 44 pad 0x0000 0 0
+at 96 pad 0x1000 0 0
+at 98 pad 0x0000 0 0
+at 104 pad 0x0400 0 0
+at 106 pad 0x0000 0 0
+at 116 pad 0x8000 0 0
+at 118 pad 0x0000 0 0
+at 122 pad 0x0400 0 0
+at 124 pad 0x0000 0 0
+at 126 pad 0x0400 0 0
+at 128 pad 0x0000 0 0
+at 130 pad 0x0400 0 0
+at 132 pad 0x0000 0 0
+at 134 pad 0x0400 0 0
+at 136 pad 0x0000 0 0
+at 138 pad 0x0400 0 0
+at 140 pad 0x0000 0 0
+at 142 pad 0x0400 0 0
+at 144 pad 0x0000 0 0
+at 146 pad 0x0100 0 0
+at 148 pad 0x0000 0 0
+at 150 pad 0x0100 0 0
+at 152 pad 0x0000 0 0
+at 154 pad 0x0100 0 0
+at 156 pad 0x0000 0 0
+at 158 pad 0x4000 0 0
+at 160 pad 0x0000 0 0
+at 162 pad 0x1000 0 0
+at 164 pad 0x0000 0 0
+at 206 pad 0x1000 0 0
+at 208 pad 0x0000 0 0
+at 214 pad 0x0400 0 0
+at 216 pad 0x0000 0 0
+at 226 pad 0x8000 0 0
+at 228 pad 0x0000 0 0
+at 232 pad 0x0400 0 0
+at 234 pad 0x0000 0 0
+at 236 pad 0x0400 0 0
+at 238 pad 0x0000 0 0
+at 240 pad 0x0400 0 0
+at 242 pad 0x0000 0 0
+at 244 pad 0x0400 0 0
+at 246 pad 0x0000 0 0
+at 248 pad 0x0400 0 0
+at 250 pad 0x0000 0 0
+at 252 pad 0x0400 0 0
+at 254 pad 0x0000 0 0
+at 256 pad 0x0100 0 0
+at 258 pad 0x0000 0 0
+at 260 pad 0x0100 0 0
+at 262 pad 0x0000 0 0
+at 264 pad 0x0100 0 0
+at 266 pad 0x0000 0 0
+at 268 pad 0x4000 0 0
+at 270 pad 0x0000 0 0
+at 272 pad 0x1000 0 0
+at 274 pad 0x0000 0 0
+at 92 shot edge0
+at 202 shot edge3
+at 312 shot edge6

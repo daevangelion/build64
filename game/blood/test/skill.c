@@ -27,6 +27,7 @@
 #include "loadsave.h"
 #include "player.h"
 #include "route.h"
+#include "savecheck.h"
 
 static const int kHandicap[5] = { 144, 208, 256, 304, 368 };
 static const int kDudeDifficulty[5] = { 512, 384, 256, 208, 160 };
@@ -128,6 +129,8 @@ static void FrontSave(int s)
     Start("e1m1");
     if (game_load(savedBytes, nSavedBytes) != 0)
         sys_error("skill: game_load refused its own save");
+    if (!SaveCheckXCount("skill: the front end's load", 0))
+        sys_error("skill: extension records in use counted differently after the front end's load");
 }
 
 static void Skill(int s)
@@ -151,6 +154,8 @@ static void Skill(int s)
     Start("e1m1");
     if (game_load(savedBytes, nSavedBytes) != 0)
         sys_error("skill: game_load refused the save");
+    if (!SaveCheckXCount("skill: the load after CP01", 0))
+        sys_error("skill: extension records in use counted differently after the load");
     Check("the save loaded after a CP01 game at another skill", s);
     if (!NextLevel())
         sys_error("skill: E1M1's exit did not start the next level");

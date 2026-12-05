@@ -14,8 +14,10 @@ or game); you keep it for your whole life.
 - Read contracts as committed (`git show main:<path>` or your own worktree
   after merging main). An uncommitted file in the main working tree is
   somebody's draft.
-- Game data: `$B64_WORK/data/blood/`, read-only. Never copy
-  it into the repository or into a commit.
+- Game data: `$B64_WORK/data/blood/` and `$B64_WORK/data/sw/` (Shadow
+  Warrior Complete: `SW.GRP`, `WT.GRP` Wanton Destruction, `dragon/` Twin
+  Dragon, `music/`), read-only. Never copy it into the repository or into a
+  commit.
 - Scratch only under `$B64_WORK/{builds,tmp}/<your name>`,
   with `TMPDIR` there. Delete your scratch when you finish. Never write
   build output inside the repository. Cold storage outside `$B64_WORK` is
@@ -46,6 +48,19 @@ or game); you keep it for your whole life.
   affected scenes only; cart scenes on ares at 4 MiB through the harness.
   No whole-map or whole-campaign runs unless your brief makes you the
   integrator.
+- Integrators: the ROM delivery smoke is the 600-tick campaign, all 68
+  maps, host = cart, 4 cart jobs in parallel when the ares slots are free,
+  plus one play check per cart. Full 3,000-tick timed runs
+  (`campaign.py --full-cart --timing`, hours) are only for performance
+  records and comparisons, when the brief asks for them; they never hold
+  up a delivery (user, 2026-12-03).
+- Every cart build (shipping, test, online, every cart) shows the QR crash
+  record on its fatal screen, and every delivered ROM's ELF is archived so
+  `tools/fatal/decode.py` resolves the QR to function and line (user
+  requirement, first stated for tr64 2026-11-18; applied here 2026-12-04).
+  A ROM without it is not delivered.
+- Clean agents never read Main's transcript (`history://Main`, Main's
+  `sessions://` entries): Main works on the dirty side. Ask Main instead.
 - Never run a milestone gate set on ares (`test/run/m*.sh --ares`) as a
   regression check: run the cart scenes your change affects. Gate sets are
   run by Main when a milestone is recorded.

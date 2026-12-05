@@ -5,9 +5,11 @@
 
 #include "actor.h"
 #include "blood.h"
+#include "bot.h"
 #include "callback.h"
 #include "config.h"
 #include "controls.h"
+#include "droppack.h"
 #include "eventq.h"
 #include "fx.h"
 #include "gib.h"
@@ -145,14 +147,6 @@ AMMOINFO gAmmoInfo[] = {
     { 50, -1 },
 };
 
-typedef struct ARMORDATA {
-    int at0;
-    int at4;
-    int at8;
-    int atc;
-    int at10;
-    int at14;
-} ARMORDATA;
 ARMORDATA armorData[5] = {
     { 0x320, 0x640, 0x320, 0x640, 0x320, 0x640 },
     { 0x640, 0x640, 0, 0x640, 0, 0x640 },
@@ -1078,6 +1072,16 @@ void PickUp(PLAYER *pPlayer, spritetype *pSprite)
     char buffer[256], pickedUp = 0, showMsg = 1, showEff = 1;
     int nType = pSprite->type, customMsg = -1;
 
+    /* A drop pack (droppack.h; only a match with the option makes one). */
+    if (nType == kItemDropPack)
+    {
+        if (!dropPacksOn() || !dropPackTake(pPlayer, pSprite))
+            return;
+        pPlayer->pickupEffect = 30;
+        viewSetMessageTo(pPlayer->nPlayer, "Picked up a pack", 0, MESSAGE_PRIORITY_PICKUP);
+        return;
+    }
+
     if (nType >= kItemBase && nType <= kItemMax) {
         pickedUp = PickupItem(pPlayer, pSprite);
         if (pickedUp && customMsg == -1) PlayerSprintf(buffer, "Picked up %s", gItemText[nType - kItemBase], NULL);
@@ -1240,6 +1244,64 @@ static inline void playerDropHand(PLAYER *pPlayer)
     pPlayer->hand = 0;
 }
 
+/* Online play (D26, blood-net.md 1): gNetPredict is set while
+ * game_net_predict runs the player's own movement through this code; every
+ * statement that is not the player's movement (weapons, the use key and its
+ * triggers, items, pickups, damage, effect counters, air supply, sounds
+ * other than the movement's) is skipped then. gNetPredictFirst: the
+ * usercmd's first prediction, the only one that makes the movement's
+ * sounds. Both 0 in local play and on the server. */
+int gNetPredict, gNetPredictFirst;
+
+/* ProcessFrame's copy of a tick's input into the player's: the sticks and
+ * buttons, the latched key and item flags OR-ed (cleared when used), a
+ * weapon request when there is one. */
+void playerLatchInput(PLAYER *pPlayer, const GINPUT *pInput)
+{
+    pPlayer->input.buttonFlags = pInput->buttonFlags;
+    pPlayer->input.keyFlags.word |= pInput->keyFlags.word;
+    pPlayer->input.useFlags.byte |= pInput->useFlags.byte;
+    if (pInput->newWeapon)
+        pPlayer->input.newWeapon = pInput->newWeapon;
+    pPlayer->input.forward = pInput->forward;
+    pPlayer->input.q16turn = pInput->q16turn;
+    pPlayer->input.strafe = pInput->strafe;
+    pPlayer->input.q16mlook = pInput->q16mlook;
+}
+
+/* A sound of the player's own movement (jump, landing, falling, water):
+ * on the server it carries the player as its origin, whose client makes it
+ * itself when it first predicts the usercmd (eng_net_origin; nothing in
+ * local play). */
+void playerMoveSound(PLAYER *pPlayer, int nSound, int a3, int a4)
+{
+    if (gNetPredict)
+    {
+        if (gNetPredictFirst)
+            sfxPlay3DSound(pPlayer->pSprite, nSound, a3, a4);
+        return;
+    }
+    eng_net_origin(pPlayer->nPlayer, 0);
+    sfxPlay3DSound(pPlayer->pSprite, nSound, a3, a4);
+    eng_net_origin(-1, 0);
+}
+
+/* A non-3D sample meant for one player only (blood-net.md 5, G10). */
+static void playerSample(PLAYER *pPlayer, int nSound)
+{
+    eng_net_origin(pPlayer->nPlayer, ENG_NET_ONLY);
+    sndStartSample(nSound, 255, 2, false);
+    eng_net_origin(-1, 0);
+}
+
+bool playerSlotActive(int nPlayer)
+{
+    for (int p = connecthead; p >= 0; p = connectpoint2[p])
+        if (p == nPlayer)
+            return true;
+    return false;
+}
+
 void ProcessInput(PLAYER *pPlayer)
 {
     spritetype *pSprite = pPlayer->pSprite;
@@ -1253,7 +1315,7 @@ void ProcessInput(PLAYER *pPlayer)
         pPlayer->restTime = 0;
     else if (pPlayer->restTime >= 0)
         pPlayer->restTime += kTicsPerFrame;
-    if (pXSprite->health == 0)
+    if (pXSprite->health == 0 && !gNetPredict)
         WeaponProcess(pPlayer);
     if (pXSprite->health == 0)
     {
@@ -1267,6 +1329,12 @@ void ProcessInput(PLAYER *pPlayer)
         if (!bSeqStat)
         {
             pPlayer->q16horiz = mulscale16(0x8000-(Cos(ClipHigh(pPlayer->deathTime*8, 1024))>>15), F16(120));
+        }
+        if (gNetPredict)
+        {
+            /* the weapon and the respawn are the server's */
+            pInput->keyFlags.action = 0;
+            return;
         }
         if (pPlayer->curWeapon)
             pInput->newWeapon = pPlayer->curWeapon;
@@ -1380,7 +1448,7 @@ void ProcessInput(PLAYER *pPlayer)
         break;
     default:
         if (!pPlayer->cantJump && pInput->buttonFlags.jump && pXSprite->height == 0) {
-                sfxPlay3DSound(pSprite, 700, 0, 0);
+                playerMoveSound(pPlayer, 700, 0, 0);
 
             if (packItemActive(pPlayer, kPackJumpBoots)) zvel[nSprite] = pPosture->pwupJumpZ; //-0x175555;
             else zvel[nSprite] = pPosture->normalJumpZ; //-0xbaaaa;
@@ -1391,6 +1459,8 @@ void ProcessInput(PLAYER *pPlayer)
             pPlayer->posture = kPostureCrouch;
         break;
     }
+    if (pInput->keyFlags.action && gNetPredict)
+        pInput->keyFlags.action = 0; /* the use key is the server's */
     if (pInput->keyFlags.action)
     {
         int a2, a3;
@@ -1405,14 +1475,14 @@ void ProcessInput(PLAYER *pPlayer)
                 if (pXSector->locked)
                 {
                     viewSetMessageTo(pPlayer->nPlayer, "It's locked", 0, MESSAGE_PRIORITY_NORMAL);
-                    sndStartSample(3062, 255, 2, false);
+                    playerSample(pPlayer, 3062);
                 }
                 if (!key || pPlayer->hasKey[key])
                     trTriggerSector(a2, pXSector, kCmdSpritePush, pPlayer->nSprite);
                 else
                 {
                     viewSetMessageTo(pPlayer->nPlayer, "That requires a key.", 0, MESSAGE_PRIORITY_NORMAL);
-                    sndStartSample(3063, 255, 2, false);
+                    playerSample(pPlayer, 3063);
                 }
             }
             break;
@@ -1423,7 +1493,7 @@ void ProcessInput(PLAYER *pPlayer)
             if (pXWall->locked)
             {
                 viewSetMessageTo(pPlayer->nPlayer, "It's locked", 0, MESSAGE_PRIORITY_NORMAL);
-                sndStartSample(3062, 255, 2, false);
+                playerSample(pPlayer, 3062);
             }
             if (!key || pPlayer->hasKey[key])
             {
@@ -1432,7 +1502,7 @@ void ProcessInput(PLAYER *pPlayer)
             else
             {
                 viewSetMessageTo(pPlayer->nPlayer, "That requires a key.", 0, MESSAGE_PRIORITY_NORMAL);
-                sndStartSample(3063, 255, 2, false);
+                playerSample(pPlayer, 3063);
             }
             break;
         }
@@ -1447,7 +1517,7 @@ void ProcessInput(PLAYER *pPlayer)
             else
             {
                 viewSetMessageTo(pPlayer->nPlayer, "That requires a key.", 0, MESSAGE_PRIORITY_NORMAL);
-                sndStartSample(3063, 255, 2, false);
+                playerSample(pPlayer, 3063);
             }
             break;
         }
@@ -1510,6 +1580,8 @@ void ProcessInput(PLAYER *pPlayer)
             pPlayer->q16slopehoriz = 0;
     }
     pPlayer->slope = (-fix16_to_int(pPlayer->q16horiz))<<7;
+    if (gNetPredict)
+        return; /* weapons, items, holstering and pickups are the server's */
     WeaponProcess(pPlayer);
     if (pInput->keyFlags.prevItem)
     {
@@ -1570,7 +1642,8 @@ void playerProcess(PLAYER *pPlayer)
     int nXSprite = pSprite->extra;
     XSPRITE *pXSprite = pPlayer->pXSprite;
     POSTURE* pPosture = &pPlayer->pPosture[pPlayer->lifeMode][pPlayer->posture];
-    powerupProcess(pPlayer);
+    if (!gNetPredict)
+        powerupProcess(pPlayer);
     int top, bottom;
     GetSpriteExtents(pSprite, &top, &bottom);
     int dzb = (bottom-pSprite->z)/4;
@@ -1580,13 +1653,19 @@ void playerProcess(PLAYER *pPlayer)
     {
         short nSector = pSprite->sectnum;
         if (pushmove(&pSprite->x, &pSprite->y, &pSprite->z, &nSector, dw, dzt, dzb, CLIPMASK0) == -1)
-            actDamageSprite(nSprite, pSprite, kDamageFall, 500<<4);
+        {
+            if (!gNetPredict)
+                actDamageSprite(nSprite, pSprite, kDamageFall, 500<<4);
+            BOT_PROBE_DAMAGE(pSprite, kDamageFall, 500<<4);
+        }
         if (pSprite->sectnum != nSector)
         {
             if (nSector == -1)
             {
                 nSector = pSprite->sectnum;
-                actDamageSprite(nSprite, pSprite, kDamageFall, 500<<4);
+                if (!gNetPredict)
+                    actDamageSprite(nSprite, pSprite, kDamageFall, 500<<4);
+                BOT_PROBE_DAMAGE(pSprite, kDamageFall, 500<<4);
             }
             dassert(nSector >= 0 && nSector < kMaxSectors);
             ChangeSpriteSect(nSprite, nSector);
@@ -1641,15 +1720,20 @@ void playerProcess(PLAYER *pPlayer)
         pPlayer->swayHeight = mulscale30(pPosture->swayV*pPlayer->bobPhase, Sin(pPlayer->swayAmp*2));
         pPlayer->swayWidth = mulscale30(pPosture->swayH*pPlayer->bobPhase, Sin(pPlayer->swayAmp-0x155));
     }
-    pPlayer->flickerEffect = 0;
-    pPlayer->quakeEffect = ClipLow(pPlayer->quakeEffect-kTicsPerFrame, 0);
-    pPlayer->tiltEffect = ClipLow(pPlayer->tiltEffect-kTicsPerFrame, 0);
-    pPlayer->visibility = ClipLow(pPlayer->visibility-kTicsPerFrame, 0);
-    pPlayer->painEffect = ClipLow(pPlayer->painEffect-kTicsPerFrame, 0);
-    pPlayer->blindEffect = ClipLow(pPlayer->blindEffect-kTicsPerFrame, 0);
-    pPlayer->pickupEffect = ClipLow(pPlayer->pickupEffect-kTicsPerFrame, 0);
+    if (!gNetPredict) /* the effect counters: the HUD record's */
+    {
+        pPlayer->flickerEffect = 0;
+        pPlayer->quakeEffect = ClipLow(pPlayer->quakeEffect-kTicsPerFrame, 0);
+        pPlayer->tiltEffect = ClipLow(pPlayer->tiltEffect-kTicsPerFrame, 0);
+        pPlayer->visibility = ClipLow(pPlayer->visibility-kTicsPerFrame, 0);
+        pPlayer->painEffect = ClipLow(pPlayer->painEffect-kTicsPerFrame, 0);
+        pPlayer->blindEffect = ClipLow(pPlayer->blindEffect-kTicsPerFrame, 0);
+        pPlayer->pickupEffect = ClipLow(pPlayer->pickupEffect-kTicsPerFrame, 0);
+    }
     if (!pXSprite->health)
     {
+        if (gNetPredict)
+            return;
         if (pPlayer->hand && gGameOptions.nGameType != kGameTypeSinglePlayer)
             playerDropHand(pPlayer);
         else
@@ -1662,13 +1746,13 @@ void playerProcess(PLAYER *pPlayer)
         pPlayer->isUnderwater = 1;
         int nSector = pSprite->sectnum;
         int nLink = gLowerLink[nSector];
-        if (nLink > 0 && (sprite[nLink].type == kMarkerLowGoo || sprite[nLink].type == kMarkerLowWater))
+        if (nLink > 0 && (warpMarker(nLink)->type == kMarkerLowGoo || warpMarker(nLink)->type == kMarkerLowWater))
         {
             if (getceilzofslope(nSector, pSprite->x, pSprite->y) > pPlayer->zView)
                 pPlayer->isUnderwater = 0;
         }
     }
-    if (!pPlayer->isUnderwater)
+    if (!pPlayer->isUnderwater && !gNetPredict) /* air supply: the server's */
     {
         pPlayer->underwaterTime = 1200;
         pPlayer->chokeEffect = 0;
@@ -1738,7 +1822,7 @@ void playerFrag(PLAYER *pKiller, PLAYER *pVictim)
         {
             PlayerSprintf(buffer, "You killed yourself!", NULL, NULL);
             if (gGameOptions.nGameType != kGameTypeSinglePlayer && nSound >= 0)
-                sndStartSample(nSound, 255, 2, false);
+                playerSample(pVictim, nSound);
         }
         viewSetMessageTo(nVictim, buffer, 0, MESSAGE_PRIORITY_NORMAL);
         return;
@@ -1765,7 +1849,7 @@ void playerFrag(PLAYER *pKiller, PLAYER *pVictim)
         const char* pzMessage = gVictory[nMessage].at0;
         PlayerSprintf(buffer, pzMessage, gProfile[nKiller].name, gProfile[nVictim].name);
         if (gGameOptions.nGameType != kGameTypeSinglePlayer && nSound >= 0) // M7: every killer is local
-            sndStartSample(nSound, 255, 2, false);
+            playerSample(pKiller, nSound);
     }
     viewSetMessage(buffer, 0, MESSAGE_PRIORITY_NORMAL);
 }
@@ -1923,6 +2007,10 @@ int playerDamageSprite(int nSource, PLAYER *pPlayer, DAMAGE_TYPE nDamageType, in
             if (pPlayer->hasFlag&1) playerDropFlag(pPlayer, kItemFlagA);
             if (pPlayer->hasFlag&2) playerDropFlag(pPlayer, kItemFlagB);
         }
+        /* The kit as one pack at the body (droppack.h), with the weapon in
+         * hand and before the power-ups are cleared. */
+        if (dropPacksOn())
+            dropPackSpawn(pPlayer); /* code unit mp: loaded in a match */
         pPlayer->deathTime = 0;
         pPlayer->qavLoop = 0;
         pPlayer->curWeapon = kWeaponNone;

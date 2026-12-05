@@ -201,7 +201,7 @@ def core(m, usage, links=(), tileset=0, sprite_pool=SPRITE_POOL):
     head = struct.pack(
         ">4s11I5i8I16h3I", b"B64M", VERSION, at, FLAG_WIDE if wide else 0,
         len(bm.sectors), len(bm.walls), len(bm.sprites), sprite_pool,
-        h.visibility, h.parallaxtype, h.pskybits, tileset,
+        h.visibility & 0xFFFFFFFF, h.parallaxtype, h.pskybits, tileset,   # visibility: i32 in the file, read as one
         h.posx, h.posy, h.posz, h.ang, h.cursectnum,
         offsets[0], offsets[1], offsets[6], offsets[2], offsets[3], len(entries), offsets[4], len(tile_list),
         *sky[:16], offsets[5], len(links), polygons)

@@ -15,4 +15,13 @@ int store_pump(uint32_t budget_us);
 int32_t store_read(uint32_t slot, uint8_t *dst, uint32_t capacity);
 void store_test_cut(uint32_t operations);
 int store_test_corrupt(uint32_t slot, uint32_t offset);
+/* The settings copy (store slot B64_SAVE_SETTINGS, no payload): its info
+ * block when the mounted copy is intact (0), -1 none; and its write,
+ * pumped by store_pump. */
+int store_settings_info(uint8_t info[B64_SAVE_INFO_BYTES]);
+int store_settings_begin(const uint8_t info[B64_SAVE_INFO_BYTES]);
+/* The record in that info block (engine/save/save_settings.c): the
+ * contract of b64_save_settings, reading and writing. */
+int settings_read(uint32_t cart, uint8_t out[B64_SAVE_SETTINGS_BYTES]);
+int settings_write(uint32_t cart, const uint8_t data[B64_SAVE_SETTINGS_BYTES]);
 #endif

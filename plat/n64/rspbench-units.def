@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Test builds measuring a baked static-sector path (plat/n64/rspbench.c):
+# the bench and its overlays' images (copied to RDRAM by the bench) as a
+# code unit: they do not fit the resident image row.
+rspbench *plat/n64/rspbench.o *plat/n64/rsp_bake.o *plat/n64/rsp_bakeclip.o

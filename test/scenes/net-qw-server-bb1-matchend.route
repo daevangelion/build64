@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Online test server (docs/design/net-qw.md 11.2 map change): BloodBath on
+# BB1 with a 900-tick time limit, so the match ends (MATCHEND, then after
+# 10 s a new match and a map change, 8.2).
+scene net-qw-server-bb1-matchend
+start boot
+map bb1
+ticks 20000
+seed 0
+game blood play
+hash every 0
+match bloodbath 4 skill 2 monsters 0 weapons 2 items 1 respawn 0 ff 1 keys 0 time 900
+observe pools

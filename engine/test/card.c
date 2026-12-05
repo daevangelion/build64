@@ -8,6 +8,7 @@
 #include "b64/limits.h"
 #include "build_id.h"
 #include "engine/core/sys.h"
+#include "b64/net.h"
 static const char glyphs[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/:";
 static const uint16_t glyph[] = {
  31599,11415,29671,29647,23497,31183,31215,29257,31727,31695,
@@ -15,7 +16,7 @@ static const uint16_t glyph[] = {
  23469,18727,24429,24445,31599,31716,31609,31661,31183,29842,
  23407,23402,23421,23213,23186,29351,448,4772,1040
 };
-static void text(uint16_t *fb,int x,int y,const char *s,int scale,uint16_t color)
+void b64_card_text(uint16_t *fb,int x,int y,const char *s,int scale,uint16_t color)
 {
  for(;*s;++s,x+=4*scale) {
   char c=*s>='a' && *s<='z' ? (char)(*s-'a'+'A') : *s;
@@ -35,14 +36,14 @@ void b64_boot_card(uint16_t *p)
 {
  unsigned i; int pool; char line[64]; b64_mem_stats_t m;
  for(i=0;i<B64_WIDTH*B64_HEIGHT;++i)p[i]=0x0845u;
- text(p,16,12,"BUILD64",4,0x5fffu);
- text(p,16,42,"BUILD " B64_BUILD_ID,2,0xffffu);
- text(p,16,60,"POOL / USED BYTES",2,0xafffu);
+ b64_card_text(p,16,12,"BUILD64",4,0x5fffu);
+ b64_card_text(p,16,42,"BUILD " B64_BUILD_ID,2,0xffffu);
+ b64_card_text(p,16,60,"POOL / USED BYTES",2,0xafffu);
  for(pool=0;pool<B64_MEM_COUNT;++pool) {
   b64_mem_stats(pool,&m);
   b64_snprintf(line,sizeof(line),"%-10s %7lu",m.name,(unsigned long)m.used);
-  text(p,16,76+pool*9,line,1,0xffffu);
+  b64_card_text(p,16,76+pool*9,line,1,0xffffu);
  }
  b64_snprintf(line,sizeof(line),"ROUTE TICKS %lu",(unsigned long)b64_eng_state()->tick);
- text(p,16,214,line,2,0x5fffu);
+ b64_card_text(p,16,214,line,2,0x5fffu);
 }

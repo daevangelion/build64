@@ -774,6 +774,64 @@ static void test_passive(void)
  test_world_b();
 }
 
+/* The online client's reserved slots (build_net_*, net-qw.md 4.2.3-4.2.5):
+ * chains in entry-key order through set, move, clear and relink, the
+ * per-sector lists of non-passive sprites kept (status 77 is passive since
+ * test_passive), insertsprite handing out client slots only. */
+static void test_net(void)
+{
+ static uint32_t keys[12];
+ static uint8_t present[2];
+ int tail = 1, i;
+ tw_discipline = BUILD_LISTS_TAIL;
+ tw_world_new(8, 4, 0, 16, 4, TW_MINLINES);
+ initspritelists();
+ CHECK(insertsprite(3, 1) == 0 && insertsprite(3, 77) == 1 && insertsprite(3, 1) == 2 && insertsprite(5, 1) == 3 && insertsprite(3, 2) == 4);
+ for (i = 0; i < 12; ++i) keys[i] = (uint32_t)i;
+ build_net_reserve(12, keys);
+ CHECK(STAT(MAXSTATUS, 12, 13, 14, 15) && sprite[5].sectnum == -1 && sprite[5].statnum == MAXSTATUS);
+ CHECK(build_net_present(0) && build_net_present(4) && !build_net_present(5) && !build_net_present(12) && !build_net_present(-1));
+ CHECK(insertsprite(5, 1) == 12 && Numsprites == 6);
+ /* A key between members; a key above every member; one below the head. */
+ keys[7] = 1;
+ build_net_sprite_set(7, 3, 1);
+ CHECK(SECT(3, 0, 1, 7, 2, 4) && SIDE(3, 0, 7, 2, 4) && STAT(1, 0, 2, 3, 12, 7) && Numsprites == 7 && build_net_present(7));
+ keys[0] = 10;
+ build_net_sprite_set(0, 3, 1);
+ CHECK(SECT(3, 1, 7, 2, 4, 0) && SIDE(3, 7, 2, 4, 0) && STAT(1, 2, 3, 12, 7, 0) && Numsprites == 7);
+ keys[9] = 0;
+ build_net_sprite_set(9, 3, 2);
+ CHECK(SECT(3, 9, 1, 7, 2, 4, 0) && SIDE(3, 9, 7, 2, 4, 0) && STAT(2, 4, 9) && sprite[9].sectnum == 3 && sprite[9].statnum == 2);
+ /* A sector change: after the client slot, which counts as older. */
+ keys[9] = 20;
+ build_net_sprite_set(9, 5, 2);
+ CHECK(SECT(5, 3, 12, 9) && SIDE(5, 3, 12, 9) && SECT(3, 1, 7, 2, 4, 0) && SIDE(3, 7, 2, 4, 0));
+ /* A status change to a passive one, in place. */
+ build_net_sprite_set(2, 3, 77);
+ CHECK(SECT(3, 1, 7, 2, 4, 0) && SIDE(3, 7, 4, 0) && STAT(77, 1, 2));
+ build_net_sprite_set(2, 3, 1);
+ CHECK(SECT(3, 1, 7, 2, 4, 0) && SIDE(3, 7, 2, 4, 0));
+ build_net_sprite_clear(7);
+ CHECK(SECT(3, 1, 2, 4, 0) && SIDE(3, 2, 4, 0) && sprite[7].statnum == MAXSTATUS && sprite[7].sectnum == -1 && !build_net_present(7));
+ CHECK(Numsprites == 7);
+ build_net_sprite_clear(7);   /* absent already: nothing */
+ CHECK(Numsprites == 7 && STAT(MAXSTATUS, 13, 14, 15));
+ /* A join image: tables, present bits and keys written, then relinked. */
+ present[0] = 1u << 0 | 1u << 2 | 1u << 4; present[1] = 1u << (9 - 8);
+ keys[0] = 3; keys[2] = 1; keys[4] = 2; keys[9] = 0;
+ sprite[0].sectnum = 3; sprite[0].statnum = 1; sprite[2].sectnum = 5; sprite[2].statnum = 1;
+ sprite[4].sectnum = 3; sprite[4].statnum = 2; sprite[9].sectnum = 5; sprite[9].statnum = 2;
+ sprite[1].sectnum = 6; sprite[1].statnum = 4;   /* the server's values of an absent slot */
+ build_net_relink(present);
+ CHECK(SECT(3, 4, 0) && SECT(5, 9, 2) && STAT(1, 0, 2) && STAT(2, 4, 9) && SIDE(3, 4, 0) && SIDE(5, 9, 2));
+ CHECK(Numsprites == 4 && STAT(MAXSTATUS, 12, 13, 14, 15) && EMPTY_SECT(6) && headspritestat[4] == -1);
+ CHECK(sprite[1].statnum == MAXSTATUS && sprite[1].sectnum == -1 && sprite[12].statnum == MAXSTATUS && !build_net_present(1));
+ CHECK(insertsprite(6, 3) == 12 && SECT(6, 12) && Numsprites == 5);
+#if WORLD_VERIFY
+ for (i = 0; i < 8; ++i) world_side_check(i, CSTAT_SPRITE_BLOCK, "unit");
+#endif
+}
+
 int tw_unit_run(int32_t pool)
 {
  long real_checks, real_failures, detected;
@@ -790,6 +848,7 @@ int tw_unit_run(int32_t pool)
  if (!WORLD_STRICT) test_lenient();
  test_cells();
  test_passive();
+ test_net();
  real_checks = checks; real_failures = failures;
 
  /* Negative controls through the same checks: a wall moved by 64 units, a

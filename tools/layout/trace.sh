@@ -18,8 +18,8 @@
 # TRACE_START (default b64_render_frame: the measured frame) to that of
 # TRACE_STOP (default b64_tiles_stats).
 # Env: LAYOUT_ARES, LAYOUT_PACKS, LAYOUT_PLAY_SNAP, LAYOUT_SPLIT_PACK as
-# hotld.sh; MEASURE_PACK, MEASURE_REF as measure.sh; TRACE_REPORT=0 skips
-# misses.py.
+# hotld.sh; MEASURE_PACK, MEASURE_REF (required by camp: and tick: specs,
+# no defaults) as measure.sh; TRACE_REPORT=0 skips misses.py.
 set -euo pipefail
 work=${B64_WORK:-$HOME/work/build64}
 [[ $# -ge 3 ]] || { echo "usage: trace.sh TREE OUT SPEC..." >&2; exit 2; }
@@ -31,19 +31,31 @@ case "$OUT/" in "$TREE"/*) echo "trace: OUT must be outside the tree" >&2; exit 
 ARES=${LAYOUT_ARES:-$work/ares-trace/build/desktop-ui/ares}
 PACKS=${LAYOUT_PACKS:-$OUT/packs}
 SNAP=${LAYOUT_PLAY_SNAP:-$work/content/layout/t2070.snap}
-SPLIT_PACK=${LAYOUT_SPLIT_PACK:-$work/builds/MpEngine/packs/campaign.pack}
+SPLIT_PACK=${LAYOUT_SPLIT_PACK:-${MEASURE_PACK:-}}
 NM=${N64_GCCPREFIX:-$HOME/sdks/mips64-toolchain}/bin/mips64-elf-nm
 export TMPDIR=$OUT/t
 mkdir -p "$PACKS" "$TMPDIR"
 addr() { $NM "$1" | awk -v s=$2 '$3==s{print substr($1,length($1)-7)}'; }
+need() {
+ [[ -n $2 ]] && test "$3" "$2" && return 0
+ echo "trace: set $1 to $4 (now '$2'; tools/layout/README.md, \"The campaign pack and host reference\")" >&2
+ exit 2
+}
+for spec in "$@"; do
+ case ${spec%%:*} in
+  camp|tick) need MEASURE_PACK "${MEASURE_PACK:-}" -f "the campaign pack file"
+   need MEASURE_REF "${MEASURE_REF:-}" -d "the campaign host reference directory (blood-host/camp of make blood-camp)" ;;
+  split) need LAYOUT_SPLIT_PACK "$SPLIT_PACK" -f "a pack file holding the BloodBath maps (default MEASURE_PACK)" ;;
+ esac
+done
 camp() {
  (cd "$TREE" && env -u MAKEFLAGS -u ROUTE_PAD -u SCENE -u B64_PACK -u B64_GAME "$@" BUILD_DIR="$OUT/camp" B64_EVIDENCE="$OUT/camp/ev" \
   test/run/campaign.sh --ares --cart-jobs 1 --host-jobs 2 --maps "$map" --cart-ticks "$ticks" \
-  --pack "${MEASURE_PACK:-$work/builds/Integrator/packs/campaign3.pack}" \
-  --reference "${MEASURE_REF:-$work/builds/CampaignScenes/smoke9/blood/blood-host/camp}" >"$OUT/camp-$map.log" 2>&1) || true
+  --pack "$MEASURE_PACK" --reference "$MEASURE_REF" >"$OUT/camp-$map.log" 2>&1) || true
 }
 for spec in "$@"; do
  IFS=: read -r kind name frames <<<"$spec"
+ clog=
  x=$OUT/x-$name-${frames//,/-}.bin; [[ $kind == tick ]] && x=$OUT/x-tick-$name-${frames//,/-}.bin
  rm -f "$x"
  if [[ $kind == posed ]]; then
@@ -75,6 +87,7 @@ for spec in "$@"; do
   elf=$OUT/camp/base-0/build64.elf
   [[ -f $elf ]] || { ticks=2; camp; }
   [[ -f $elf ]] || { echo "trace: no campaign build (see $OUT/camp-$map.log)" >&2; exit 1; }
+  clog=$OUT/camp-$map.log
   ticks=$(( ${frames##*,} + 2 ))
   start=${TRACE_START:-b64_render_frame} stop=${TRACE_STOP:-b64_tiles_stats}
   [[ $kind == tick ]] && start=game_tick stop=b64_render_frame
@@ -83,7 +96,8 @@ for spec in "$@"; do
   map=$OUT/camp/base-0/build64.map log=$OUT/camp/scenes/ares/camp-$name/engine.log
   cp "$elf" "${x%.bin}.elf"
  fi
- [[ -s $x ]] || { echo "trace: no trace for $spec" >&2; exit 1; }
+ [[ -s $x ]] || { echo "trace: no trace for $spec${clog:+ (see $clog$(grep -a -m1 -o 'size_gate OVER pool=image resident=[0-9]*' "$clog" |
+  sed 's/^/: the tree'"'"'s hot.ld links the campaign build /'))}" >&2; exit 1; }
  [[ $kind == posed ]] && map=$OUT/b/$name/build64.map
  [[ ${TRACE_REPORT:-1} == 1 ]] || { echo "$spec: $(stat -c %s "$x") B"; continue; }
  python3 "$HERE/misses.py" "$map" "$elf" "$x" --log "$log" --sets >"${x%.bin}.txt"

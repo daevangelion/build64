@@ -3,7 +3,7 @@
 # Text/rodata object selectors; writable state remains resident.
 # The boot code (engine/code/boot.h): run by its resident entry points
 # (code_run) during boot only.
-init *engine/code/init.o *engine/res/init_*.o *engine/world/init_*.o
+init *engine/code/init.o *engine/res/init_*.o *engine/world/init_*.o *engine/test/init_*.o *engine/snd/init_*.o *engine/ui/init_*.o
 test *engine/code/test.o
 # The front end (engine/ui/front_*.c) and the save store and codec
 # (engine/save/save_*.c, the cart medium plat/n64/save.c): loaded by
@@ -20,3 +20,12 @@ split *engine/render/views.o *engine/test/split.o *engine/ui/split.o
 # unloaded before the game's map start; it binds the world tables
 # (engine/world/mapload_*.c).
 mapload *engine/res/mapload_*.o *engine/world/mapload_*.o
+# The online link (include/b64/net.h, docs/design/net.md): its frames, the
+# cart's SummerCart64 transport, the milestone client scene, the QW client
+# (docs/design/net-qw.md) and the game's online entry points (game_set_mode,
+# game_net_*: the game's net.o, reached only through them, so resident code
+# never calls them directly; docs/design/net.md 8); resident entry points
+# in engine/net/net.c. The game's object is anchored at the build's cart/
+# tree: a bare *game/*/net.o also took engine/net/net.o (resident) whenever
+# BUILD_DIR had a directory named game (tools/layout/hotld.sh's OUT/game).
+net *engine/net/net_*.o *engine/net/qw_*.o *engine/world/net_*.o *plat/n64/net.o */cart/game/*/net.o

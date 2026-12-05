@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: MIT
+# DROP PACKS through the front end (docs/specs/blood-droppack.md 2): the
+# MULTIPLAYER screen set to BloodBath of two, UP from GAME wraps to START,
+# then TIME LIMIT, FRAG LIMIT, DROP PACKS, RIGHT turns it ON; DOWN to START
+# (the settings record written: DROP PACKS changed), joined and started:
+# the match has drop_packs=1. Run twice on one B64_SAVE_FILE, the second
+# run's MULTIPLAYER screen opens with DROP PACKS ON (shot mp-drop-open-2;
+# the second run writes nothing).
+# B64_GAME=blood, a --game --ui pack holding e1m1 and bb1, a fresh
+# B64_SAVE_FILE for the first run.
+scene mp-menu-drop
+start boot
+map e1m1
+ticks 220
+seed 0
+game blood front
+pads 3
+observe pools
+observe log '(?s)^play: match mode=2 players=2 .* drop_packs=1\n'
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x0400 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x0400 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x0400 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x8000 0 0
+at 54 pad 0x0000 0 0
+at 60 pad 0x0100 0 0
+at 62 pad 0x0000 0 0
+at 66 shot mp-drop-open
+at 68 pad 0x0800 0 0
+at 70 pad 0x0000 0 0
+at 76 pad 0x0800 0 0
+at 78 pad 0x0000 0 0
+at 84 pad 0x0800 0 0
+at 86 pad 0x0000 0 0
+at 92 pad 0x0800 0 0
+at 94 pad 0x0000 0 0
+at 100 pad 0x0100 0 0
+at 102 pad 0x0000 0 0
+at 108 shot mp-drop-on
+at 110 pad 0x0400 0 0
+at 112 pad 0x0000 0 0
+at 118 pad 0x0400 0 0
+at 120 pad 0x0000 0 0
+at 126 pad 0x0400 0 0
+at 128 pad 0x0000 0 0
+at 134 pad 0x8000 0 0
+at 136 pad 0x0000 0 0
+at 150 pad 0x8000 0 0
+at 152 pad 0x0000 0 0
+at 200 shot bloodbath2-drop-play

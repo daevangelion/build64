@@ -35,10 +35,34 @@ with tempfile.TemporaryDirectory(prefix="routec-", dir=os.environ["TMPDIR"]) as 
             continue
         path.write_text(good + f"probe {name}\n")
         assert struct.unpack_from(">I", routec.parse(path)[1], 28)[0] == number
+    # The retired probe net (9) and a map-less scene above 600 ticks are refused.
+    for bad in (good + "probe net\n", good.replace("ticks 8", "ticks 601")):
+        path.write_text(bad)
+        try:
+            routec.parse(path)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("probe net or too many ticks escaped")
     path.write_text(good + "map e1m1\n")
     mapped, mapped_data = routec.parse(path)
     assert mapped["map"] == "e1m1" and mapped_data[32:64] == b"e1m1".ljust(32, b"\0")
     assert struct.unpack_from(">I", mapped_data, 24)[0] == zlib.crc32(mapped_data[32:])
+    # Pose flags: 1 shot, 2 TEXTURES SHARP (`sharp` after the pose's operands).
+    posed = good.replace("at 0 pad 1 16 -16\n", "") + "map e1m1\nat 0 pose 1 2 3 0 0 4 shot a\nat 2 pose 1 2 3 0 0 4 shot b sharp\n" \
+        "at 4 pose 1 2 3 0 0 4 sharp\n"
+    path.write_text(posed)
+    meta, data = routec.parse(path)
+    assert [q["sharp"] for q in meta["poses"]] == [False, True, True]
+    flags = [struct.unpack_from(">H", data, 64 + 32 * i + 26)[0] for i in range(3)]
+    assert flags == [1, 3, 2], flags
+    path.write_text(posed.replace("shot b sharp", "shot b sharp sharp"))
+    try:
+        routec.parse(path)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a pose with two flags words escaped")
     for bad in cases:
         path.write_text(bad)
         try:
@@ -204,6 +228,17 @@ with tempfile.TemporaryDirectory(prefix="routec-", dir=os.environ["TMPDIR"]) as 
         if ok:
             text = header.read_text()
             assert text.count(",") == pad - 1 and f"b64_route_blob_size = {size}u;" in text
+    # --head-only: a game scene embeds its 64-byte header and 32-byte game block, the ROM file the whole route;
+    # a scene without a game block is refused.
+    run = subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("routec.py")), str(path), "--header",
+                          "--head-only", "-o", str(header)], capture_output=True, text=True)
+    whole = routec.parse(path)[1]
+    assert run.returncode == 0 and "b64_route_blob_size = 96u;" in header.read_text() and \
+        header.with_name(header.name + ".bin").read_bytes() == whole.ljust((len(whole) + 1) & ~1, b"\0"), run.stderr
+    path.write_text(good)
+    run = subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("routec.py")), str(path), "--header",
+                          "--head-only", "-o", str(header)], capture_output=True, text=True)
+    assert run.returncode != 0 and "not a game scene" in run.stderr, "--head-only took a scene without a game block"
     script.write_text("3 0 0 0 0 0 0 0 0 0 0 0\n3 2048 -2048 -65536 7 1 0 1 0 1 12 1\n5 1 0 0 0 0 1 0 1 0 0 0\n")
     game_cases = [trace + "at 0 pad 1 0 0\n", trace.replace("map e1m1\n", ""), trace + trace.splitlines()[-1] + "\n",
                   trace.replace("game test", "game Test"), trace.replace("game test", "game " + "a" * 16),
@@ -235,6 +270,10 @@ with tempfile.TemporaryDirectory(prefix="routec-", dir=os.environ["TMPDIR"]) as 
     assert struct.unpack_from(">20I", data, 96) == (2, 2, 0, 0, 3, 0, 0, 0, 0, 1, 0, 20, 0, 3, 3, 1, 0, 0, 0, 0)
     assert len(data) == 64 + 32 + 80 + 4 * 24
     assert struct.unpack_from(">IhhiiIB3x", data, 176 + 3 * 24) == (8, 0, 2048, 0, 0, 4, 0)
+    # drop_packs: match block word 18
+    path.write_text(duo.replace("frags 20", "frags 20 drop_packs 1"))
+    meta, data = routec.parse(path)
+    assert struct.unpack_from(">20I", data, 96)[18:] == (1, 0) and meta["match"][:13] == [2, 2, 0, 0, 3, 0, 0, 0, 0, 1, 0, 20, 0]
     quad = play.replace("at 0 pad 1 2 3\nat 5 pad 0 0 0\n", "") + "match coop 4 monsters 1\nat 1 shot one\n" \
         "at 0 pad 1 2 3\nat 0 pad 4 5 6 port 3\nat 2 pad 7 0 0 port 1\n"
     path.write_text(quad)
@@ -250,6 +289,7 @@ with tempfile.TemporaryDirectory(prefix="routec-", dir=os.environ["TMPDIR"]) as 
     assert struct.unpack_from(">20I", data, 96)[:13] == (0,) * 13
     match_cases = [duo.replace(f"input 1 {second}\n", ""), duo + f"input 2 {second}\n", duo.replace("bloodbath", "deathmatch"),
                    duo.replace("skill 3", "skill 5"), duo.replace("frags 20", "frags 20 frags 2"), duo + "session 2\n",
+                   duo.replace("frags 20", "frags 20 drop_packs 2"),
                    duo.replace("match bloodbath 2", "match bloodbath 5"), quad + "pads 7\n",
                    quad.replace("port 3", "port 4"), play + "at 5 pad 0 0 0 port 1\n", trace + "pads 3\n",
                    front + "match coop 2\n", quad.replace("at 2 pad 7 0 0 port 1", "at 0 pad 7 0 0 port 1")]

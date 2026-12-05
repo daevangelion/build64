@@ -238,6 +238,9 @@ void actExplodeSprite(spritetype *pSprite);
 void actActivateGibObject(spritetype *pSprite, XSPRITE *pXSprite);
 bool IsUnderWater(spritetype *pSprite);
 void actProcessSprites(void);
+/* One dude's step of actProcessSprites' second dude loop (conveyor, drag,
+ * MoveDude); a player's prediction runs it too. */
+void actMoveDudeStep(spritetype *pSprite);
 /* The reference overloads actSpawnSprite:
  *   actSpawnSprite(nSector, x, y, z, nStat, a6) -> actSpawnSprite
  *   actSpawnSprite(pSource, nStat)              -> actSpawnSpriteFrom */

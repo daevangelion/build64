@@ -210,7 +210,10 @@ void LifeLeechOperate(spritetype *pSprite, XSPRITE *pXSprite, EVENT event)
     case kCmdSpritePush:
     {
         int nPlayer = pXSprite->data4;
-        if (nPlayer >= 0 && nPlayer < gNetPlayers)
+        /* The reference tests nPlayer < gNetPlayers, which assumes players
+         * 0..gNetPlayers-1; online a slot can be empty (D26), so the test is
+         * the slot's (the same in local play). */
+        if (playerSlotActive(nPlayer))
         {
             PLAYER *pPlayer = &gPlayer[nPlayer];
             if (pPlayer->pXSprite->health > 0)
@@ -692,7 +695,9 @@ void OperateWall(int nWall, XWALL *pXWall, EVENT event) {
                 if (pXWall->state) {
                     CGibVelocity vel = { 100, 100, 250 };
                     int nType = ClipRange(pXWall->data, 0, 31);
-                    if (nType > 0)
+                    /* Port: gib lists 0..30; the reference reads past
+                     * the table for 31 (no stock wall has it). */
+                    if (nType > 0 && nType < kGibMax)
                         GibWall(nWall, (GIBTYPE)nType, &vel);
                 }
             }
@@ -1620,10 +1625,11 @@ UNIT_CODE(gstart) void InitPath(unsigned int nSector, XSECTOR *pXSector)
     }
     
     if (nSprite < 0) {
-        //ThrowError("Unable to find path marker with id #%d", nId);
-        viewSetSystemMessage("Unable to find path marker with id #%d for path sector #%d", nId, nSector);
-        return;
-        
+        /* Port: the reference shows a message and goes on with the
+         * sector's stale marker0, a sprite number from the file that
+         * OperatePath and PathBusy use (custom maps, CUSTOMMAPS.md 3.4):
+         * the map is refused instead. */
+        ThrowError("Unable to find path marker with id #%d for path sector #%d", nId, nSector);
     }
 
     pXSector->marker0 = nSprite;
@@ -2005,6 +2011,39 @@ UNIT_CODE(gstart) void setBaseSpriteSect(int nSect)
     }
 }
 
+/* Port (custom maps, CUSTOMMAPS.md 3.4): the sprite a sector's marker
+ * field names must be a marker of the right type that this sector owns
+ * (PropagateMarkerReferences); a sector without one keeps the file's
+ * stale value, which the slide, rotation and teleport code would use as a
+ * sprite number. Every stock sector has its markers: the map is refused
+ * otherwise. */
+static UNIT_CODE(gstart) void trCheckMarker(int nSector, unsigned int nSprite, int nType)
+{
+    if (nSprite >= (unsigned int)kMaxSprites || sprite[nSprite].statnum != kStatMarker || sprite[nSprite].owner != nSector
+        || sprite[nSprite].type != nType)
+        ThrowError("Map sector %d (type %d) has no marker of type %d", nSector, sector[nSector].type, nType);
+}
+
+static UNIT_CODE(gstart) void trCheckMarkers(int nSector, const XSECTOR *pXSector)
+{
+    switch (sector[nSector].type)
+    {
+    case kSectorSlideMarked:
+    case kSectorSlide:
+        trCheckMarker(nSector, pXSector->marker0, kMarkerOff);
+        trCheckMarker(nSector, pXSector->marker1, kMarkerOn);
+        break;
+    case kSectorRotateStep:
+    case kSectorRotateMarked:
+    case kSectorRotate:
+        trCheckMarker(nSector, pXSector->marker0, kMarkerAxis);
+        break;
+    case kSectorTeleport:
+        trCheckMarker(nSector, pXSector->marker0, kMarkerWarpDest);
+        break;
+    }
+}
+
 UNIT_CODE(gstart) void trInit(void)
 {
     gBusyCount = 0;
@@ -2047,6 +2086,7 @@ UNIT_CODE(gstart) void trInit(void)
         {
             dassert(nXSector < kMaxXSectors);
             XSECTOR* pXSector = &xsector[nXSector];
+            trCheckMarkers(i, pXSector);
             if (pXSector->state)
                 pXSector->busy = 65536;
             switch (pSector->type) {
