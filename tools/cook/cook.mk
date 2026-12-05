@@ -14,12 +14,14 @@ B64_EVIDENCE ?= $(B64_WORK)/evidence/m0/cook
 # of BUILD_DIR's ROM (B64_GAME=blood, a B64_PACK): every map of its pack
 # started on the same build's host in single player and in a match, the
 # online client's rows, then the negative control on the map with the
-# largest need; the rows in BUILD_DIR/codefit.json.
-codefit: host
+# largest need; the rows in BUILD_DIR/codefit.json. It makes its scratch
+# directory in TMPDIR, so TMPDIR must exist (order-only, as for `unit`).
+codefit: host | $(TMPDIR)
 	$(PYTHON) -m tools.cook.codefit --host $(BUILD_DIR)/host/b64-host --rom $(BUILD_DIR)/build64.z64 \
 	 --jobs 4 --report $(BUILD_DIR)/codefit.json
 
-cook-test:
+# The cook's tests make their scratch directories in TMPDIR (order-only).
+cook-test: | $(TMPDIR)
 	$(PYTHON) -m unittest discover -s tools/cook/tests -t .
 
 cook-inventory:
