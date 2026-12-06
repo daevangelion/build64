@@ -243,6 +243,15 @@ fixed order so neighbours get the same points.
   constant depth across the view axis, so the RDP's interpolation is
   affine (M6 Picture: CP09's stars were in the wrong places on the
   cylinder). Type 1 (one map) is drawn as type 2.
+  Shadow Warrior's large skies (`n64-tiles.md` 2, pieces of 4 or 8 rows)
+  are cut into strips a few pixels tall: in perspective, with the depth
+  changing along them, the RDP put their texels up to 8 pixels sideways
+  (a different amount per strip; `$BULLET`'s night sky in shreds on ares,
+  the host exact). Each of their polygons is moved along its rays to its
+  nearest corner's depth, so it is drawn affine on both back ends; the
+  steps then follow the screen (long near the view axis, short towards
+  the edges, about 9 across it), keeping the texel column within a pixel
+  of the angle's (`sky.c` `large_sky`).
 
 ## 3. Linked surfaces (room over room) and mirrors
 

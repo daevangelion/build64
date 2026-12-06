@@ -104,6 +104,7 @@ int tw_load_harness_world(const char *path)
 /* ---- fixtures/snap binary snapshot (little endian; host test only) ---- */
 static int32_t le32(const uint8_t *p) { return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24)); }
 static int16_t le16(const uint8_t *p) { return (int16_t)(p[0] | (p[1] << 8)); }
+int tw_snap_sw;
 
 int tw_load_snap(const char *path)
 {
@@ -136,6 +137,7 @@ int tw_load_snap(const char *path)
  build_walls_moved();
  memcpy(sprite, at, 44u * (size_t)pool); at += 44u * (size_t)pool;
  for (i = 0; i <= sectors; ++i) headspritesect[i] = le16(at + 2 * i);
+ if (tw_snap_sw) headspritesect[sectors] = le16(at + 2 * maxsectors);
  at += 2u * (size_t)(maxsectors + 1);
  for (i = 0; i <= MAXSTATUS; ++i) headspritestat[i] = le16(at + 2 * i);
  at += 2u * (size_t)(maxstatus + 1);
@@ -153,6 +155,8 @@ int tw_load_snap(const char *path)
   picanm[i].num = at[6]; picanm[i].sf = at[7];
  }
  Numsprites = live;
+ if (tw_snap_sw)
+  for (i = 0; i < pool; ++i) if (sprite[i].statnum == MAXSTATUS && sprite[i].sectnum == maxsectors) sprite[i].sectnum = (int16_t)sectors;
  free(data);
  build_sprites_restored(); /* the lists were written here */
  return 0;

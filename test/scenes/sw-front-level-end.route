@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+# The level-end probe (include/b64/route.h B64_PROBE_LEVEL_END, test
+# builds) on Shadow Warrior: the logo and the intro ended by START, title,
+# new game (episode 1, default skill: its voice, then the loading screen),
+# $BULLET played until the probe ends the level after game tick 100 (2.5 s
+# at 40 Hz), the end-of-level screen, A: the figure's move, then the title.
+# Run with a pack of `tools.cook.shadow.cart --ui`:
+#   B64_TEST=1 B64_GAME=sw B64_PACK=<pack> BUILD_DIR=<dir>
+#   test/run/scene.py --host test/scenes/sw-front-level-end.route
+scene sw-front-level-end
+start boot
+map $bullet
+ticks 408
+seed 0
+game sw front
+probe level-end
+observe pools
+observe log '^ui: probe level-end after game tick 100$'
+at 8 pad 0x1000 0 0
+at 10 pad 0x0000 0 0
+at 14 pad 0x1000 0 0
+at 16 pad 0x0000 0 0
+at 28 pad 0x1000 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 41 shot episode-menu
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x8000 0 0
+at 54 pad 0x0000 0 0
+at 134 shot loading
+at 308 shot level-end
+at 318 pad 0x8000 0 0
+at 320 pad 0x0000 0 0
+at 338 shot level-end-move
+at 403 shot title

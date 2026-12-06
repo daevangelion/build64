@@ -163,7 +163,7 @@ void PreCacheSoundList(short table[], int num);
 void PreCacheTable(short table[], int num);
 VOID PreCacheGhost(VOID);
 
-void
+UNIT_CODE(gstart) void
 SetupPreCache(void)
     {
     if (PreCaching)
@@ -402,7 +402,7 @@ VOID PreCachePachinko(VOID)
     PreCacheSoundList(Pachinko_SCTable, SIZ(Pachinko_SCTable));
     }
 
-void PreCacheSoundList(short table[], int num)
+UNIT_CODE(gstart) void PreCacheSoundList(short table[], int num)
     {
     short j;
 
@@ -423,7 +423,7 @@ PreCacheTable(short table[], int num)
         }
     }
 
-void
+UNIT_CODE(gstart) void
 PreCacheRange(short start_pic, short end_pic)
     {
     short j;
@@ -496,7 +496,7 @@ PreCacheActor(VOID)
     int i;
     short pic;
 
-    for (i=0; i < MAXSPRITES; i++)
+    for (i=0; i < build_spritepool; i++) // b64: the pool, below MAXSPRITES
         {
         if (sprite[i].statnum >= MAXSTATUS)
             continue;
@@ -645,7 +645,7 @@ void DoTheCache(void)
     strcpy(CacheLastLevel, LevelName);
     }
 
-void
+UNIT_CODE(gstart) void
 precache(void)
     {
     int i;
@@ -714,7 +714,7 @@ precache(void)
             }
         }
 
-    for (sp = sprite; sp < &sprite[MAXSPRITES]; sp++)
+    for (sp = sprite; sp < &sprite[build_spritepool]; sp++) // b64: the pool, below MAXSPRITES
         {
         if (sp->statnum < MAXSTATUS)
             {

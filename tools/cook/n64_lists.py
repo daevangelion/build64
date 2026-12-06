@@ -4,18 +4,28 @@ one pack section per map, id 0x4000 + the map's index in the map directory.
 
 Which sectors: the conservative rule B of the static split, from the map
 data (no motion field of src-map.md 8.4, 9.3, 9.5; no point carried or
-moved by a marker). The lists themselves are the engine's own bake: the
-engine is built for the host with BAKE_COOK=1 against a pack holding the
-maps (the cook's pack without the lists sections), and its host binary
-loads each map and writes every rule-B sector's lists with the hashes the
-cart checks (engine/render/bake_unit.c, B64_BAKE_DUMP). This module turns
-those into sections: per sector the lists compressed with the pack's LZ
-(tools/restab/lz.py), in the map's flood order from its start sector.
+moved by a marker); for Shadow Warrior rule S (docs/specs/sw-static.md,
+tools/cook/shadow/static.py) in the same two bits. The lists themselves
+are the engine's own bake: the engine is built for the host with
+BAKE_COOK=1 against a pack holding the maps (the cook's pack without the
+lists sections), and its host binary loads each map and writes every
+listed sector's lists with the hashes the cart checks
+(engine/render/bake_unit.c, B64_BAKE_DUMP). Blood's maps are loaded by the
+game (B64_GAME=blood: the world it starts); Shadow Warrior's by the engine
+alone (no game linked: the cooked map; the few listed sectors whose
+pictures the game's map start changes have their lists dropped by the
+cart's key check, docs/formats/sizing-sw.md 2). This
+module turns those into sections: per sector the lists compressed with the
+pack's LZ (tools/restab/lz.py), in the map's flood order from its start
+sector.
 
     python3 -m tools.cook.n64_lists --ruleb-header OUT.h MAP...
+    python3 -m tools.cook.n64_lists --ruleb-header OUT.h --sw sw|td|wt
 
-writes the rule-B table the host build compiles (engine/render/module.mk,
-BAKE_COOK=1). tools/cook/n64_pack.py --lists cooks the sections."""
+writes the rule table the host build compiles (engine/render/module.mk,
+BAKE_COOK=1; with --sw every map of that Shadow Warrior cart, BAKE_SW=).
+tools/cook/n64_pack.py --lists and tools/cook/shadow/cart.py --lists cook
+the sections."""
 import argparse
 import collections
 import importlib.util
@@ -67,17 +77,21 @@ def rule_b(bm):
     return bake, still
 
 
-def ruleb_header(maps):
-    """The C header of the rule-B tables of `maps` [(name, BloodMap)]: per map
+def ruleb_header(maps, rule=rule_b):
+    """The C header of the rule tables of `maps` [(name, map)] (a BloodMap,
+    or the shape shadow/cart.map_view gives, with `rule` its rule): per map
     its sector and wall counts and start position (the host build finds the
     loaded map's entry by them), then two bits per sector (0 may be baked,
     1 heights never move)."""
-    rows, bits, total = [], bytearray(), 0
+    rows, bits, total, keys = [], bytearray(), 0, {}
     for name, bm in maps:
-        bake, still = rule_b(bm)
+        bake, still = rule(bm)
         packed = bytearray((len(bake) + 3) // 4)
         for i, (b, s) in enumerate(zip(bake, still)):
             packed[i >> 2] |= (int(b) | int(s) << 1) << ((i & 3) * 2)
+        key = (len(bake), len(bm.map.walls), bm.header.posx, bm.header.posy)
+        if keys.setdefault(key, bytes(packed)) != bytes(packed):
+            raise ValueError(f"lists: {name}: another map has its counts and start with other bits")
         rows.append((name, len(bake), len(bm.map.walls), bm.header.posx, bm.header.posy, total, sum(bake), sum(still)))
         bits += packed
         total += len(packed)
@@ -184,16 +198,17 @@ def section(bm, dump, pool=None):
     return bytes(body), {"sectors": len(sectors), "raw": raw, "stored": stored, "bytes": len(body)}
 
 
-def _host_build(pack, names, root, work, jobs):
+def _host_build(pack, names, root, work, jobs, sw=None):
     """The engine's host binary with the cook's bake (BAKE_COOK=1) for `pack`.
     The build's generators run in the cook's interpreter (the rule-B header
-    needs numpy, which the system's python3 may lack), and the rule-B header
-    reads the maps from the cook's data extract `root` (B64_DATA)."""
-    env = dict(os.environ, TMPDIR=str(work / "tmp"), B64_DATA=str(root))
+    needs numpy, which the system's python3 may lack), and the rule header
+    reads the maps from the cook's data extract `root` (B64_DATA; with `sw`,
+    the Shadow Warrior cart's, B64_SW_DATA, and no game linked)."""
+    env = dict(os.environ, TMPDIR=str(work / "tmp"), **{"B64_SW_DATA" if sw else "B64_DATA": str(root)})
     (work / "tmp").mkdir(parents=True, exist_ok=True)
+    which = ["BAKE_SW=" + sw, "B64_GAME="] if sw else [f"BAKE_MAPS={' '.join(names)}", "B64_GAME=blood"]
     cmd = ["make", "-C", str(ROOT), f"-j{jobs}", "host", f"BUILD_DIR={work / 'build'}", "B64_BAKE=1", "BAKE_COOK=1",
-           f"BAKE_MAPS={' '.join(names)}", "B64_GAME=blood", "B64_TEST=0", f"B64_PACK={pack}",
-           f"PYTHON={sys.executable}"]
+           *which, "B64_TEST=0", f"B64_PACK={pack}", f"PYTHON={sys.executable}"]
     run = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if run.returncode:
         raise ValueError("lists: the host build failed:\n" + run.stdout[-4000:])
@@ -202,9 +217,10 @@ def _host_build(pack, names, root, work, jobs):
 
 def _host_dump(args):
     host, rom, work, name = args
-    route = work / f"{name}.route"
-    route.write_text(f"# SPDX-License-Identifier: MIT\nscene lists-{name}\nstart boot\nmap {name}\nticks 1\nseed 1\nobserve pools\n")
-    rbc, out, log = work / f"{name}.rbc", work / f"{name}.bin", work / f"{name}.log"
+    stem = name.replace("$", "_")
+    route = work / f"{stem}.route"
+    route.write_text(f"# SPDX-License-Identifier: MIT\nscene lists-{stem}\nstart boot\nmap {name}\nticks 1\nseed 1\nobserve pools\n")
+    rbc, out, log = work / f"{stem}.rbc", work / f"{stem}.bin", work / f"{stem}.log"
     subprocess.run([sys.executable, str(ROOT / "tools/routec/routec.py"), str(route), "-o", str(rbc)], check=True,
                    stdout=subprocess.DEVNULL)
     env = dict(os.environ, B64_BAKE_DUMP=str(out))
@@ -217,11 +233,13 @@ def _host_dump(args):
     return name, out.read_bytes(), line
 
 
-def sections(pack, maps, root, work, jobs=None):
+def sections(pack, maps, root, work, jobs=None, sw=None):
     """{section id: bytes} and the report of the lists of `maps` [(index in
-    the map directory, name, BloodMap)] of the data extract `root`, baked by
-    the engine's host build against `pack` (bytes: the cook's pack without
-    them) in `work` (a scratch directory, removed afterwards)."""
+    the map directory, name, map)] of the data extract `root`, baked by the
+    engine's host build against `pack` (bytes: the cook's pack without them)
+    in `work` (a scratch directory, removed afterwards). sw: the Shadow
+    Warrior cart (sw, td, wt) whose maps these are (rule S, no game), else
+    Blood's (rule B, the game linked)."""
     jobs = jobs or os.cpu_count() or 4
     work = pathlib.Path(work)
     if work.exists():
@@ -230,7 +248,7 @@ def sections(pack, maps, root, work, jobs=None):
     try:
         path = work / "base.pack"
         path.write_bytes(pack)
-        host, rom = _host_build(path, [name for _, name, _ in maps], root, work, jobs)
+        host, rom = _host_build(path, [name for _, name, _ in maps], root, work, jobs, sw)
         with multiprocessing.Pool(jobs) as pool:
             dumps = {name: (data, line) for name, data, line in
                      pool.map(_host_dump, [(host, rom, work, name) for _, name, _ in maps])}
@@ -248,11 +266,21 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ruleb-header", type=pathlib.Path, required=True, metavar="OUT")
     ap.add_argument("--data", type=pathlib.Path, default=pathlib.Path(os.environ.get("B64_DATA", DATA)))
-    ap.add_argument("maps", nargs="+")
+    ap.add_argument("--sw", choices=("sw", "td", "wt"), help="every map of this Shadow Warrior cart, by rule S "
+                    "(data: $B64_SW_DATA, else the default Shadow Warrior extract)")
+    ap.add_argument("maps", nargs="*")
     ns = ap.parse_args(argv)
-    from .blood.source import Extract
-    extract = Extract(ns.data)
-    text = ruleb_header([(name, blood_map.load(extract, name)) for name in ns.maps])
+    if bool(ns.sw) == bool(ns.maps):
+        ap.error("name Blood maps or one Shadow Warrior cart (--sw)")
+    if ns.sw:
+        from .shadow import cart, source, static
+        data = source.Data(pathlib.Path(os.environ.get("B64_SW_DATA", source.DATA)))
+        text = ruleb_header([(cart.map_name(n), cart.map_view(data.map(ns.sw, n))) for n in data.map_names(ns.sw)],
+                            static.rule_bits)
+    else:
+        from .blood.source import Extract
+        extract = Extract(ns.data)
+        text = ruleb_header([(name, blood_map.load(extract, name)) for name in ns.maps])
     if not ns.ruleb_header.exists() or ns.ruleb_header.read_text() != text:
         ns.ruleb_header.parent.mkdir(parents=True, exist_ok=True)
         ns.ruleb_header.write_text(text)

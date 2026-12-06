@@ -15,7 +15,10 @@ B64_SOURCES += $(WORLD_SOURCES)
 #                 the data extract at run time; the texel query sweeps every
 #                 texel of both ART sets through the cooked masks
 #                 (tools/cook/n64_masks.py, docs/formats/n64-masks.md)
+#   world-replay-sw  replays Shadow Warrior's probe sets (docs/specs/sw-sim.md
+#                 3.1) in BUILD_VARIANT_SW, then its negative controls
 WORLD_FIXTURES ?= $(B64_WORK)/fixtures
+WORLD_SW_FIXTURES ?= $(B64_WORK)/fixtures/sw/sim
 WORLD_DATA ?= $(B64_WORK)/data/blood
 WORLD_REPLAY_ARGS ?=
 WORLD_TEST_DIR := $(BUILD_DIR)/world-test
@@ -24,7 +27,7 @@ WORLD_TEST_COMMON := engine/world/test/support.c engine/world/test/host.c $(WORL
 WORLD_TEST_DEPS := $(WORLD_TEST_COMMON) engine/world/wintern.h engine/world/test/support.h \
  engine/world/test/art.c engine/world/test/synth.h include/b64/build.h include/b64/eng.h
 B64_UNIT_TESTS += world-unit
-.PHONY: world-unit world-replay
+.PHONY: world-unit world-replay world-replay-sw
 $(WORLD_TEST_DIR)/world-unit: engine/world/test/unit.c $(WORLD_TEST_DEPS)
 	@mkdir -p $(dir $@)
 	$(WORLD_TEST_CC) -DWORLD_STRICT=0 -o $@ engine/world/test/unit.c $(WORLD_TEST_COMMON)
@@ -45,3 +48,6 @@ world-unit: $(WORLD_TEST_DIR)/world-unit $(WORLD_TEST_DIR)/world-strict
 world-replay: $(WORLD_TEST_DIR)/world-replay $(WORLD_TEST_DIR)/masks.pack
 	$< --fixtures $(WORLD_FIXTURES) --data $(WORLD_DATA) --masks $(WORLD_TEST_DIR)/masks.pack $(WORLD_REPLAY_ARGS)
 	$< --fixtures $(WORLD_FIXTURES) --data $(WORLD_DATA) --negative
+world-replay-sw: $(WORLD_TEST_DIR)/world-replay
+	$< --sw --fixtures $(WORLD_SW_FIXTURES) $(WORLD_REPLAY_ARGS)
+	$< --sw --fixtures $(WORLD_SW_FIXTURES) --negative

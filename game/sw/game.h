@@ -411,8 +411,8 @@ int StdRandomRange(int range);
 
 #define DIST(x1, y1, x2, y2) ksqrt( SQ((x1) - (x2)) + SQ((y1) - (y2)) )
 
-#define PIC_SIZX(sn) (tilesizx[sprite[sn].picnum])
-#define PIC_SIZY(sn) (tilesizy[sprite[sn].picnum])
+#define PIC_SIZX(sn) (tilesiz[sprite[sn].picnum].x)
+#define PIC_SIZY(sn) (tilesiz[sprite[sn].picnum].y)
 
 // Distance macro - tx, ty, tmin are holding vars that must be declared in the routine
 // that uses this macro
@@ -425,40 +425,40 @@ int StdRandomRange(int range);
   }
 
 #define SPRITE_SIZE_X(sp_num)   ((sprite[sp_num].xrepeat == 64) ?                         \
-                    tilesizx[sprite[sp_num].picnum] :                   \
-                    ((sprite[sp_num].xrepeat * tilesizx[sprite[sp_num].picnum]) >> 6) \
+                    tilesiz[sprite[sp_num].picnum].x :                   \
+                    ((sprite[sp_num].xrepeat * tilesiz[sprite[sp_num].picnum].x) >> 6) \
                 )
 
 #define SPRITE_SIZE_Y(sp_num)   ((sprite[sp_num].yrepeat == 64) ?                          \
-                    tilesizy[sprite[sp_num].picnum] :                    \
-                    ((sprite[sp_num].yrepeat * tilesizy[sprite[sp_num].picnum]) >> 6) \
+                    tilesiz[sprite[sp_num].picnum].y :                    \
+                    ((sprite[sp_num].yrepeat * tilesiz[sprite[sp_num].picnum].y) >> 6) \
                 )
 
 #define SPRITE_SIZE_Z(sp_num)   ((sprite[sp_num].yrepeat == 64) ?                          \
-                    Z(tilesizy[sprite[sp_num].picnum]) :                 \
-                    ((sprite[sp_num].yrepeat * tilesizy[sprite[sp_num].picnum]) << 2) \
+                    Z(tilesiz[sprite[sp_num].picnum].y) :                 \
+                    ((sprite[sp_num].yrepeat * tilesiz[sprite[sp_num].picnum].y) << 2) \
                 )
 
 #define SPRITEp_SIZE_X(sp)   (((sp)->xrepeat == 64) ?                         \
-                    tilesizx[(sp)->picnum] :                   \
-                    (((sp)->xrepeat * tilesizx[(sp)->picnum]) >> 6) \
+                    tilesiz[(sp)->picnum].x :                   \
+                    (((sp)->xrepeat * tilesiz[(sp)->picnum].x) >> 6) \
                 )
 
 #define SPRITEp_SIZE_Y(sp)   (((sp)->yrepeat == 64) ?                          \
-                    tilesizy[(sp)->picnum] :                    \
-                    (((sp)->yrepeat * tilesizy[(sp)->picnum]) >> 6) \
+                    tilesiz[(sp)->picnum].y :                    \
+                    (((sp)->yrepeat * tilesiz[(sp)->picnum].y) >> 6) \
                 )
 
 #define SPRITEp_SIZE_Z(sp)   (((sp)->yrepeat == 64) ?                          \
-                    Z(tilesizy[(sp)->picnum]) :                 \
-                    (((sp)->yrepeat * tilesizy[(sp)->picnum]) << 2) \
+                    Z(tilesiz[(sp)->picnum].y) :                 \
+                    (((sp)->yrepeat * tilesiz[(sp)->picnum].y) << 2) \
                 )
 
 // Given a z height and sprite return the correct x repeat value
-#define SPRITEp_SIZE_X_2_XREPEAT(sp, x) (((x)*64)/tilesizx[(sp)->picnum])
+#define SPRITEp_SIZE_X_2_XREPEAT(sp, x) (((x)*64)/tilesiz[(sp)->picnum].x)
 // Given a z height and sprite return the correct y repeat value
-#define SPRITEp_SIZE_Z_2_YREPEAT(sp, zh) ((zh)/(4*tilesizy[(sp)->picnum]))
-#define SPRITEp_SIZE_Y_2_YREPEAT(sp, y) (((y)*64)/tilesizy[(sp)->picnum])
+#define SPRITEp_SIZE_Z_2_YREPEAT(sp, zh) ((zh)/(4*tilesiz[(sp)->picnum].y))
+#define SPRITEp_SIZE_Y_2_YREPEAT(sp, y) (((y)*64)/tilesiz[(sp)->picnum].y)
 
 
 // x & y offset of tile
@@ -997,6 +997,11 @@ extern VOID (*InitWeapon[MAX_WEAPONS])(PLAYERp);
 #define MAX_SW_PLAYERS_SW  (4)
 #define MAX_SW_PLAYERS_REG (8)
 #define MAX_SW_PLAYERS (SW_SHAREWARE ? MAX_SW_PLAYERS_SW : MAX_SW_PLAYERS_REG)
+// b64: the player records: a match has at most GAME_PLAYERS_MAX (b64/game.h)
+// players. MAX_SW_PLAYERS stays the game's rule (start points, player
+// status lists, the random respawn point); every table indexed by a player
+// number has SW_PLAYER_SLOTS entries.
+#define SW_PLAYER_SLOTS 4
 
 typedef struct
     {
@@ -1162,7 +1167,10 @@ struct PLAYERstruct
     SW_PACKET input;
 
     //FIFO queue to hold values while faketimerhandler is called from within the drawing routing
-    #define MOVEFIFOSIZ 256
+    // b64: input arrives one packet per tick (game_tick); the queue keeps
+    // that packet and the one before it, which three sound changes compare
+    // with (movefifoplc-2: DoPlayerTurnTurret and the boat and tank drivers)
+    #define MOVEFIFOSIZ 2
     SW_PACKET inputfifo[MOVEFIFOSIZ];
 
 
@@ -1170,10 +1178,12 @@ struct PLAYERstruct
     int myminlag;
     int syncvalhead;
     #define MAXSYNCBYTES 16
+#ifdef SW_PC_NET /* b64: the PC network sync check (PORT.md 4) */
 	// TENSW: on really bad network connections, the sync FIFO queue can overflow if it is the
 	// same size as the move fifo.
 	#define SYNCFIFOSIZ 1024
     BYTE syncval[SYNCFIFOSIZ][MAXSYNCBYTES];
+#endif
 
     // must start out as 0
     int playerreadyflag;
@@ -1231,7 +1241,7 @@ struct PLAYERstruct
     short DeathType;
     short Kills;
     short Killer;  //who killed me
-    short KilledPlayer[MAX_SW_PLAYERS_REG];
+    short KilledPlayer[SW_PLAYER_SLOTS];
     short SecretsFound;
 
     // Health
@@ -1278,7 +1288,7 @@ struct PLAYERstruct
     BOOL IsDisconnected;            // Is this player dropped from the game?
     };
 
-extern PLAYER Player[MAX_SW_PLAYERS_REG+1];
+extern PLAYERp Player; // b64: SW_PLAYER_SLOTS records in the game state row (swmem.c)
 
 
 //
@@ -1691,7 +1701,7 @@ typedef struct
 #define SPR2_DONT_TARGET_OWNER  (BIT(24))
 
 
-extern USERp User[MAXSPRITES];
+extern USERp *User; // b64: [MAXSPRITES] in the game state row (swmem.c)
 
 typedef struct
     {
@@ -1802,7 +1812,7 @@ typedef struct
     BYTE    flags2;
     }SECT_USER, *SECT_USERp;
 
-extern SECT_USERp SectUser[MAXSECTORS];
+extern SECT_USERp *SectUser; // b64: [MAXSECTORS] in the game state row (swmem.c)
 SECT_USERp SpawnSectUser(short sectnum);
 
 
@@ -1864,7 +1874,7 @@ typedef struct
     } SINE_WAVE_FLOOR, *SINE_WAVE_FLOORp;
 
 #define MAX_SINE_WAVE 6
-extern SINE_WAVE_FLOOR SineWaveFloor[MAX_SINE_WAVE][21];
+extern SINE_WAVE_FLOOR (*SineWaveFloor)[21]; // b64: [MAX_SINE_WAVE] in the game state row (swmem.c)
 
 typedef struct
     {
@@ -1874,7 +1884,7 @@ typedef struct
 
 #define MAX_SINE_WALL 10
 #define MAX_SINE_WALL_POINTS 64
-extern SINE_WALL SineWall[MAX_SINE_WALL][MAX_SINE_WALL_POINTS];
+extern SINE_WALL (*SineWall)[MAX_SINE_WALL_POINTS]; // b64: [MAX_SINE_WALL] in the game state row (swmem.c)
 
 typedef struct
     {
@@ -1908,7 +1918,7 @@ struct ANIMstruct
     ANIM_DATAp callbackdata;
     };
 
-extern ANIM Anim[MAXANIM];
+extern ANIMp Anim; // b64: [MAXANIM] in the game state row (swmem.c)
 extern short AnimCnt;
 
 
@@ -2097,7 +2107,7 @@ struct SECTOR_OBJECTstruct
 #define SO_TANK 98
 #define SO_SPEED_BOAT 99
 
-extern SECTOR_OBJECT SectorObject[MAX_SECTOR_OBJECTS];
+extern SECTOR_OBJECTp SectorObject; // b64: MAX_SECTOR_OBJECTS records in the game state row (swmem.c)
 
 ///////////////////////////////////////////////////////////////////////////////////////////
 //
@@ -2259,7 +2269,7 @@ extern int *lastpacket2clock;
 extern char username[MAXPLAYERS][50];
 
 // save player info when moving to a new level
-extern USER puser[MAX_SW_PLAYERS_REG];
+extern USER puser[SW_PLAYER_SLOTS];
 
 ///////////////////////////
 //
@@ -2336,6 +2346,10 @@ extern BOOL NightVision;
 
 int _PlayerSound(char *file, int line, int num, int *x, int *y, int *z, Voc3D_Flags flags, PLAYERp pp);
 #define PlayerSound(num, x, y, z, flags, pp) _PlayerSound(__FILE__, __LINE__, (num), (x), (y), (z), (flags), (pp))
+// b64: the sound layer's per-player voices (sounds.c, sw-audio.md 1.4)
+int PlaySoundNuke(PLAYERp pp, int num, int *x, int *y, int *z, Voc3D_Flags flags);
+void StopSoundNuke(PLAYERp pp);
+void PlayerVoiceStop(PLAYERp pp, int num);
 
 #define MAXSO (MAXLONG)
 

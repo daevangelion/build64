@@ -50,11 +50,94 @@ int32_t eng_snd_sample_bytes(int32_t sfx_id);
 int eng_snd_ambient(int32_t sfx_id, int32_t x, int32_t y, int32_t z,
                     int32_t near, int32_t far, int32_t volume);
 void eng_snd_ambient_clear(void);
-/* CD track 2..9 (the INI Track key); <= 0 stops. The same track while it
- * plays is not restarted. loop: restart at the end. */
+/* A CD track of the cart's music directory (Blood 2..9, the INI Track key;
+ * Shadow Warrior 2..14); <= 0 stops. The same track while it plays is not
+ * restarted (eng_snd_music_play's keep). loop: restart at the end. */
 void eng_snd_music(int32_t track, int32_t loop);
 /* Global volumes, 0..255 each. */
 void eng_snd_volume(int32_t fx, int32_t music);
+
+/* ---- Shadow Warrior (docs/specs/sw-audio.md 8.2) ----
+ * The game computes distance, pan, pitch and priority itself and plays
+ * samples of the pack's name-keyed directory (SNDN, n64-snd.md 3.1); with
+ * SNDN the effect-id calls above find no effect (eng_snd_play -1). Nothing
+ * here enters the simulation (sw-audio.md R1): handles, "still playing" and
+ * the voice counts are for the sound layer only. */
+/* The sample stored under `name` (8.3 as stored, e.g. "40MMBNCE.VOC", or a
+ * taunt "RTS01"; any letter case): >= 0, or -1 when absent or the pack has
+ * no SNDN. Resolve names once at boot. */
+int32_t eng_snd_sample(const char *name);
+/* The sample's length in source samples and its source rate in Hz (*rate,
+ * may be NULL); -1 for a sample that is not in the directory. */
+int32_t eng_snd_sample_length(int32_t sample, int32_t *rate);
+enum { ENG_SND_VOICE_LOOP = 1 };
+/* Play a sample: left and right levels 0..255 each (times the effects
+ * volume; 255 is a full-scale sample at -6 dB in the output), pitch_q16 a
+ * 16.16 multiplier of the source rate (65536 = as recorded, 0 = 65536;
+ * 2^(cents/1200) for a pitch in cents; the step is capped below 6 output
+ * samples), priority 0..255 (higher wins), ENG_SND_VOICE_LOOP: the whole
+ * sample repeats until stopped. Voice rule: a free voice; else the voice
+ * of lowest priority (the oldest of equals) when its priority is not above
+ * `priority`, which is taken; else refused. Returns a handle >= 0, or -1
+ * (refused, no such sample, no SNDN). A handle names this one play: once
+ * its voice ended, was stopped or was taken, the calls below ignore it and
+ * eng_snd_voice_playing answers 0. */
+int32_t eng_snd_voice_play(int32_t sample, int32_t left, int32_t right, int32_t pitch_q16, int32_t priority,
+                           uint32_t flags);
+void eng_snd_voice_levels(int32_t handle, int32_t left, int32_t right);
+void eng_snd_voice_pitch(int32_t handle, int32_t pitch_q16);
+void eng_snd_voice_stop(int32_t handle);
+/* 1 while the play `handle` names has its voice (also before its first
+ * sample is read), else 0. */
+int32_t eng_snd_voice_playing(int32_t handle);
+/* Voices in use now, and the voice count (both 0 without sound). */
+int32_t eng_snd_voices_used(void);
+int32_t eng_snd_voice_count(void);
+/* Music: a CD track as eng_snd_music; flags ENG_SND_MUSIC_LOOP (restart at
+ * the end, else play once) and ENG_SND_MUSIC_RESTART (start from the
+ * beginning even if that track plays; without it the same track while it
+ * plays only takes the new loop flag). A start or a stop ends a pause. */
+enum { ENG_SND_MUSIC_LOOP = 1, ENG_SND_MUSIC_RESTART = 2 };
+void eng_snd_music_play(int32_t track, uint32_t flags);
+/* paused 1: the music holds its place, silent; 0: it goes on from there. */
+void eng_snd_music_pause(int32_t paused);
+/* The track playing (paused included), 0 when none: stopped, ended (a
+ * track played once), missing from the cart, never started. */
+int32_t eng_snd_music_playing(void);
+
+/* ---- Cutscenes (engine/cut/cut.c, docs/specs/sw-audio.md 7 and 8.3) ----
+ * The pack's B64V section (id 39, tools/cook/n64_cuts.py): the cooked
+ * frame sequences, rows in the game's animation order. One plays at a time,
+ * outside play: it holds the tile cache's arena (b64/tiles.h
+ * b64_tiles_borrow) from its start to its end, so nothing else draws tiles
+ * meanwhile. The caller (the front end) ticks it once per 30 Hz engine
+ * tick and, in place of its own frame, presents it. */
+/* Frames of animation `anim`, -1 when the pack has no such row. */
+int32_t eng_cut_frames(int32_t anim);
+/* Start `anim` (between frames, not inside a GPU frame). hold[k], k <
+ * frames: frame k's hold in 1/120 s units; frame k is shown from t_k =
+ * hold[0] + ... + hold[k-1] and the animation ends at the sum (the table is
+ * copied). skip: B64_PAD_* buttons any of which, pressed, ends it at once
+ * (0: it cannot be skipped). ramp: NULL, or 32 entries mapping each 5-bit
+ * channel of the animation's palette (the brightness). cue(k, ctx), when
+ * not NULL, is called once per frame k, in order, when frame k is decoded
+ * at its time (frame 0 inside this call): the game plays frame k's sound
+ * there. Reads the palette and the first frame now (a short load). Returns
+ * 0, or -1 when there is no such animation. */
+int32_t eng_cut_start(int32_t anim, const uint16_t *hold, uint32_t skip, const uint8_t *ramp,
+                      void (*cue)(int32_t frame, void *ctx), void *ctx);
+/* Once per 30 Hz engine tick while it plays, with the B64_PAD_* buttons
+ * that went down this tick: 4 clock units pass, every frame whose time has
+ * come is decoded (in order, each cued), the next frames are read ahead.
+ * Returns 1 while it plays; 0 once it has ended (its time is up, or skip):
+ * the screen is then black and the arena given back. 0 when none plays. */
+int32_t eng_cut_tick(uint32_t pressed);
+/* Between frames, in place of the caller's frame: show the latest decoded
+ * frame, centred on the 320x240 screen (black around it, a frame of half
+ * size or less drawn at twice its size). Nothing when none plays. */
+void eng_cut_present(void);
+/* End the playing animation now (as a skip); nothing when none plays. */
+void eng_cut_stop(void);
 
 /* Engine side: the frame loop's hooks (plat/n64/main.c, plat/host/main.c,
  * engine/core/eng.c). boot before sys_heap_freeze; tick once per 30 Hz tick

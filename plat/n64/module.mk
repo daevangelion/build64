@@ -92,17 +92,27 @@ $(BUILD_DIR)/cart/plat/n64/rsp_gpu.o: N64_RSPASFLAGS += -DB64_RSP_CLOCK
 endif
 # Diagnostic builds only: libdragon's RDP validator (rdpq_debug_start, about
 # 43 KB of image and 64 KiB of library heap): the build's pool table is
-# include/b64/pools.def with image +64, libheap +64 and tiles -128 KiB, as
+# the game's ($(B64_POOLS_SRC)) with image +64, libheap +64 and tiles -128 KiB, as
 # $(GEN)/pools-rdpq.def (include/b64/mem.h B64_POOLS_DEF; the size gate
-# reads it too).
+# reads it too), and a stock table ($(B64_POOLS_STOCK_SRC)) the same way as
+# $(GEN)/pools-rdpq-stock.def.
 ifeq ($(B64_RDPQ_DEBUG),1)
+RDPQ_POOLS = @$(PYTHON) -c 'import re,sys; d={"image":64,"libheap":64,"tiles":-128}; sys.stdout.write(re.sub(r"(?m)^B64_POOL\((\w+),(\s*)(\d+),", lambda m: "B64_POOL(%s,%s%d," % (m[1], m[2], int(m[3]) + d.get(m[1], 0)), open(sys.argv[1]).read()))' $< >$@.tmp
 COMMON += -DB64_RDPQ_DEBUG=1 -DB64_POOLS_DEF='"pools-rdpq.def"'
 B64_POOLS := $(GEN)/pools-rdpq.def
 B64_GENERATED_HEADERS += $(B64_POOLS)
-$(B64_POOLS): include/b64/pools.def plat/n64/module.mk
+$(B64_POOLS): $(B64_POOLS_SRC) plat/n64/module.mk
 	@mkdir -p $(dir $@)
-	@$(PYTHON) -c 'import re,sys; d={"image":64,"libheap":64,"tiles":-128}; sys.stdout.write(re.sub(r"(?m)^B64_POOL\((\w+),(\s*)(\d+),", lambda m: "B64_POOL(%s,%s%d," % (m[1], m[2], int(m[3]) + d.get(m[1], 0)), open(sys.argv[1]).read()))' $< >$@.tmp
+	$(RDPQ_POOLS)
 	@mv $@.tmp $@
+ifneq ($(B64_POOLS_STOCK_SRC),)
+COMMON += -DB64_POOLS_STOCK_DEF='"pools-rdpq-stock.def"'
+B64_GENERATED_HEADERS += $(GEN)/pools-rdpq-stock.def
+$(GEN)/pools-rdpq-stock.def: $(B64_POOLS_STOCK_SRC) plat/n64/module.mk
+	@mkdir -p $(dir $@)
+	$(RDPQ_POOLS)
+	@mv $@.tmp $@
+endif
 endif
 # Diagnostic builds only: a scene's pictures on a console with a SummerCart64
 # go over its USB to tools/net/hwshot.py (plat/n64/sys.c), each drawn in the

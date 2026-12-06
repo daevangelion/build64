@@ -528,7 +528,7 @@ VOID EnemyDefaults(short SpriteNum, ACTOR_ACTION_SETp action, PERSONALITYp perso
     u->WeaponNum = wpn_cnt;
     }
 
-int
+UNIT_CODE(ai_coolie) int
 SetupCoolie(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -563,7 +563,7 @@ SetupCoolie(short SpriteNum)
 }
 
 
-int SpawnCoolg(short SpriteNum)
+UNIT_CODE(ai_coolie) int SpawnCoolg(short SpriteNum)
     {
     int NewCoolg(short);
 
@@ -577,7 +577,7 @@ int SpawnCoolg(short SpriteNum)
     return(0);
     }
 
-int CooliePain(short SpriteNum)
+UNIT_CODE(ai_coolie) int CooliePain(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -595,7 +595,7 @@ int CooliePain(short SpriteNum)
     return(0);
 }
 
-int NullCoolie(short SpriteNum)
+UNIT_CODE(ai_coolie) int NullCoolie(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -610,7 +610,7 @@ int NullCoolie(short SpriteNum)
     return(0);
 }
 
-int DoCoolieMove(short SpriteNum)
+UNIT_CODE(ai_coolie) int DoCoolieMove(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -641,7 +641,7 @@ int DoCoolieMove(short SpriteNum)
     return(0);
 }
 
-int InitCoolieCharge(short SpriteNum)
+UNIT_CODE(ai_coolie) int InitCoolieCharge(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
 
@@ -658,7 +658,7 @@ int InitCoolieCharge(short SpriteNum)
 }
 
 
-int
+UNIT_CODE(ai_coolie) int
 DoCoolieWaitBirth(short SpriteNum)
     {
     USERp u;
@@ -676,7 +676,7 @@ DoCoolieWaitBirth(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_coolie_code[] = {
+static const saveable_code saveable_coolie_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(EnemyDefaults),
 	SAVE_CODE(SetupCoolie),
 	SAVE_CODE(SpawnCoolg),
@@ -687,14 +687,7 @@ static saveable_code saveable_coolie_code[] = {
 	SAVE_CODE(DoCoolieWaitBirth),
 };
 
-static saveable_data saveable_coolie_data[] = {
-	SAVE_DATA(CoolieBattle),
-	SAVE_DATA(CoolieOffense),
-	SAVE_DATA(CoolieBroadcast),
-	SAVE_DATA(CoolieSurprised),
-	SAVE_DATA(CoolieEvasive),
-	SAVE_DATA(CoolieLostTarget),
-	SAVE_DATA(CoolieCloseRange),
+static const saveable_data saveable_coolie_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(CooliePersonality),
 
@@ -716,7 +709,7 @@ static saveable_data saveable_coolie_data[] = {
 	SAVE_DATA(CoolieActionSet),
 };
 
-saveable_module saveable_coolie = {
+const saveable_module saveable_coolie SAVEABLE_RODATA = {
 	// code
 	saveable_coolie_code,
 	SIZ(saveable_coolie_code),

@@ -43,6 +43,50 @@ SwCook's questions of 2026-12-05. Tags as in `docs/PROVENANCE.md` 6.
   translucency table is `transluc.bin` next to it (65,536 bytes, equal to
   the last 64 KiB of `PALETTE.DAT`). Hashes are in `manifest.json` in the
   same directory [oracle].
+- The port makes the same two files itself: `make sw-derived OUT=DIR
+  [SW_GRP=FILE]` runs the game's `InitPalette` (colormap.c, built with
+  `SW_DERIVED`, driven by `game/sw/tool/derived.c`) over the lookup maker
+  `game/sw/tool/lookup.c`, written from 2.1, on a GRP's `PALETTE.DAT` and
+  checks both against the hashes above; the
+  registered, shareware and Wanton Destruction GRPs give them byte for
+  byte. `tools/build.py` makes them so for the shareware cart.
+
+### 2.1 How a table is built (for a cook-time export)
+
+Main, 2026-12-06, so a tool can rebuild `palookup.bin` from a GRP's
+`PALETTE.DAT` instead of the measured file. All facts [static].
+
+- **Inputs.** The palette P: 256 colours (r, g, b), each 0..63, the first
+  768 bytes of `PALETTE.DAT`. The base table T0 (`pal` 0): its 32 shade
+  rows of 256 entries. For each other `pal`, the game supplies a remap M
+  (256 palette indices) and a fog colour F = (f_r, f_g, f_b), each 0..63.
+- **Fog (0,0,0).** Row s, entry j is T0[s][M[j]].
+- **Any other fog.** Row s (0..31), entry j is C(t), with p = P[M[j]] and,
+  per channel, t_c = p_c + floor((f_c - p_c) * 2048 * s / 65536), the
+  floor rounding towards minus infinity.
+- **Closest colour C(t).** Weights (w_r, w_g, w_b) = (30, 59, 11), set when
+  the palette is loaded [static]; the game's own call setting (1, 1, 1) is
+  compiled out (`#if 0` in its palette setup) [static], and SwLookup's fit
+  to the export finds (30, 59, 11) the only weights that reproduce the fog
+  tables [measured]. Distance d(t, c) = w_r(t_r - c_r)^2 +
+  w_g(t_g - c_g)^2 + w_b(t_b - c_b)^2.
+  - Cell of a colour or target x: L(x) = 64*(x_r div 8) + 8*(x_g div 8) +
+    (x_b div 8). The near set N(t) is the palette colours c whose L(c) -
+    L(t) is one of the 27 values 64a + 8b + e, a, b, e in {-1, 0, 1}. It is
+    the linear cell number that counts, so neighbours wrap across rows
+    (offset -1 from a cell with x_b div 8 = 0 reaches the previous green
+    row's last cell).
+  - Bound B(t) = 1 + the least over the three channels of
+    w_c * (8 + q[t_c mod 8])^2, with q = 0, 1, 2, 3, 4, 3, 2, 1.
+  - If some c in N(t) has d(t, c) < B(t), C(t) is the one with the least d.
+    Ties go to the colour met first in this order. Cells come by the offset
+    code k = 9(a+1) + 3(b+1) + (e+1): first k = 13 (the target's own cell),
+    then k = 25 down to 14, then k = 26, then k = 12 down to 0. Within a
+    cell, colours come by ascending palette index.
+  - Otherwise C(t) is the colour with the least d over all 256. Ties go to
+    the highest palette index.
+- **Check.** The export must equal the measured file byte for byte for
+  SW, shareware SW and WT; a changed `PALETTE.DAT` must fail its hash.
 
 ## 3. Shade rows
 

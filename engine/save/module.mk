@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 # engine/save: saved games (include/b64/save.h, docs/formats/n64-save.md).
-# api.c is resident; save_entry.c, save_codec.c, save_store.c,
-# save_settings.c, save_free.c and the cart medium are code unit `save`
-# (engine/code/units.def).
+# api.c and anim.c (a save's picanm records) are resident; save_entry.c,
+# save_codec.c, save_store.c, save_settings.c, save_free.c and the cart
+# medium are code unit `save` (engine/code/units.def).
 B64_SOURCES += engine/save/api.c engine/save/save_entry.c engine/save/save_codec.c engine/save/save_store.c \
- engine/save/save_settings.c engine/save/save_free.c
+ engine/save/save_settings.c engine/save/save_free.c engine/save/anim.c
 B64_HOST_SOURCES += plat/host/save.c
 B64_CART_SOURCES += plat/n64/save.c
 # Code unit `save` is built for size on the cart (docs/design/codefit.md):

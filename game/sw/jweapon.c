@@ -1452,7 +1452,7 @@ PlayerInitChemBomb(PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(ai_skull) int
 InitSpriteChemBomb(SHORT SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1888,7 +1888,7 @@ PlayerInitCaltrops(PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(ai_skull) int
 InitCaltrops(SHORT SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -2569,7 +2569,7 @@ InitShell(SHORT SpriteNum, SHORT ShellNum)
 
 #include "saveable.h"
 
-static saveable_data saveable_jweapon_data[] = {
+static const saveable_data saveable_jweapon_data[] SAVEABLE_RODATA = {
 	SAVE_DATA(s_BloodSpray),
 	SAVE_DATA(s_PhosphorExp),
 	SAVE_DATA(s_NukeMushroom),
@@ -2579,13 +2579,12 @@ static saveable_data saveable_jweapon_data[] = {
 	SAVE_DATA(s_CaltropsStick),
 	SAVE_DATA(s_CarryFlag),
 	SAVE_DATA(s_CarryFlagNoDet),
-	SAVE_DATA(s_Flag),
 	SAVE_DATA(s_Phosphorus),
 	SAVE_DATA(s_BloodSprayChunk),
 	SAVE_DATA(s_BloodSprayDrip),
 };
 
-saveable_module saveable_jweapon = {
+const saveable_module saveable_jweapon SAVEABLE_RODATA = {
 	// code
 	NULL,0,
 

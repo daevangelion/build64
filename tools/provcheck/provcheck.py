@@ -82,7 +82,10 @@ def check(path, content):
         notice = lines[first + 1] if len(lines) > first + 1 else ""
         rev = re.search(r"\b[0-9a-f]{7,40}\b", notice)
         if path.startswith("game/sw/"):
-            if "Derived from Shadow Warrior" not in notice or "game/sw/LICENSE" not in notice or not rev:
+            # derived from the source release at a revision, or written from one of the repository's specs
+            derived = "Derived from Shadow Warrior" in notice and bool(rev)
+            written = bool(re.search(r"Written from docs/specs/[\w.-]+\.md \d+(\.\d+)*;", notice))
+            if "game/sw/LICENSE" not in notice or not (derived or written):
                 errors.append("missing Shadow Warrior source/revision notice")
         elif "Derived from NBlood" not in notice or "game/blood/LICENSE" not in notice or not re.search(r"\b[0-9a-f]{8,40}\b", notice):
             errors.append("missing NBlood source/revision notice")

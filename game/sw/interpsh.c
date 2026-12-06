@@ -33,9 +33,11 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 
 #define SHORT_MAXINTERPOLATIONS 256
 short short_numinterpolations = 0, short_startofdynamicinterpolations = 0;
-short short_oldipos[SHORT_MAXINTERPOLATIONS];
-short short_bakipos[SHORT_MAXINTERPOLATIONS];
-short *short_curipos[SHORT_MAXINTERPOLATIONS];
+short *short_oldipos; // b64: [SHORT_MAXINTERPOLATIONS] in the game state row (swmem.c)
+short *short_bakipos;
+short **short_curipos;
+// b64: the draw's backup is view state (b64view.c), outside the game state row
+static short short_viewbak[SHORT_MAXINTERPOLATIONS];
 
 void short_setinterpolation(short *posptr)
     {
@@ -65,7 +67,6 @@ void short_stopinterpolation(short *posptr)
             {
             short_numinterpolations--;
             short_oldipos[i] = short_oldipos[short_numinterpolations];
-            short_bakipos[i] = short_bakipos[short_numinterpolations];
             short_curipos[i] = short_curipos[short_numinterpolations];
             }
         }
@@ -90,7 +91,7 @@ void short_dointerpolations(int smoothratio)                      // Stick at be
 
     for (i = short_numinterpolations - 1; i >= 0; i--)
         {
-        short_bakipos[i] = *short_curipos[i];
+        short_viewbak[i] = *short_curipos[i];
 
         odelta = ndelta;
         ndelta = (*short_curipos[i]) - short_oldipos[i];
@@ -107,5 +108,5 @@ void short_restoreinterpolations(void)                 // Stick at end of drawsc
     int i;
 
     for (i = short_numinterpolations - 1; i >= 0; i--)
-        *short_curipos[i] = short_bakipos[i];
+        *short_curipos[i] = short_viewbak[i];
     }

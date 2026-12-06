@@ -130,6 +130,7 @@ from .blood import fire, shareware
 from .blood.source import Extract
 
 ID_PALETTES, ID_TABLES, ID_TEXELS, ID_MAPS, ID_TILEDIR, ID_TILEMETA, ID_MAP = 1, 2, 3, 4, 16, 17, 256
+ID_TILEDIR_HALF = 12      # + 2 * tile set: the half-resolution set's TDIR (n64-tiles.md 6; Shadow Warrior carts)
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CACHE = CONTENT
 ROM_PACK_OFFSET, CART_BYTES = 2 * 1024 * 1024, 64 * 1024 * 1024
@@ -215,7 +216,7 @@ def compressible(ident):
     nor TABL and the UI section, read into buffers of a fixed size."""
     return ident in (ID_PALETTES, ID_MAPS, ID_TILEDIR, ID_TILEMETA, ID_TILEDIR + 2, ID_TILEMETA + 2,
                      n64_masks.ID_DIR, n64_masks.ID_DIR + 2, n64_models.SECTION_ID, 32, 33, 34, 35,
-                     37) or ID_MAP <= ident < n64_lists.ID_BASE
+                     37, ID_TILEDIR_HALF, n64_models.HALF_SECTION_ID) or ID_MAP <= ident < n64_lists.ID_BASE
 
 
 def _restab():
@@ -586,6 +587,7 @@ def section_kind(ident):
         return "map cores" if ident % 2 == 0 else "map records"
     names = {ID_PALETTES: "TPAL", ID_TABLES: "TABL", ID_TEXELS: "TEXL", ID_MAPS: "MAPS", 5: "sound effects",
              6: "sound effects", 7: "music", 8: "music", ID_TILEDIR: "TDIR", ID_TILEDIR + 2: "TDIR",
+             ID_TILEDIR_HALF: "TDIR", n64_models.HALF_SECTION_ID: "B64M",
              ID_TILEMETA: "TMET", ID_TILEMETA + 2: "TMET", n64_masks.ID_DIR: "MDIR", n64_masks.ID_DIR + 2: "MDIR",
              n64_masks.ID_BITS: "MBIT", n64_models.SECTION_ID: "B64M", 36: "game QAV", 38: "UI", ID_FILLER: "filler"}
     return names.get(ident, "game resources" if 32 <= ident <= 37 else f"id {ident}")

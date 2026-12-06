@@ -18,6 +18,7 @@
 #include "engine/test/play.h"
 #include "engine/net/qw_client.h"
 #include "engine/ui/online.h"
+#include "engine/res/glue.h"
 #include "plat/host/host.h"
 #include "plat/host/custom.h"
 /* The front end's JOIN SERVER (engine/ui/online.h, b64/ui.h net): a link
@@ -114,7 +115,7 @@ int main(int argc,char **argv)
 {
  const char *route_path=NULL,*shot=NULL,*cart=NULL,*table=NULL,*name="player"; uint8_t route_data[B64_ROUTE_MAX];
  uint16_t *pixels=NULL; b64_route_t route; uint32_t i,batch=1; b64_pace_t pace;
- int unit=0,small=0,unloaded=0,online=0,draw=0,slot=-1,units=0; uint32_t tick_us=33333u,plant=0;
+ int unit=0,small=0,unloaded=0,online=0,draw=0,slot=-1,units=0; uint32_t tick_us=33333u,plant=0,plant_save=0;
  for(i=1;i<(uint32_t)argc;++i) {
   if(!strcmp(argv[i],"--route") && i+1<(uint32_t)argc)route_path=argv[++i];
   else if(!strcmp(argv[i],"--shot") && i+1<(uint32_t)argc)shot=argv[++i];
@@ -134,8 +135,9 @@ int main(int argc,char **argv)
   else if(!strcmp(argv[i],"--tick-us") && i+1<(uint32_t)argc)tick_us=(uint32_t)strtoul(argv[++i],NULL,10);
   else if(!strcmp(argv[i],"--units"))units=1;
   else if(!strcmp(argv[i],"--plant-frames") && i+1<(uint32_t)argc)plant=(uint32_t)strtoul(argv[++i],NULL,10);
+  else if(!strcmp(argv[i],"--plant-save-unit") && i+1<(uint32_t)argc)plant_save=(uint32_t)strtoul(argv[++i],NULL,10);
   else sys_error("usage: b64-host [--cart rom] [--route path] [--shot path] [--filetable path] [--batch 1..4] "
-                 "[--selftest|--pool-small|--unloaded|--units] [--plant-frames N] "
+                 "[--selftest|--pool-small|--unloaded|--units] [--plant-frames N] [--plant-save-unit N] "
                  "[--client [--draw] [--name NAME] [--input-slot K] [--tick-us N]]");
  }
  if(online && (!route_path || slot>=(int)B64_ROUTE_PORTS || !tick_us))sys_error("--client needs --route, --input-slot 0..%u",B64_ROUTE_PORTS-1u);
@@ -144,15 +146,26 @@ int main(int argc,char **argv)
  b64_eng_boot();
  if(table) { filetable_report(table); sys_quit(0); }
  if(small) {
-  mem_limit(B64_MEM_state,B64_BYTES_state-1u);
-  (void)b64_mem_alloc(B64_MEM_state,B64_BYTES_state);
+  uint32_t row=B64_POOL_BYTES(state);
+  mem_limit(B64_MEM_state,row-1u);
+  (void)b64_mem_alloc(B64_MEM_state,row);
   sys_error("pool-small control escaped");
  }
  code_boot();
  /* The fit proof's (tools/cook/codefit.py): the unit table; frames taken
-  * for good (its negative control). */
- if(units) { code_units_log(); log_flush(); sys_quit(0); }
+  * for good and the game's save unit's pages (its negative controls). */
+ if(units) {
+  code_units_log();
+  b64_rate_boot();
+  if(b64_game_decl()->save_unit)log_printf("code: game save unit %s\n",b64_game_decl()->save_unit);
+  log_flush(); sys_quit(0);
+ }
  if(plant)code_plant(plant);
+#if B64_SW
+ b64_plant_save_pages=plant_save;
+#else
+ if(plant_save)sys_error("--plant-save-unit: a build without Shadow Warrior counts no game save unit");
+#endif
  if(unloaded) {
   code_loading_begin();code_load("test");
   if(code_call("test",0)!=156)sys_error("code test rodata mismatch");
@@ -179,7 +192,7 @@ int main(int argc,char **argv)
    * run is the same every time; the scene's own flags end a batch as on
    * the cart. The clock-wrap scene waits for the clock tick by tick. */
   b64_pace_begin(&pace,sys_time_us());
-  for(i=0;i<route.ticks;) {
+  for(i=0;!b64_scene_ended();) {
    uint32_t due=batch<b64_scene_batch() ? batch : b64_scene_batch(),flags=0,drawn;
    if(route.probe==B64_PROBE_CLOCK_WRAP)while(!b64_pace_due(&pace,sys_time_us(),1)) { }
    /* A front-end scene playing online (JOIN SERVER) runs on the clock too,

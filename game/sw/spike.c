@@ -33,6 +33,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "tags.h"
 #include "sector.h"
 #include "sprite.h"
+#include "light.h"
 
 short DoSpikeMatch(PLAYERp pp, short match);
 BOOL TestSpikeMatchActive(short match);
@@ -311,7 +312,7 @@ VOID MoveSpritesWithSpike(short sectnum)
         {
         sp = &sprite[i];
 
-        if (User[i])
+        if (User[i] || LightRec(i)) // b64: a light had a USER (light.h)
             continue;
 
         if (TEST(sp->extra, SPRX_STAY_PUT_VATOR))
@@ -486,9 +487,8 @@ int DoSpikeAuto(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_spike_code[] = {
+static const saveable_code saveable_spike_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(ReverseSpike),
-	SAVE_CODE(SpikeSwitch),
 	SAVE_CODE(SetSpikeActive),
 	SAVE_CODE(SetSpikeInactive),
 	SAVE_CODE(DoSpikeOperate),
@@ -501,7 +501,7 @@ static saveable_code saveable_spike_code[] = {
 	SAVE_CODE(DoSpikeAuto),
 };
 
-saveable_module saveable_spike = {
+const saveable_module saveable_spike SAVEABLE_RODATA = {
 	// code
 	saveable_spike_code,
 	SIZ(saveable_spike_code),

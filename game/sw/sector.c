@@ -31,6 +31,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "names2.h"
 #include "panel.h"
 #include "game.h"
+#include "swentry.h"
 #include "tags.h"
 #include "sector.h"
 #include "player.h"
@@ -79,18 +80,19 @@ int lavadropsiz[LAVAMAXDROPS], lavadropsizlookup[LAVAMAXDROPS];
 int lavaradx[32][128], lavarady[32][128], lavaradcnt[32];
 #endif
 
-SECT_USERp SectUser[MAXSECTORS];
-USERp User[MAXSPRITES];
+// b64: these tables are in the game state row (swmem.c)
+SECT_USERp *SectUser;
+USERp *User;
 
-ANIM Anim[MAXANIM];
+ANIMp Anim;
 short AnimCnt = 0;
 
-SINE_WAVE_FLOOR SineWaveFloor[MAX_SINE_WAVE][21];
-SINE_WALL SineWall[MAX_SINE_WALL][MAX_SINE_WALL_POINTS];
+SINE_WAVE_FLOOR (*SineWaveFloor)[21];
+SINE_WALL (*SineWall)[MAX_SINE_WALL_POINTS];
 SPRING_BOARD SpringBoard[20];
 int x_min_bound, y_min_bound, x_max_bound, y_max_bound;
 
-void SetSectorWallBits(short sectnum, int bit_mask, BOOL set_sectwall, BOOL set_nextwall)
+UNIT_CODE(gspawn) void SetSectorWallBits(short sectnum, int bit_mask, BOOL set_sectwall, BOOL set_nextwall)
     {
     short wall_num, start_wall;
 
@@ -110,7 +112,7 @@ void SetSectorWallBits(short sectnum, int bit_mask, BOOL set_sectwall, BOOL set_
 
     }
 
-VOID WallSetupDontMove(VOID)
+UNIT_CODE(gspawn) VOID WallSetupDontMove(VOID)
     {
     int i,j,nexti,nextj;
     SPRITEp spu, spl;
@@ -137,7 +139,7 @@ VOID WallSetupDontMove(VOID)
         }
     }
 
-VOID
+UNIT_CODE(gspawn) VOID
 WallSetup(VOID)
     {
     short i = 0;
@@ -146,7 +148,7 @@ WallSetup(VOID)
 
     WallSetupDontMove();
 
-    memset(SineWall, -1, sizeof(SineWall));
+    memset(SineWall, -1, MAX_SINE_WALL * sizeof(SineWall[0]));
 
     x_min_bound = 999999;
     y_min_bound = 999999;
@@ -425,7 +427,7 @@ WallSetup(VOID)
     }
 
 
-VOID
+UNIT_CODE(gspawn) VOID
 SectorLiquidSet(short i)
     {
     SECT_USERp sectu;
@@ -470,7 +472,7 @@ SectorLiquidSet(short i)
         }
     }
 
-VOID
+UNIT_CODE(gspawn) VOID
 SectorSetup(VOID)
     {
     short i = 0, tag;
@@ -493,7 +495,7 @@ SectorSetup(VOID)
         SectorObject[ndx].xmid = MAXLONG;
         }
 
-    memset(SineWaveFloor, -1, sizeof(SineWaveFloor));
+    memset(SineWaveFloor, -1, MAX_SINE_WAVE * sizeof(SineWaveFloor[0]));
     memset(SpringBoard, -1, sizeof(SpringBoard));
 
     LevelSecrets = 0;
@@ -663,7 +665,8 @@ SectorSetup(VOID)
 
                 // setup the sintable_ndx based on the actual number of
                 // sectors (swf_ndx)
-                for (swf = &SineWaveFloor[NextSineWave][0], cnt = 0; swf->sector >= 0 && swf < (SINE_WAVE_FLOORp)&SineWaveFloor[SIZ(SineWaveFloor)]; swf++, cnt++)
+                // b64: SIZ(SineWaveFloor) was the array's MAX_SINE_WAVE; the table is now a pointer (swmem.c)
+                for (swf = &SineWaveFloor[NextSineWave][0], cnt = 0; swf->sector >= 0 && swf < (SINE_WAVE_FLOORp)&SineWaveFloor[MAX_SINE_WAVE]; swf++, cnt++)
                     {
                     if (peak_dist)
                         swf->sintable_ndx = cnt * (2048 / peak_dist);
@@ -883,7 +886,7 @@ FindSectorMidByTag(short sectnum, int tag)
 
 #endif
 
-short
+UNIT_CODE(gspawn) short
 FindNextSectorByTag(short sectnum, int tag)
     {
     short next_sectnum, startwall, endwall, j;
@@ -1417,7 +1420,7 @@ DoStopSoundSpotMatch(short match)
     }
 
 
-BOOL TestKillSectorObject(SECTOR_OBJECTp sop)
+UNIT_CODE(sobj) BOOL TestKillSectorObject(SECTOR_OBJECTp sop)
     {
     if (TEST(sop->flags, SOBJ_KILLABLE))
         {
@@ -1443,7 +1446,7 @@ DoSectorObjectKillMatch(short match)
             continue;
 
         if (sop->match_event == match)
-            return(TestKillSectorObject(sop));
+            return(SW_ENTRY(TestKillSectorObject)(sop));
         }
 
     return(FALSE);
@@ -3053,7 +3056,7 @@ AnimClear(VOID)
 #endif
     }
 
-short
+UNIT_CODE(sobj) short
 AnimGetGoal(int *animptr)
     {
     int i, j;
@@ -3133,7 +3136,7 @@ AnimSet(int *animptr, int thegoal, int thevel)
     return (j);
     }
 
-short
+UNIT_CODE(sobj) short
 AnimSetCallback(short anim_ndx, ANIM_CALLBACKp call, ANIM_DATAp data)
     {
     ASSERT(anim_ndx < AnimCnt);
@@ -3147,7 +3150,7 @@ AnimSetCallback(short anim_ndx, ANIM_CALLBACKp call, ANIM_DATAp data)
     return (anim_ndx);
     }
 
-short
+UNIT_CODE(sobj) short
 AnimSetVelAdj(short anim_ndx, short vel_adj)
     {
     ASSERT(anim_ndx < AnimCnt);
@@ -3161,7 +3164,7 @@ AnimSetVelAdj(short anim_ndx, short vel_adj)
     }
 
 
-void initlava(void)
+UNIT_CODE(gspawn) void initlava(void)
     {
 #if 0
     int x, y, z, r;
@@ -3400,12 +3403,12 @@ DoSector(VOID)
         return;
 
 #if 0
-    MoveSectorObjects(synctics);
+    SW_ENTRY(MoveSectorObjects)(synctics);
 #endif
 
 #if 0
     if (MoveSkip2 == 0)
-        MoveSectorObjects(synctics * 2);
+        SW_ENTRY(MoveSectorObjects)(synctics * 2);
 #endif
 
 #if 0
@@ -3418,7 +3421,7 @@ DoSector(VOID)
     for (sop = SectorObject; sop < &SectorObject[MAX_SECTOR_OBJECTS]; sop++)
         {
         if (MoveSkip2 == 0)
-            MoveSectorObjects(sop, synctics * 2);
+            SW_ENTRY(MoveSectorObjects)(sop, synctics * 2);
         }
 #endif
 
@@ -3461,11 +3464,11 @@ DoSector(VOID)
         if ((sync_flag = TEST(sop->flags, SOBJ_SYNC1|SOBJ_SYNC2)) != 0)
             {
             if (sync_flag == SOBJ_SYNC1)
-                MoveSectorObjects(sop, synctics);
+                SW_ENTRY(MoveSectorObjects)(sop, synctics);
             else
                 {
                 if (MoveSkip2 == 0)
-                    MoveSectorObjects(sop, synctics*2);
+                    SW_ENTRY(MoveSectorObjects)(sop, synctics*2);
                 }
 
             continue;
@@ -3475,7 +3478,7 @@ DoSector(VOID)
             {
             // if riding move smoothly
             // update every time
-            MoveSectorObjects(sop, synctics);
+            SW_ENTRY(MoveSectorObjects)(sop, synctics);
             }
         else
             {
@@ -3483,13 +3486,13 @@ DoSector(VOID)
                 {
                 // if close update every other time
                 if (MoveSkip2 == 0)
-                    MoveSectorObjects(sop, synctics * 2);
+                    SW_ENTRY(MoveSectorObjects)(sop, synctics * 2);
                 }
             else
                 {
                 // if further update every 4th time
                 if (MoveSkip4 == 0)
-                    MoveSectorObjects(sop, synctics * 4);
+                    SW_ENTRY(MoveSectorObjects)(sop, synctics * 4);
                 }
             }
         }
@@ -3537,11 +3540,7 @@ int inside(int x, int y, short sectnum)
 
 #include "saveable.h"
 
-static saveable_code saveable_sector_code[] = {
-	SAVE_CODE(WallSetupDontMove),
-	SAVE_CODE(WallSetup),
-	SAVE_CODE(SectorLiquidSet),
-	SAVE_CODE(SectorSetup),
+static const saveable_code saveable_sector_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(DoSpringBoard),
 	SAVE_CODE(DoSpringBoardDown),
 	SAVE_CODE(DoSpawnActorTrigger),
@@ -3573,7 +3572,6 @@ static saveable_code saveable_sector_code[] = {
 	SAVE_CODE(DoSineWaveFloor),
 	SAVE_CODE(DoSineWaveWall),
 	SAVE_CODE(DoAnim),
-	SAVE_CODE(AnimClear),
 	SAVE_CODE(AnimGetGoal),
 	SAVE_CODE(AnimDelete),
 	SAVE_CODE(AnimSet),
@@ -3583,7 +3581,7 @@ static saveable_code saveable_sector_code[] = {
 	SAVE_CODE(DoSector),
 };
 
-saveable_module saveable_sector = {
+const saveable_module saveable_sector SAVEABLE_RODATA = {
 	// code
 	saveable_sector_code,
 	SIZ(saveable_sector_code),

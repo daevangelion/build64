@@ -235,14 +235,15 @@ big endian:
 | 16 | 1 | episode, 0-based |
 | 17 | 1 | level in the episode's table, 255 when the map is not listed |
 | 18 | 1 | skill, 0-based |
-| 19 | 1 | info version, 1 |
+| 19 | 1 | info version: 1, or 2 when the copy carries picanm records |
 | 20 | 4 | game ticks since the new game (30 Hz) |
 | 24 | 4 | stream bytes (S's length) |
 | 28 | 4 | CRC-32 of the base stream B (all of it) |
 | 32 | 4 | CRC-32 of S |
 | 36 | 32 | the level's title, NUL terminated (for the slot list) |
 | 68 | 4 | cart id of the UI section that wrote it (`n64-ui.md` 2; 0 before the two-cart set and on the whole-game and shareware carts) |
-| 72 | 8 | 0 |
+| 72 | 4 | picanm records after S (below): 0 in version 1, not 0 in version 2 |
+| 76 | 4 | 0 |
 
 A save whose cart id is not this cart's is listed as OTHER CART (its map
 and time on the detail line) and cannot be chosen in the load list; the
@@ -250,6 +251,41 @@ driver also refuses its load before touching the map (`ui: load refused
 slot K: a save of cart C, this is cart D`). Saving over it is allowed. On
 a console each cart has its own FlashRAM; the check is for media moved
 between carts (emulators, flash carts).
+
+**picanm records** (docs/specs/sw-sim.md 5.1). The game may write the
+tile animation table `picanm` during play (Shadow Warrior clears the
+animation type of keys and of sprites it animates itself); the table is
+not in the game's stream and not in the state hash. A copy carries every
+record that differs from the bound tile set's cooked table (tile numbers
+past the set's: from 0 x 0 with no animation, `n64-tiles.md` 4), 7 bytes
+each: the tile number (2, big endian), then the record's 5 bytes (frames,
+x offset, y offset, speed | type << 6, view bits), ascending by tile
+number. They follow S in the stream the codec encodes:
+
+    payload = encode(F(S XOR B) || R)
+
+R plain (the base covers S alone; B's bytes past S's length are ignored
+as before). Offset 24 stays S's length and offset 32 S's CRC; the payload
+decodes to S's length plus 7 x the count at offset 72. Writer: the
+snapshot lists R after `game_save` and the free scan, while S is live
+(`b64_save_anim_diff`, resident, `engine/save/anim.c`: code unit `save`
+keeps its 3 pages; the set's TMET read again into
+the arena below the codec's scratch, `b64_tiles_cooked`), and once the
+game is back on S' writes the table back (the base's map start may write
+`picanm` too) with the TMET read into the arena's top: the top kept free
+of stream and payload is the larger of the codec's scratch and the TMET's
+room (`b64_tiles_cooked_room`), so S's room is that much smaller when the
+TMET's room passes 32 KiB. Reader: after `game_load(S)` the table becomes
+the cooked one, then R (`b64_save_anim_restore`, the TMET read past the
+decoded stream), before
+the first draw; a record out of range or out of order, or no room for the
+TMET, refuses the load after the map was touched. Both steps are skipped
+when the live table's CRC-32 equals the bind's (`b64_tiles_anims_changed`)
+and the copy has no records: a game that never writes `picanm` (Blood)
+reads no TMET and writes copies of version 1, byte for byte as before.
+An older reader (version 1 only) refuses a copy of version 2 at its
+version check, never misreads it. Log lines `ui: save
+picanm records=N` and `ui: load picanm records=N` when N is not 0.
 
 **Free records** (docs/specs/build-world.md "Free slots and saved games":
 what a free slot holds never reaches the game). The game lists the tables

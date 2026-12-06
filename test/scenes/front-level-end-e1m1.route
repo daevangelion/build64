@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+# The level-end probe (include/b64/route.h B64_PROBE_LEVEL_END, test
+# builds) on Blood: title, new game (episode 1, default skill), E1M1 played
+# until the probe ends the level after game tick 100, the statistics
+# screen, A to continue (the title). Run with a Blood pack holding the
+# episode's maps and the UI section:
+#   B64_TEST=1 B64_GAME=blood B64_PACK=<pack> BUILD_DIR=<dir>
+#   test/run/scene.py --host test/scenes/front-level-end-e1m1.route
+scene front-level-end-e1m1
+start boot
+map e1m1
+ticks 220
+seed 0
+game blood front
+probe level-end
+observe pools
+observe log '^ui: probe level-end after game tick 100$'
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x8000 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 0 0
+at 60 pad 0x0000 0 60
+at 140 pad 0x0000 0 0
+at 175 shot level-end
+at 185 pad 0x8000 0 0
+at 187 pad 0x0000 0 0
+at 215 shot title

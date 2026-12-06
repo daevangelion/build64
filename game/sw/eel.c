@@ -119,7 +119,7 @@ ATTRIBUTE EelAttrib =
 
 ANIMATOR DoEelMove,NullAnimator,DoStayOnFloor, DoActorDebris, NullEel;
 
-STATE s_EelRun[5][4] =
+const STATE s_EelRun[5][4] UNIT_RODATA(ai_eel) =
     {
     {
     {EEL_RUN_R0 + 0, EEL_RUN_RATE, DoEelMove, &s_EelRun[0][1]},
@@ -153,7 +153,7 @@ STATE s_EelRun[5][4] =
     }
     };
 
-STATEp sg_EelRun[] =
+STATEp const sg_EelRun[] UNIT_RODATA(ai_eel) =
     {
     &s_EelRun[0][0],
     &s_EelRun[1][0],
@@ -169,7 +169,7 @@ STATEp sg_EelRun[] =
 //////////////////////
 
 
-STATE s_EelStand[5][1] =
+const STATE s_EelStand[5][1] UNIT_RODATA(ai_eel) =
     {
     {
     {EEL_RUN_R0 + 0, EEL_RUN_RATE, DoEelMove, &s_EelStand[0][0]},
@@ -188,7 +188,7 @@ STATE s_EelStand[5][1] =
     }
     };
 
-STATEp sg_EelStand[] =
+STATEp const sg_EelStand[] UNIT_RODATA(ai_eel) =
     {
     &s_EelStand[0][0],
     &s_EelStand[1][0],
@@ -206,7 +206,7 @@ STATEp sg_EelStand[] =
 ANIMATOR InitEelFire, EelShock;
 #define EEL_FIRE_RATE 12
 
-STATE s_EelAttack[5][7] =
+const STATE s_EelAttack[5][7] UNIT_RODATA(ai_eel) =
     {
     {
     {EEL_FIRE_R0 + 0, EEL_FIRE_RATE*2,  NullEel,              &s_EelAttack[0][1]},
@@ -255,7 +255,7 @@ STATE s_EelAttack[5][7] =
     }
     };
 
-STATEp sg_EelAttack[] =
+STATEp const sg_EelAttack[] UNIT_RODATA(ai_eel) =
     {
     &s_EelAttack[0][0],
     &s_EelAttack[1][0],
@@ -274,7 +274,7 @@ STATEp sg_EelAttack[] =
 #define EEL_DIE_RATE 20
 
 ANIMATOR DoEelDeath;
-STATE s_EelDie[] =
+const STATE s_EelDie[] UNIT_RODATA(ai_eel) =
     {
     {EEL_DIE +    0, EEL_DIE_RATE, DoEelDeath, &s_EelDie[1]},
     {EEL_DIE +    0, EEL_DIE_RATE, DoEelDeath, &s_EelDie[2]},
@@ -284,18 +284,18 @@ STATE s_EelDie[] =
     {EEL_DIE +    0, EEL_DIE_RATE, DoEelDeath, &s_EelDie[5]},
     };
 
-STATEp sg_EelDie[] =
+STATEp const sg_EelDie[] UNIT_RODATA(ai_eel) =
     {
     s_EelDie
     };
 
-STATE s_EelDead[] =
+const STATE s_EelDead[] UNIT_RODATA(ai_eel) =
     {
 //    {EEL_DEAD, SF_QUICK_CALL , QueueFloorBlood, &s_EelDead[1]},
     {EEL_DEAD, EEL_DIE_RATE, DoActorDebris, &s_EelDead[0]},
     };
 
-STATEp sg_EelDead[] =
+STATEp const sg_EelDead[] UNIT_RODATA(ai_eel) =
     {
     s_EelDead
     };
@@ -356,7 +356,7 @@ ACTOR_ACTION_SET EelActionSet =
 int DoEelMatchPlayerZ(short SpriteNum);
 
 
-void
+UNIT_CODE(ai_eel) void
 EelCommon(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -374,7 +374,7 @@ EelCommon(short SpriteNum)
     u->Radius = 400;
 }
 
-int
+UNIT_CODE(ai_eel) int
 SetupEel(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -442,7 +442,7 @@ NewEel(short SpriteNum)
 }
 #endif
 
-int NullEel(short SpriteNum)
+UNIT_CODE(ai_eel) int NullEel(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -456,7 +456,7 @@ int NullEel(short SpriteNum)
     return(0);
 }
 
-int DoEelMatchPlayerZ(short SpriteNum)
+UNIT_CODE(ai_eel) int DoEelMatchPlayerZ(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -556,7 +556,7 @@ int DoEelMatchPlayerZ(short SpriteNum)
     return(0);
 }
 
-int
+UNIT_CODE(ai_eel) int
 DoEelDeath(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -598,7 +598,7 @@ DoEelDeath(short SpriteNum)
     return(0);
     }
 
-int DoEelMove(short SpriteNum)
+UNIT_CODE(ai_eel) int DoEelMove(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -629,7 +629,7 @@ int DoEelMove(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_eel_code[] = {
+static const saveable_code saveable_eel_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(EelCommon),
 	SAVE_CODE(SetupEel),
 	//SAVE_CODE(NewEel),
@@ -638,15 +638,7 @@ static saveable_code saveable_eel_code[] = {
 	SAVE_CODE(DoEelMove)
 };
 
-static saveable_data saveable_eel_data[] = {
-	SAVE_DATA(EelBattle),
-	SAVE_DATA(EelOffense),
-	SAVE_DATA(EelBroadcast),
-	SAVE_DATA(EelSurprised),
-	SAVE_DATA(EelEvasive),
-	SAVE_DATA(EelLostTarget),
-	SAVE_DATA(EelCloseRange),
-	SAVE_DATA(EelTouchTarget),
+static const saveable_data saveable_eel_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(EelPersonality),
 
@@ -666,7 +658,7 @@ static saveable_data saveable_eel_data[] = {
 	SAVE_DATA(EelActionSet)
 };
 
-saveable_module saveable_eel = {
+const saveable_module saveable_eel SAVEABLE_RODATA = {
 	// code
 	saveable_eel_code,
 	SIZ(saveable_eel_code),

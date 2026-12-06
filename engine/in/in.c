@@ -5,6 +5,12 @@
 #include "b64/in.h"
 #include "engine/core/sys.h"
 #define DEAD 8
+#if B64_SW
+/* GAME_PAD_*, set from the game's declaration (engine/core/eng.c
+ * b64_rate_set); Blood's until then. */
+static uint32_t pad_layout = GAME_PAD_BLOOD;
+void b64_input_layout(uint32_t layout) { pad_layout = layout; }
+#endif
 b64_input_t b64_input_read(unsigned port)
 {
  b64_pad_t p; b64_input_t out;
@@ -15,11 +21,54 @@ b64_input_t b64_input_read(unsigned port)
  return out;
 }
 static int32_t dead(int32_t v) { return v > -DEAD && v < DEAD ? 0 : v; }
+#if B64_SW
+/* GAME_PAD_SW (docs/controls.md, docs/specs/sw-sim.md 2.4): R is a shift
+ * for the second functions; RUN is never set (full stick runs). Turn and
+ * movement are per game tick (40 Hz). */
+static void sw_game(b64_input_t pad, uint16_t held, game_input_t *out)
+{
+ uint16_t b = pad.buttons, pressed = (uint16_t)(b & ~held);
+ int32_t forward = dead(pad.y) * 2048 / 80;
+ out->forward = (int16_t)(forward > 2048 ? 2048 : forward < -2048 ? -2048 : forward);
+ /* angvel 28 at full stick: 39 angle units per game tick. */
+ out->turn = dead(pad.x) * 22938;
+ if (b & B64_PAD_C_LEFT && !(b & B64_PAD_R)) out->strafe += 2048;
+ if (b & B64_PAD_C_RIGHT && !(b & B64_PAD_R)) out->strafe -= 2048;
+ if (b & B64_PAD_Z) out->buttons |= GAME_IN_FIRE;
+ if (pressed & B64_PAD_START) out->buttons |= GAME_IN_PAUSE;
+ if (b & B64_PAD_R) {
+  if (b & B64_PAD_C_UP) out->buttons |= GAME_IN_LOOKUP;
+  if (b & B64_PAD_C_DOWN) out->buttons |= GAME_IN_LOOKDOWN;
+  if (pressed & B64_PAD_C_LEFT) out->item = 1;    /* medkit */
+  if (pressed & B64_PAD_C_RIGHT) out->item = 3;   /* night vision */
+  if (pressed & B64_PAD_LEFT) out->buttons |= GAME_IN_PREVITEM;
+  if (pressed & B64_PAD_RIGHT) out->buttons |= GAME_IN_NEXTITEM;
+  if (pressed & B64_PAD_DOWN) out->buttons |= GAME_IN_HOLSTER;
+  if (pressed & B64_PAD_UP) out->buttons |= GAME_IN_SPIN180;
+  if (pressed & B64_PAD_L) out->buttons |= GAME_IN_CRAWLLOCK;
+  if (pressed & B64_PAD_A) out->buttons |= GAME_IN_RUNLOCK;
+  return;
+ }
+ if ((b & B64_PAD_C_UP) && (b & B64_PAD_C_DOWN)) out->buttons |= GAME_IN_LOOKCENTER;
+ else if (b & B64_PAD_C_UP) out->buttons |= GAME_IN_AIMUP;
+ else if (b & B64_PAD_C_DOWN) out->buttons |= GAME_IN_AIMDOWN;
+ if (b & B64_PAD_A) out->buttons |= GAME_IN_JUMP;
+ if (b & B64_PAD_B) out->buttons |= GAME_IN_USE;
+ if (b & B64_PAD_L) out->buttons |= GAME_IN_CROUCH;
+ if (pressed & B64_PAD_LEFT) out->buttons |= GAME_IN_PREVWEAPON;
+ if (pressed & B64_PAD_RIGHT) out->buttons |= GAME_IN_NEXTWEAPON;
+ if (pressed & B64_PAD_UP) out->buttons |= GAME_IN_WEAPONMODE;
+ if (pressed & B64_PAD_DOWN) out->buttons |= GAME_IN_USEITEM;
+}
+#endif
 void b64_input_game(b64_input_t pad, uint16_t held, game_input_t *out)
 {
  uint16_t b = pad.buttons, pressed = (uint16_t)(b & ~held);
  int32_t forward = dead(pad.y) * 2048 / 80;
  memset(out, 0, sizeof(*out));
+#if B64_SW
+ if (pad_layout == GAME_PAD_SW) { sw_game(pad, held, out); return; }
+#endif
  out->forward = (int16_t)(forward > 2048 ? 2048 : forward < -2048 ? -2048 : forward);
  /* 32 angle units per tick at full stick, right turns toward larger angles. */
  out->turn = dead(pad.x) * 26214;

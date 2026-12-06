@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The colour transparent texels take under the RDP's filter (n64-tiles.md
 3), on synthetic palettes and tiles made here."""
+import struct
 import unittest
 
 import numpy as np
@@ -102,6 +103,21 @@ class BleedTest(unittest.TestCase):
         flags = [out[16 + 8 * k] & 15 for k in range(3)]
         self.assertEqual(flags, [n64_tiles.FLAG_MASKED, n64_tiles.FLAG_MASKED | n64_tiles.FLAG_POINT,
                                  n64_tiles.FLAG_MASKED | n64_tiles.FLAG_POINT])
+
+    def test_half_directory_names_its_halved_entries(self):
+        """n64-tiles.md 6: the HALF bitmap after the second-entry table, bit 1
+        of a halved second entry's row; a full directory has neither."""
+        item = (0, n64_tiles.cook_tile(block(100), LOOKS))
+        entries = {k: item for k in range(10)}
+        full = n64_tiles.directory(10, entries, 0, {3: item})
+        half = n64_tiles.directory(10, entries, 0, {3: item}, halved=({0, 9}, {3}))
+        table = 16 + 8 * 10
+        self.assertEqual(full[:table + 8 + 12], half[:table + 8 + 2] + full[table + 8 + 2:table + 8 + 12])
+        self.assertEqual(struct.unpack_from(">H", half, table + 8 + 2)[0], n64_tiles.SECOND_HALF)
+        self.assertEqual(struct.unpack_from(">H", full, table + 8 + 2)[0], 0)
+        self.assertEqual(half[table + 8 + 12:table + 8 + 14], bytes([1, 2]))
+        self.assertEqual(len(full) % 16, 0)
+        self.assertEqual(len(half) % 16, 0)
 
 
 class BrightnessTest(unittest.TestCase):

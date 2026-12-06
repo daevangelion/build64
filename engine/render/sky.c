@@ -7,7 +7,12 @@
  * angle linear in the column (256 angle units at the screen edge) and the
  * texel row linear in the row (one per row of the original 200-row screen,
  * 1.2 of ours), so each tile is one rectangle at a constant depth across
- * the view axis. Type 1 (one map) is drawn as type 2. */
+ * the view axis. Type 1 (Shadow Warrior, sw-view.md 6) has type 2's
+ * columns and type 0's rows: the cylinder's height is scaled by each
+ * vertex's depth over the radius, so a texel row is 1.2 screen rows in
+ * every column. A horizon scale below 1 (Shadow Warrior's 8192) puts the
+ * sky's horizon row at M + (H - M) * scale (M the middle row, H the
+ * world's): each vertex's height moves by that shift times its depth. */
 #include "engine/render/rintern.h"
 #define ROWS_ABOVE 700   /* cylinder extent in texel rows either side of the horizon row */
 #define RADIUS_Q4 16384  /* 1024 map units * 16: the cylinder, and type 0's distance along the view axis */
@@ -35,7 +40,8 @@ int r_sky_surface(int32_t sect,int ceiling,int column,rsurf_t *s)
  if(turn>512+span/2)return 0;
  r_surf_clear(s);
  s->picnum=column_tile(&k,column);
- if(!b64_tile_info(s->picnum,1,&s->tile))return 0;
+ r_got(s->picnum);
+ if(!b64_tile_info(s->picnum,B64_TILE_SKY,&s->tile))return 0;
  s->pal=(unsigned)k.pal; s->shade=k.shade; s->pass=PASS_SKY; s->background=1; s->flat_depth=1;
  /* Unpanned, a column shows its tile once: clamped, so the filter does not
   * blend the tile's last column with its own first instead of the next
@@ -44,11 +50,86 @@ int r_sky_surface(int32_t sect,int ceiling,int column,rsurf_t *s)
  r_all_pieces(s);
  return 1;
 }
+#if B64_SW
+/* Whether a parallaxed floor or ceiling shows a sky: not when its tile is
+ * empty (sw-view.md 1: an opening shows no sky). */
+int r_sky_shows(int32_t sect,int ceiling)
+{
+ sky_t k; b64_tile_t t;
+ source(sect,ceiling,&k);
+ return b64_tile_info(column_tile(&k,0),B64_TILE_SKY,&t);
+}
+/* Type 1 and the horizon scale (see the top): a vertex's height. */
+__attribute__((noinline,cold)) static int32_t scaled_z(const int32_t *a,int32_t row,int32_t shift_q8)
+{
+ int64_t d=((int64_t)rf.cosine*a[AX]+(int64_t)rf.sine*a[AY])>>14;   /* depth, Q4 */
+ int64_t z=rf.map->parallaxtype==1 ? (int64_t)row*128*d/RADIUS_Q4 : (int64_t)row*128;
+ return (int32_t)(z+(int64_t)shift_q8*d/B64_GPU_FOCAL_Y_Q8);
+}
+/* A large sky (Shadow Warrior, n64-tiles.md 2: pieces of 4 or 8 rows of a
+ * 512- or 1024-texel picture) is cut into strips a few pixels tall and
+ * tens of pixels wide. Drawn in perspective with the depth changing along
+ * them, the RDP placed their texels up to 8 pixels off (sideways, a
+ * different amount in each strip: the night sky of $BULLET in shreds;
+ * ares, SwRender 2026-12-06; the host's interpolation is exact). Each
+ * polygon here lies at one depth instead: its corners are moved along
+ * their rays to its nearest corner's depth (the same points on the
+ * screen), so both back ends interpolate it linearly on the screen. The
+ * texel column is then linear in the screen column within a polygon
+ * rather than in the angle, so the steps follow the screen instead of
+ * 64 angle units each: long near the view axis, short towards the edges,
+ * each the longest (a multiple of 8 units) whose largest gap between the
+ * two is at most a pixel (STEP8: by the step's first angle off the axis,
+ * 16 units a row, -320 to 319; numerically, at every second unit of the
+ * row); about 9 steps across the screen, as the 64-unit steps took. Past
+ * the rows, 64 units, ending at -320. A polygon reaching the near plane is
+ * left as it is (off the screen). */
+static const uint8_t STEP8[40]={2,3,3,4,4,4,5,6,6,7,8,9,10,12,23,20,18,16,15,13,
+                                12,11,10,9,8,8,7,7,6,6,5,5,4,4,4,3,3,3,2,2};
+__attribute__((noinline,cold)) static void large_sky(const rsurf_t *s,const sky_t *k,int column,int32_t span,
+                                                     int32_t v0,int32_t shift_q8,int32_t scaled)
+{
+ rpoly_t poly; int32_t sy=tilesiz[s->picnum].y,width_q8=s->tile.width*256,view=rf.view.ang_q16>>16,at,step,e;
+ int32_t u0=k->xpan*256*s->tile.width/tilesiz[s->picnum].x;
+ for(at=0;at<span;at+=step) {
+  int32_t off=((column*span+at-view+1024)&2047)-1024,depth[4],nearest=0x7fffffff;
+  step=off<-320 ? (-320-off<64 ? -320-off : 64) : off<320 ? 8*STEP8[(off+320)>>4] : 64;
+  if(step>span-at)step=span-at;
+  poly.n=4;
+  for(e=0;e<4;++e) {
+   int right=e==1 || e==2,low=e>=2; int32_t *a=poly.v[e].a;
+   int32_t angle=column*span+at+(right ? step : 0),row=low ? ROWS_ABOVE : -ROWS_ABOVE;
+   a[AX]=sintable[(angle+512)&2047]; a[AY]=sintable[angle&2047];
+   a[AZ]=scaled ? scaled_z(a,row,shift_q8) : row*128;
+   a[AU]=u0+(int32_t)(((int64_t)width_q8*(at+(right ? step : 0)))/span);
+   a[AV]=r_tile_v(&s->tile,sy,(v0+row)*256);
+   depth[e]=(int32_t)((r_mul(rf.cosine,a[AX])+r_mul(rf.sine,a[AY]))>>14);
+   if(depth[e]<nearest)nearest=depth[e];
+  }
+  for(e=0;e<4;++e) {
+   int32_t *a=poly.v[e].a;
+   if(nearest>B64_GPU_NEAR*32) {
+    a[AX]=(int32_t)((int64_t)a[AX]*nearest/depth[e]); a[AY]=(int32_t)((int64_t)a[AY]*nearest/depth[e]);
+    a[AZ]=(int32_t)((int64_t)a[AZ]*nearest/depth[e]);
+   }
+   r_view_vertex(&poly.v[e]);
+  }
+  r_draw(&poly,s);
+ }
+}
+#endif
 void r_sky_draw(int32_t sect,int ceiling,int column,const rsurf_t *s)
 {
  sky_t k; rpoly_t poly; int32_t span=2048>>rf.map->pskybits,steps=span>64 ? span/64 : 1,i,e;
  int32_t sy=tilesiz[s->picnum].y,period=r_pow2_at_least(sy),v0,width_q8=s->tile.width*256;
+#if B64_SW
+ int32_t shift_q8=0,scaled=rf.map->parallaxtype==1 || rf.map->horizon_scale!=65536;
+#endif
  source(sect,ceiling,&k);
+#if B64_SW
+ if(scaled)
+  shift_q8=(int32_t)(((int64_t)(rf.horizon_q8-(rf.vp_h/2)*256)*(rf.map->horizon_scale-65536))>>16);
+#endif
  /* 4.2: the horizon shows row tilesizy/2 + ypanning * P(tilesizy)/256,
   * rows repeating with period P(tilesizy): ypanning 255 on a 400-row sky
   * is row 198, not 710 (CP02 and CP03: clamped to the last row, the sky
@@ -75,13 +156,25 @@ void r_sky_draw(int32_t sect,int ceiling,int column,const rsurf_t *s)
   r_draw_end(s);
   return;
  }
+#if B64_SW
+ /* a large sky (a picture in pieces, not a point-sampled star field) */
+ if(s->tile.pieces>1u && !(s->tile.flags&B64_TILE_POINT)) {
+  large_sky(s,&k,column,span,v0,shift_q8,scaled);
+  r_draw_end(s);
+  return;
+ }
+#endif
  for(i=0;i<steps;++i) {
   poly.n=4;
   for(e=0;e<4;++e) {
    int right=e==1 || e==2,low=e>=2; int32_t *a=poly.v[e].a;
    int32_t angle=column*span+((i+right)*span)/steps,row=low ? ROWS_ABOVE : -ROWS_ABOVE;
    a[AX]=sintable[(angle+512)&2047]; a[AY]=sintable[angle&2047];   /* radius 1024 units, * 16 */
+#if B64_SW
+   a[AZ]=scaled ? scaled_z(a,row,shift_q8) : row*128;               /* 128 texels per unit of slope */
+#else
    a[AZ]=row*128;                                                   /* 128 texels per unit of slope */
+#endif
    a[AU]=k.xpan*256*s->tile.width/tilesiz[s->picnum].x+(int32_t)(((int64_t)width_q8*(i+right))/steps);
    a[AV]=r_tile_v(&s->tile,sy,(v0+row)*256);
    r_view_vertex(&poly.v[e]);

@@ -1791,7 +1791,7 @@ DoHariKariBlood(short SpriteNum)
 
 */
 
-int
+UNIT_CODE(ai_ninja) int
 SetupNinja(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -2119,7 +2119,7 @@ int CheckFire(short SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_ninja) int
 DoNinjaCeiling(short SpriteNum)
     {
     DoActorSectorDamage(SpriteNum);
@@ -2133,7 +2133,7 @@ DoNinjaCeiling(short SpriteNum)
 // too convienent to put it here.
 //
 
-VOID
+UNIT_CODE(gstart) VOID
 InitAllPlayerSprites(VOID)
     {
     short i;
@@ -2257,7 +2257,7 @@ PlayerDeathReset(PLAYERp pp)
     DamageData[u->WeaponNum].Init(pp);
     }
 
-VOID
+UNIT_CODE(gspawn) VOID
 PlayerPanelSetup(VOID)
     {
     short pnum;
@@ -2493,8 +2493,7 @@ SpawnPlayerUnderSprite(PLAYERp pp)
 
 #include "saveable.h"
 
-static saveable_code saveable_ninja_code[] = {
-	SAVE_CODE(DoHariKariBlood),
+static const saveable_code saveable_ninja_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupNinja),
 	SAVE_CODE(DoNinjaHariKari),
 	SAVE_CODE(DoNinjaGrabThroat),
@@ -2507,23 +2506,13 @@ static saveable_code saveable_ninja_code[] = {
 	SAVE_CODE(DoNinjaCeiling)
 };
 
-static saveable_data saveable_ninja_data[] = {
-	SAVE_DATA(NinjaBattle),
-	SAVE_DATA(NinjaOffense),
-	SAVE_DATA(NinjaBroadcast),
-	SAVE_DATA(NinjaSurprised),
-	SAVE_DATA(NinjaEvasive),
-	SAVE_DATA(NinjaLostTarget),
-	SAVE_DATA(NinjaCloseRange),
-	SAVE_DATA(NinjaSniperRoam),
-	SAVE_DATA(NinjaSniperBattle),
+static const saveable_data saveable_ninja_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(NinjaPersonality),
 	SAVE_DATA(NinjaSniperPersonality),
 
 	SAVE_DATA(NinjaAttrib),
 	SAVE_DATA(InvisibleNinjaAttrib),
-	SAVE_DATA(DefaultAttrib),
 
 	SAVE_DATA(s_NinjaRun),
 	SAVE_DATA(sg_NinjaRun),
@@ -2540,7 +2529,6 @@ static saveable_data saveable_ninja_data[] = {
 	SAVE_DATA(s_NinjaSit),
 	SAVE_DATA(sg_NinjaSit),
 	SAVE_DATA(s_NinjaCeiling),
-	SAVE_DATA(sg_NinjaCeiling),
 	SAVE_DATA(s_NinjaJump),
 	SAVE_DATA(sg_NinjaJump),
 	SAVE_DATA(s_NinjaFall),
@@ -2579,7 +2567,6 @@ static saveable_data saveable_ninja_data[] = {
 	SAVE_DATA(s_NinjaDeathJump),
 	SAVE_DATA(s_NinjaDeathFall),
 	SAVE_DATA(sg_NinjaDie),
-	SAVE_DATA(sg_NinjaDieSliced),
 	SAVE_DATA(sg_NinjaDead),
 	SAVE_DATA(sg_NinjaDeathJump),
 	SAVE_DATA(sg_NinjaDeathFall),
@@ -2593,7 +2580,7 @@ static saveable_data saveable_ninja_data[] = {
 	SAVE_DATA(PlayerNinjaActionSet),
 };
 
-saveable_module saveable_ninja = {
+const saveable_module saveable_ninja SAVEABLE_RODATA = {
 	// code
 	saveable_ninja_code,
 	SIZ(saveable_ninja_code),

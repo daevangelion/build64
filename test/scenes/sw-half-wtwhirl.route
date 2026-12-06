@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# The half-resolution tile set against the full one (docs/formats/
+# n64-tiles.md 6): $whirl on the oracle's wtwhirl walk (Wanton Destruction cart),
+# 600 game ticks, one frame per tick (frame times comparable), pictures at
+# fixed ticks. Run on ares without the Expansion Pak (the stock pool table,
+# the half set) and with it (the Pak table, the full set) on a wt cart
+# pack; the `play-tiles:` line holds the tile cache's counts.
+scene sw-half-wtwhirl
+start boot
+map $whirl
+ticks 450
+seed 0
+game sw play packets sw/input/wtwhirl-walk-p0.txt
+render every-tick
+hash every 0
+observe pools
+at 60 shot t60
+at 150 shot t150
+at 240 shot t240
+at 330 shot t330
+at 440 shot t440

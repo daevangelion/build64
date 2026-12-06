@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Build a Blood cart ROM in one command (docs/BUILDING.md).
+"""Build a Blood or Shadow Warrior shareware cart ROM in one command (docs/BUILDING.md).
 
     python3 tools/build.py --input PATH --out ROM [--build-dir DIR]
         [--n64-inst DIR] [--n64-gccprefix DIR] [--venv DIR | --python PY]
-        [--jobs N] [--dry-run]
+        [--sw-derived DIR] [--jobs N] [--dry-run]
 
 PATH is one of:
   - the Blood shareware v1.11 installer (blood.exe, checked by SHA-256 and
@@ -17,6 +17,10 @@ PATH is one of:
     VOXEL.DAT, the CD audio tracks 2..9 as blood02.ogg..blood09.ogg, and
     Cryptic Passage in a cryptic/ subdirectory with its CRYPTIC.INI (names
     in any case). Its music needs ffmpeg.
+  - the Shadow Warrior shareware v1.2 archive (3dsw12.zip, checked by
+    SHA-256 and unpacked without running anything:
+    tools/cook/shadow/shareware.py);
+  - a directory holding its SW.GRP and SW.RTS (each checked by SHA-256).
 
 The pack is cooked exactly as test/run/ship.sh cooks it, with its maps'
 static lists (--lists, docs/formats/n64-pack.md 7): shareware, its eight
@@ -32,6 +36,16 @@ ROM's file table records the pack's file name, so the same commit,
 toolchain, SDK and data give the same ROM bytes as ship.sh.
 Its ELF is archived as $B64_WORK/elf/<build id>.elf (tools/fatal/archive.py),
 where tools/fatal/decode.py finds it from a fatal screen's QR code.
+
+The Shadow Warrior shareware is cooked by tools/cook/shadow/cart.py
+--cart sw-shareware --lists --ui (its 4 maps, no music, the front end's UI
+section) to
+BUILD/sw-shareware.pack and linked with B64_GAME=sw and
+SCENE=test/scenes/cart-sw.route, the same ROUTE_PAD, codefit and ELF
+archive. Its palette swaps (palookup.bin, transluc.bin) are the game's own
+tables: made from the archive's SW.GRP by the game's palette setup on the
+host (make sw-derived, in BUILD/sw-derived) unless --sw-derived DIR gives
+them; checked by SHA-256 either way.
 
 The lists are baked by the engine's host build (make host BAKE_COOK=1,
 tools/cook/n64_lists.py, in a scratch directory of the cook's caches): it
@@ -62,10 +76,13 @@ import campaign                                     # noqa: E402
 from tools.cook import WORK                         # noqa: E402
 from tools.cook import venv                         # noqa: E402
 from tools.cook.blood import shareware              # noqa: E402
+from tools.cook.shadow import shareware as sw_shareware     # noqa: E402
 
 # test/run/ship.sh's cook of each data set: (pack name, n64_pack arguments)
 COOK = {"shareware": ("shareware", ["--data-set", "shareware", "--maps", ",".join(campaign.SHAREWARE_MAPS)]),
         "registered": ("campaign", ["--maps", ",".join(campaign.MAPS), "--art", campaign.EFFECT_ART])}
+SW_SHAREWARE = "sw-shareware"       # the Shadow Warrior shareware cart (tools/cook/shadow/cart.py)
+ROUTES = {"blood": "test/scenes/cart-blood.route", "sw": "test/scenes/cart-sw.route"}   # the shipping scene by game
 REGISTERED = ["blood.rff", "sounds.rff", "gui.rff", "blood.ini", "surface.dat", "tables.dat", "voxel.dat",
               "cryptic/cryptic.ini", *(f"tiles{n:03d}.art" for n in range(18)),
               *(f"blood{t:02d}.ogg" for t in range(2, 10))]
@@ -79,12 +96,15 @@ def files(root):
 
 
 def data_set(path):
-    """('shareware' | 'registered', data directory or None for the installer)."""
+    """('shareware' | 'registered' | 'sw-shareware', data directory or None
+    for the installer or archive)."""
     if path.is_file():
-        return "shareware", None
+        return (SW_SHAREWARE if path.stat().st_size == sw_shareware.SIZE else "shareware"), None
     if not path.is_dir():
-        raise SystemExit(f"build: --input {path} is neither the installer nor a data directory")
+        raise SystemExit(f"build: --input {path} is neither an installer, an archive nor a data directory")
     names = files(path)
+    if "sw.grp" in names:
+        return SW_SHAREWARE, path
     if SHARE_ART in names:
         return "shareware", path
     missing = [n for n in REGISTERED if n not in names]
@@ -138,6 +158,9 @@ def main(argv=None):
                         help="the cook's venv, made from tools/requirements-cook.txt "
                              "(default $B64_COOK_VENV, else $B64_WORK/venv-cook)")
     python.add_argument("--python", type=pathlib.Path, help="cook with this interpreter, not the pinned venv")
+    ap.add_argument("--sw-derived", type=pathlib.Path,
+                    help="Shadow Warrior: a directory holding palookup.bin "
+                         "(default: made from the GRP by make sw-derived in BUILD/sw-derived)")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--dry-run", action="store_true", help="print the steps without running them")
     ns = ap.parse_args(argv)
@@ -145,7 +168,12 @@ def main(argv=None):
         ap.error("--jobs must be positive")
     kind, data = data_set(ns.input.resolve())
     build = ns.build_dir.resolve()
-    name, args = COOK[kind]
+    game = "sw" if kind == SW_SHAREWARE else "blood"
+    if not (ROOT / ROUTES[game]).is_file():
+        raise SystemExit(f"build: the {game} cart's shipping scene {ROUTES[game]} is not in this tree")
+    if kind == SW_SHAREWARE and ns.sw_derived and not (ns.sw_derived / "palookup.bin").is_file():
+        raise SystemExit(f"build: the Shadow Warrior palette swaps need {ns.sw_derived / 'palookup.bin'} (--sw-derived)")
+    name, args = COOK[kind] if kind in COOK else (SW_SHAREWARE, None)
     pack = build / f"{name}.pack"
     env = dict(os.environ)
     # what test/run/ship.sh leaves out of its make: the builds' variables come from the command lines below
@@ -157,23 +185,36 @@ def main(argv=None):
         env["N64_GCCPREFIX"] = str(ns.n64_gccprefix.resolve())
     check_host_cc(build, env, ns.dry_run)
     if data is None:
-        data = build / "shareware"
+        unpacker = sw_shareware if kind == SW_SHAREWARE else shareware
+        data = build / ("sw-shareware" if kind == SW_SHAREWARE else "shareware")
         print(f"+ unpack {ns.input} -> {data}", flush=True)
         if not ns.dry_run:
             try:
-                unpacked = shareware.unpack(ns.input.read_bytes())
+                unpacked = unpacker.unpack(ns.input.read_bytes())
             except (OSError, ValueError) as error:
                 raise SystemExit(f"build: {error}")
             for file, blob in sorted(unpacked.items()):
                 shareware.write(data / file, blob)
     extra = dict(venv.BLAS) if ns.python else venv.settings(ns.venv)
-    cook = [ns.python or venv.python(ns.venv, ns.dry_run), "-m", "tools.cook.n64_pack", "--data", data, *args]
-    cook += ["--game", "--tiles", "all", "--sound", "--ui", "--lists", "-o", pack]
+    if kind == SW_SHAREWARE:
+        derived = ns.sw_derived
+        if derived is None:
+            # the game's own palette setup on the host, over the data's SW.GRP (game/sw/module.mk)
+            derived = build / "sw-derived"
+            grp = next((p for p in sorted(data.iterdir()) if p.name.lower() == "sw.grp"), data / "SW.GRP") \
+                if data.is_dir() else data / "SW.GRP"
+            step(["make", "sw-derived", f"BUILD_DIR={build / 'sw-derived-host'}", f"OUT={derived}", f"SW_GRP={grp}"],
+                 ns.dry_run, env=env)
+        cook = [ns.python or venv.python(ns.venv, ns.dry_run), "-m", "tools.cook.shadow.cart", "--cart", SW_SHAREWARE,
+                "--data", data, "--derived", derived.resolve(), "--lists", "--ui", "--jobs", ns.jobs, "-o", pack]
+    else:
+        cook = [ns.python or venv.python(ns.venv, ns.dry_run), "-m", "tools.cook.n64_pack", "--data", data, *args]
+        cook += ["--game", "--tiles", "all", "--sound", "--ui", "--lists", "-o", pack]
     shown = dict(extra, **{k: env[k] for k in ("N64_INST", "N64_GCCPREFIX") if k in env})
     print("+ export", " ".join(f"{k}={v}" for k, v in sorted(shown.items())), flush=True)
     step(cook, ns.dry_run, env=dict(env, **extra))
-    make = ["make", f"-j{ns.jobs}", "rom", "codefit", f"BUILD_DIR={build / 'rom'}", f"B64_PACK={pack}", "B64_GAME=blood",
-            "B64_TEST=0", "ROUTE_PAD=4096", "SCENE=test/scenes/cart-blood.route"]
+    make = ["make", f"-j{ns.jobs}", "rom", "codefit", f"BUILD_DIR={build / 'rom'}", f"B64_PACK={pack}", f"B64_GAME={game}",
+            "B64_TEST=0", "ROUTE_PAD=4096", f"SCENE={ROUTES[game]}"]
     if ns.n64_inst:
         make.append(f"N64_INST={ns.n64_inst.resolve()}")
     if ns.n64_gccprefix:

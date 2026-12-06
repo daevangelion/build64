@@ -64,9 +64,17 @@ static void st_frame(void)
 }
 #endif
 enum { W=B64_WIDTH, H=B64_HEIGHT };
-static uint16_t pixels[W*H];
+static uint16_t screen[W*H];
 /* Host diagnostic storage, not part of the modelled cart memory. */
-static float depth[W*H];
+static float screen_depth[W*H];
+/* What is drawn into: the screen, or a render target (b64_gpu_target:
+ * native-order RGBA5551, its own depth) of bw x bh pixels. */
+static uint16_t *pixels=screen;
+static float *depth=screen_depth;
+#if B64_TILE_VIEWS
+static float target_depth[B64_GPU_TARGET*B64_GPU_TARGET];
+#endif
+static int bw=W,bh=H,target;
 static b64_gpu_view_t view;
 static b64_gpu_material_t material;
 static b64_gpu_counts_t counts;
@@ -118,9 +126,16 @@ void b64_gpu_frame_begin(const b64_gpu_view_t *v)
  vp_shift=-1; frame_horizon_q8=v->horizon_q8;
  clip_left=0; clip_top=0; clip_right=W; clip_bottom=H;
  loaded_texels=loaded_tlut=loaded_edge=NULL; memset(&material,0,sizeof(material));
+ pixels=screen; depth=screen_depth; bw=W; bh=H; target=0;
  for(i=0;i<W*H;++i) { pixels[i]=v->clear; depth[i]=0.0f; }
 }
 static int is_ramp(const b64_gpu_material_t *m) { return m->format==B64_GPU_I4 || m->format==B64_GPU_IA4; }
+/* Bytes per texel row as loaded into TMEM. */
+static unsigned pitch_of(const b64_gpu_material_t *m)
+{
+ if(m->format==B64_GPU_RGBA16)return 2u*m->width;
+ return m->format==B64_GPU_CI8 ? (m->width+7u)&~7u : (((m->width+1u)>>1)+7u)&~7u;
+}
 /* CI8 filtered with an edge colour: TLUT entry 255 is that word. */
 static const uint8_t *edge_of(const b64_gpu_material_t *m)
 { return m->format==B64_GPU_CI8 && (m->flags&B64_GPU_FILTER) ? m->edge : NULL; }
@@ -131,19 +146,20 @@ void b64_gpu_material(const b64_gpu_material_t *m)
  material=*m; ++counts.materials;
 #ifdef B64_RACECHECK
  if(m->texels) {
-  unsigned pitch=m->format==B64_GPU_CI8 ? (m->width+7u)&~7u : (((m->width+1u)>>1)+7u)&~7u;
+  unsigned pitch=pitch_of(m);
   b64_race_name(m->texels,pitch*m->rows,"texels");
-  b64_race_name(m->tlut,is_ramp(m) ? 4u : m->format==B64_GPU_CI8 ? 512u : 32u,"palette");
+  if(m->format!=B64_GPU_RGBA16)b64_race_name(m->tlut,is_ramp(m) ? 4u : m->format==B64_GPU_CI8 ? 512u : 32u,"palette");
   b64_race_name(edge,2u,"edge colour");
  }
 #endif
  if(m->texels && m->texels!=loaded_texels) {
-  unsigned pitch=m->format==B64_GPU_CI8 ? (m->width+7u)&~7u : (((m->width+1u)>>1)+7u)&~7u;
+  unsigned pitch=pitch_of(m);
   /* A palette format keeps half of TMEM for the palette. */
-  if(pitch*m->rows>(is_ramp(m) ? 4096u : 2048u) || !m->rows)sys_error("gpu: piece of %ux%u exceeds TMEM",m->width,m->rows);
+  if(pitch*m->rows>(is_ramp(m) || m->format==B64_GPU_RGBA16 ? 4096u : 2048u) || !m->rows)
+   sys_error("gpu: piece of %ux%u exceeds TMEM",m->width,m->rows);
   loaded_texels=m->texels; ++counts.texture_uploads; counts.upload_bytes+=pitch*m->rows;
  }
- if(m->texels && !is_ramp(m) && (m->tlut!=loaded_tlut || (loaded_edge && !edge))) {
+ if(m->texels && !is_ramp(m) && m->format!=B64_GPU_RGBA16 && (m->tlut!=loaded_tlut || (loaded_edge && !edge))) {
   loaded_tlut=m->tlut; loaded_edge=NULL; ++counts.palette_uploads;
  }
  if(m->texels && edge && edge!=loaded_edge) { loaded_edge=edge; ++counts.palette_uploads; }
@@ -154,6 +170,12 @@ static unsigned expand5(unsigned c5) { return c5<<3|c5>>2; }
 static void fetch(unsigned s,unsigned t,int out[4])
 {
  unsigned index,k,c; const uint8_t *p,*edge;
+ if(material.format==B64_GPU_RGBA16) {
+  c=((const uint16_t *)(const void *)material.texels)[t*material.width+s];
+  for(k=0;k<3;++k)out[k]=(int)expand5((c>>(11-5*k))&31u);
+  out[3]=c&1u ? 255 : 0;
+  return;
+ }
  if(material.format==B64_GPU_CI8)index=material.texels[t*((material.width+7u)&~7u)+s];
  else {
   unsigned b=material.texels[t*((((material.width+1u)>>1)+7u)&~7u)+(s>>1)];
@@ -207,6 +229,10 @@ static uint32_t texel(double s,double t)
 {
  int filter=(material.flags&B64_GPU_FILTER)!=0,half=filter ? 16 : 0,fs,ft,k,a[4],b[4],c[4],out[4];
  unsigned s0,s1,t0,t1; uint32_t colour;
+#if B64_SW
+ /* the RDP tile's shifts (b64_gpu_material_t.shift) */
+ s/=(double)(1u<<(material.shift&15u)); t/=(double)(1u<<(material.shift>>4));
+#endif
  axis(fixed5(s)-half,material.width,(material.flags&B64_GPU_WRAP_S)!=0,&s0,&s1,&fs);
  axis(fixed5(t)-half,material.rows,(material.flags&B64_GPU_WRAP_T)!=0,&t0,&t1,&ft);
  fetch(s0,t0,out);
@@ -235,7 +261,7 @@ static uint32_t texel(double s,double t)
  * (texel * colour + 128) / 256), blended, dithered and written. */
 static void put(int px,int py,uint32_t colour,const unsigned s8[3],float zb)
 {
- unsigned pos=(unsigned)(py*W+px),rgb[3],k;
+ unsigned pos=(unsigned)(py*bw+px),rgb[3],k;
  for(k=0;k<3;++k)rgb[k]=(((colour>>(24-8*k))&255u)*s8[k]+128u)>>8;
  if(material.flags&(B64_GPU_BLEND33|B64_GPU_BLEND66)) {
   unsigned old=pixels[pos],n=material.flags&B64_GPU_BLEND33 ? 1 : 2;
@@ -263,12 +289,12 @@ static void triangle(const point_t *a,const point_t *b,const point_t *c)
   if(v[k]->y<miny)miny=v[k]->y;
   if(v[k]->y>maxy)maxy=v[k]->y;
  }
- if(maxx<0 || minx>W || maxy<0 || miny>H)return;
+ if(maxx<0 || minx>bw || maxy<0 || miny>bh)return;
  x0=minx<clip_left ? clip_left : (int)minx; x1=maxx>clip_right-1 ? clip_right-1 : (int)maxx;
  y0=miny<clip_top ? clip_top : (int)miny; y1=maxy>clip_bottom-1 ? clip_bottom-1 : (int)maxy;
  for(py=y0;py<=y1;++py)for(px=x0;px<=x1;++px) {
   double x=px+.5,y=py+.5,w0=edge(b,c,x,y)/area,w1=edge(c,a,x,y)/area,w2=1-w0-w1,iz,z,zb;
-  uint32_t colour; unsigned pos=(unsigned)(py*W+px),s8[3];
+  uint32_t colour; unsigned pos=(unsigned)(py*bw+px),s8[3];
   if(w0<0 || w1<0 || w2<0)continue;
   iz=w0*a->iz+w1*b->iz+w2*c->iz;
   if(iz<=0)continue;
@@ -529,6 +555,7 @@ void b64_gpu_poly(const b64_gpu_vertex_t *in,unsigned count)
   p[i].iz=1.0/ahead; p[i].zb=material.flags&B64_GPU_DECAL ? p[i].iz*128.0/127.0 : p[i].iz;
   p[i].x=W/2+B64_GPU_FOCAL_X*right/ahead;
   p[i].y=view.horizon_q8/256.0-(B64_GPU_FOCAL_Y_Q8/256.0)*up/ahead;
+  if(target) { p[i].x/=5.0; p[i].y=p[i].y*4.0/15.0; }   /* the whole view scaled into the target */
   p[i].s=in[i].s/32.0; p[i].t=in[i].t/32.0;
   p[i].c[0]=in[i].r; p[i].c[1]=in[i].g; p[i].c[2]=in[i].b;
  }
@@ -540,11 +567,12 @@ void b64_gpu_scissor(int left,int top,int right,int bottom)
 {
  if(!in_frame || left<0 || top<0 || right>W || bottom>H || left>right || top>bottom)
   sys_error("gpu: scissor %d %d %d %d",left,top,right,bottom);
+ if(target) { left/=5; right=(right+4)/5; top=top*4/15; bottom=(bottom*4+14)/15; }
  clip_left=left; clip_top=top; clip_right=right; clip_bottom=bottom;
 }
 void b64_gpu_viewport(int x0,int y0,int shift,int32_t horizon_q8)
 {
- if(!in_frame || shift>1 || x0<0 || y0<0 || x0>=W || y0>=H)sys_error("gpu: viewport %d %d %d",x0,y0,shift);
+ if(!in_frame || target || shift>1 || x0<0 || y0<0 || x0>=W || y0>=H)sys_error("gpu: viewport %d %d %d",x0,y0,shift);
  if(shift<0) { vp_shift=-1; view.horizon_q8=frame_horizon_q8; return; }
  vp_shift=shift; vp_kx=x0+(160>>shift)-160;
  view.horizon_q8=y0*256+(horizon_q8>>shift);
@@ -554,7 +582,7 @@ void b64_gpu_viewport(int x0,int y0,int shift,int32_t horizon_q8)
 void b64_gpu_rects(const b64_gpu_material_t *m,const b64_gpu_rect_t *r,unsigned count)
 {
  unsigned i;
- if(!in_frame || !m->texels || (m->format!=B64_GPU_CI8 && m->format!=B64_GPU_CI4) ||
+ if(!in_frame || target || !m->texels || (m->format!=B64_GPU_CI8 && m->format!=B64_GPU_CI4) ||
     (m->flags&~(B64_GPU_CUTOUT|B64_GPU_BLEND33|B64_GPU_BLEND66|B64_GPU_NO_DEPTH)))
   sys_error("gpu: rectangles of format %u flags %u",m->format,m->flags);
  if(!count)return;
@@ -583,8 +611,24 @@ void b64_gpu_clear_depth(void)
 {
  unsigned i;
  if(!in_frame)sys_error("gpu: depth clear outside a frame");
- for(i=0;i<W*H;++i)depth[i]=0.0f;
+ for(i=0;i<(unsigned)(bw*bh);++i)depth[i]=0.0f;
 }
+#if B64_TILE_VIEWS
+void b64_gpu_target(uint16_t *to,int32_t horizon_q8)
+{
+ unsigned i;
+ if(!in_frame || vp_shift>=0 || !to==!target)sys_error("gpu: target %s",to ? "begun twice" : "ended without begin");
+ if(to) {
+  pixels=to; depth=target_depth; bw=bh=B64_GPU_TARGET; target=1; view.horizon_q8=horizon_q8;
+  for(i=0;i<(unsigned)(bw*bh);++i) { pixels[i]=1u; depth[i]=0.0f; }
+ } else {
+  pixels=screen; depth=screen_depth; bw=W; bh=H; target=0; view.horizon_q8=frame_horizon_q8;
+  for(i=0;i<W*H;++i)depth[i]=0.0f;
+ }
+ clip_left=0; clip_top=0; clip_right=bw; clip_bottom=bh;
+ loaded_texels=NULL;
+}
+#endif
 /* As the RDP's blender over the frame buffer: (C a + frame (255 - a)) / 255
  * per channel, the old 5 bits shown as 8, then the same dither as a triangle. */
 void b64_gpu_tint(const uint8_t rgba[4],int left,int top,int right,int bottom)
@@ -592,6 +636,7 @@ void b64_gpu_tint(const uint8_t rgba[4],int left,int top,int right,int bottom)
  static const unsigned char magic[16]={0,6,1,7,4,2,5,3,3,5,2,4,7,1,6,0};
  unsigned a=rgba[3],k; int x,y;
  if(!in_frame)sys_error("gpu: tint outside a frame");
+ if(target)sys_error("gpu: tint into a target");
  if(left<0 || top<0 || right>W || bottom>H || left>=right || top>=bottom)sys_error("gpu: tint %d %d %d %d",left,top,right,bottom);
  if(!a)return;
  ++counts.tints; counts.command_bytes+=32u;
@@ -608,6 +653,7 @@ void b64_gpu_tint(const uint8_t rgba[4],int left,int top,int right,int bottom)
 void b64_gpu_frame_end(b64_gpu_counts_t *out)
 {
  if(!in_frame)sys_error("gpu: frame end without begin");
+ if(target)sys_error("gpu: frame end inside a target");
 #ifdef B64_ST_LOG
  st_frame();
 #endif

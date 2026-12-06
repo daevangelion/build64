@@ -25,4 +25,10 @@ void b64_game_loading(int on);
 /* Calls start(map) (the game's game_map_start) in the code loading state,
  * the only place eng_code_units may change the game's code units. */
 void b64_game_map_start(const game_map_t *map, void (*start)(const game_map_t *));
+#if B64_SW && defined(B64_HOST)
+/* b64-host --plant-save-unit N: the map start's pause guard counts the
+ * game's save unit as N pages (0: its own), the fit proof's control of the
+ * declared unit (tools/cook/codefit.py). */
+extern uint32_t b64_plant_save_pages;
+#endif
 #endif

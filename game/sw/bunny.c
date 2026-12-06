@@ -719,7 +719,7 @@ ACTOR_ACTION_SET BunnyWhiteActionSet =
     NULL
     };
 
-int
+UNIT_CODE(ai_bunny) int
 SetupBunny(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -885,7 +885,7 @@ DoBunnyBeginJumpAttack(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_bunny) int
 DoBunnyMoveJump(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -920,7 +920,7 @@ DoBunnyMoveJump(short SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_bunny) int
 DoPickCloseBunny(short SpriteNum)
     {
     USERp u = User[SpriteNum],tu;
@@ -959,7 +959,7 @@ DoPickCloseBunny(short SpriteNum)
     return(-1);
     }
 
-int
+UNIT_CODE(ai_bunny) int
 DoBunnyQuickJump(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1098,7 +1098,7 @@ DoBunnyQuickJump(short SpriteNum)
     }
 
 
-int
+UNIT_CODE(ai_bunny) int
 NullBunny(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1125,7 +1125,7 @@ NullBunny(short SpriteNum)
     }
 
 
-int DoBunnyPain(short SpriteNum)
+UNIT_CODE(ai_bunny) int DoBunnyPain(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -1136,7 +1136,7 @@ int DoBunnyPain(short SpriteNum)
     return(0);
 }
 
-int DoBunnyRipHeart(short SpriteNum)
+UNIT_CODE(ai_bunny) int DoBunnyRipHeart(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -1151,7 +1151,7 @@ int DoBunnyRipHeart(short SpriteNum)
     return(0);
     }
 
-int DoBunnyStandKill(short SpriteNum)
+UNIT_CODE(ai_bunny) int DoBunnyStandKill(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -1167,7 +1167,7 @@ int DoBunnyStandKill(short SpriteNum)
     return(0);
     }
 
-void BunnyHatch(short Weapon)
+UNIT_CODE(ai_bunny) void BunnyHatch(short Weapon)
     {
     SPRITEp wp = &sprite[Weapon];
     USERp wu = User[Weapon];
@@ -1242,7 +1242,7 @@ void BunnyHatch(short Weapon)
         }
     }
 
-int BunnyHatch2(short Weapon)
+UNIT_CODE(ai_bunny) int BunnyHatch2(short Weapon)
     {
     SPRITEp wp = &sprite[Weapon];
 
@@ -1313,7 +1313,7 @@ int BunnyHatch2(short Weapon)
     return(new);
     }
 
-int
+UNIT_CODE(ai_bunny) int
 DoBunnyMove(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1388,7 +1388,7 @@ DoBunnyMove(short SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_bunny) int
 BunnySpew(short SpriteNum)
     {
     //InitBloodSpray(SpriteNum,TRUE,-1);
@@ -1396,7 +1396,7 @@ BunnySpew(short SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_bunny) int
 DoBunnyEat(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1448,7 +1448,7 @@ DoBunnyEat(short SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_bunny) int
 DoBunnyScrew(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1498,7 +1498,7 @@ DoBunnyScrew(short SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_bunny) int
 DoBunnyGrowUp(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1537,11 +1537,8 @@ DoBunnyGrowUp(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_bunny_code[] = {
+static const saveable_code saveable_bunny_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupBunny),
-	SAVE_CODE(GetBunnyJumpHeight),
-	SAVE_CODE(PickBunnyJumpSpeed),
-	SAVE_CODE(DoBunnyBeginJumpAttack),
 	SAVE_CODE(DoBunnyMoveJump),
 	SAVE_CODE(DoPickCloseBunny),
 	SAVE_CODE(DoBunnyQuickJump),
@@ -1558,15 +1555,7 @@ static saveable_code saveable_bunny_code[] = {
 	SAVE_CODE(DoBunnyGrowUp),
 };
 
-static saveable_data saveable_bunny_data[] = {
-	SAVE_DATA(BunnyBattle),
-	SAVE_DATA(BunnyOffense),
-	SAVE_DATA(BunnyBroadcast),
-	SAVE_DATA(BunnySurprised),
-	SAVE_DATA(BunnyEvasive),
-	SAVE_DATA(BunnyLostTarget),
-	SAVE_DATA(BunnyCloseRange),
-	SAVE_DATA(BunnyWander),
+static const saveable_data saveable_bunny_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(WhiteBunnyPersonality),
 	SAVE_DATA(BunnyPersonality),
@@ -1590,8 +1579,6 @@ static saveable_data saveable_bunny_data[] = {
 	SAVE_DATA(sg_BunnyJump),
 	SAVE_DATA(s_BunnyFall),
 	SAVE_DATA(sg_BunnyFall),
-	SAVE_DATA(s_BunnyJumpAttack),
-	SAVE_DATA(sg_BunnyJumpAttack),
 	SAVE_DATA(s_BunnyDie),
 	SAVE_DATA(sg_BunnyDie),
 	SAVE_DATA(s_BunnyDead),
@@ -1605,7 +1592,7 @@ static saveable_data saveable_bunny_data[] = {
 	SAVE_DATA(BunnyWhiteActionSet),
 };
 
-saveable_module saveable_bunny = {
+const saveable_module saveable_bunny SAVEABLE_RODATA = {
 	// code
 	saveable_bunny_code,
 	SIZ(saveable_bunny_code),

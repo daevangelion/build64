@@ -103,4 +103,7 @@ void b64_snd_test_read_cap(uint32_t bytes);
 int b64_snd_test_effect(int32_t id, uint32_t *samples, uint32_t *rate, int *looped);
 void b64_snd_test_music_seek(uint32_t sample);
 uint32_t b64_snd_test_music_samples(void);
+/* Output frames mixed so far: a change made now takes effect at this frame
+ * (the host mixes a tick's frames after it). */
+uint64_t b64_snd_test_frames(void);
 #endif

@@ -7,6 +7,7 @@
 #include "names2.h"
 #include "panel.h"
 #include "game.h"
+#include "swentry.h"
 #include "tags.h"
 #include "mathutil.h"
 #include "break.h"
@@ -344,7 +345,7 @@
 #endif
 // b64: end of the replay
 
-int
+UNIT_CODE(ai_sumo) int
 InitSumoNapalm(short SpriteNum)
     {
     short w;
@@ -430,7 +431,7 @@ InitSumoNapalm(short SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_sumo) int
 InitSumoSkull(short SpriteNum)
     {
     SPRITEp sp = User[SpriteNum]->SpriteP, np;
@@ -486,7 +487,7 @@ InitSumoSkull(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_sumo) int
 InitSumoStompAttack(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -527,7 +528,7 @@ InitSumoStompAttack(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_sumo) int
 InitMiniSumoClap(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -818,7 +819,7 @@ WeaponAutoAimHitscan(SPRITEp sp, int *z, short *ang, BOOL test)
     return (hitsprite);
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 WeaponHitscanShootFeet(SPRITEp sp, SPRITEp hp, int *zvect)
     {
     int dist;
@@ -1567,7 +1568,7 @@ InitRail(PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(ai_zilla) int
 InitZillaRail(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -2244,7 +2245,7 @@ InitRipperSlash(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_bunny) int
 InitBunnySlash(short SpriteNum)
     {
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -2277,7 +2278,7 @@ InitBunnySlash(short SpriteNum)
     }
 
 
-int
+UNIT_CODE(ai_serp) int
 InitSerpSlash(short SpriteNum)
     {
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -2310,7 +2311,7 @@ InitSerpSlash(short SpriteNum)
     return (0);
     }
 
-BOOL
+UNIT_CODE(sobj) BOOL
 WallSpriteInsideSprite(SPRITEp wsp, SPRITEp sp)
     {
     int x1, y1, x2, y2;
@@ -2331,7 +2332,7 @@ WallSpriteInsideSprite(SPRITEp wsp, SPRITEp sp)
     // y delta
     day = sintable[NORM_ANGLE(wsp->ang + 1024 + 512)] * wsp->xrepeat;
 
-    xsiz = tilesizx[wsp->picnum];
+    xsiz = tilesiz[wsp->picnum].x;
     mid_dist = DIV2(xsiz) + xoff;
 
     // starting from the center find the first point
@@ -2346,7 +2347,7 @@ WallSpriteInsideSprite(SPRITEp wsp, SPRITEp sp)
     }
 
 
-int
+UNIT_CODE(sobj) int
 DoBladeDamage(short SpriteNum)
     {
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -2471,7 +2472,7 @@ InitCoolgBash(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_skel) int
 InitSkelSlash(short SpriteNum)
     {
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -2504,7 +2505,7 @@ InitSkelSlash(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_goro) int
 InitGoroChop(short SpriteNum)
     {
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -2537,7 +2538,7 @@ InitGoroChop(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_hornet) int
 InitHornetSting(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -2549,7 +2550,7 @@ InitHornetSting(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_serp) int
 InitSerpSpell(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum], np;
@@ -2753,13 +2754,13 @@ DoTeleRipper(short SpriteNum)
     extern void Ripper2Hatch(short Weapon);
 
     PlaySound(DIGI_ITEM_SPAWN,&sp->x,&sp->y,&sp->z,v3df_none);
-    Ripper2Hatch(SpriteNum);
+    SW_ENTRY(Ripper2Hatch)(SpriteNum);
 
     return 0;
     }
 
 
-int
+UNIT_CODE(ai_ninja) int
 InitEnemyRocket(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum], wp;
@@ -2920,7 +2921,7 @@ InitEnemyRail(short SpriteNum)
     }
 
 
-int
+UNIT_CODE(ai_zilla) int
 InitZillaRocket(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum], wp;
@@ -3096,7 +3097,7 @@ InitEnemyStar(short SpriteNum)
     return (w);
     }
 
-int
+UNIT_CODE(ai_girlninj) int
 InitEnemyCrossbow(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum], wp;
@@ -3190,7 +3191,7 @@ InitEnemyCrossbow(short SpriteNum)
     }
 
 
-int
+UNIT_CODE(ai_skel) int
 InitSkelSpell(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum], wp;
@@ -3323,7 +3324,7 @@ int DoCoolgDrip(short SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_coolg) int
 InitCoolgDrip(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum], wp;
@@ -3404,7 +3405,7 @@ GenerateDrips(short SpriteNum)
     return (w);
     }
 
-int
+UNIT_CODE(ai_eel) int
 InitEelFire(short SpriteNum)
     {
     USERp u = User[SpriteNum], hu;
@@ -3720,7 +3721,7 @@ InitTracerUzi(PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(sobj) int
 InitTracerTurret(short SpriteNum, short Operator, int horiz)
     {
     USERp u = User[SpriteNum];
@@ -3778,7 +3779,7 @@ InitTracerTurret(short SpriteNum, short Operator, int horiz)
     }
 
 #if 1
-int
+UNIT_CODE(sobj) int
 InitTracerAutoTurret(short SpriteNum, short Operator, int xchange, int ychange, int zchange)
     {
     USERp u = User[SpriteNum];
@@ -3963,12 +3964,17 @@ HitscanSpriteAdjust(short SpriteNum, short hitwall)
     short sectnum;
 
     #if 1
-    w = hitwall;
-    nw = wall[w].point2;
-    wall_ang = NORM_ANGLE(getangle(wall[nw].x - wall[w].x, wall[nw].y - wall[w].y));
-
     if (hitwall >= 0)
+        {
+        // b64: the wall read only for a wall hit; the original also read
+        // wall[-1] and the wall its point2 named for a sprite hit, an angle
+        // it never used (before the port's wall[0] are unrelated bytes, a
+        // point2 off the table)
+        w = hitwall;
+        nw = wall[w].point2;
+        wall_ang = NORM_ANGLE(getangle(wall[nw].x - wall[w].x, wall[nw].y - wall[w].y));
         ang = sp->ang = NORM_ANGLE(wall_ang + 512);
+        }
     else
         ang = sp->ang;
     #endif
@@ -4384,7 +4390,7 @@ InitEMP(PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(sobj) int
 InitTankShell(short SpriteNum, PLAYERp pp)
     {
     USERp u = User[SpriteNum];
@@ -4435,7 +4441,7 @@ InitTankShell(short SpriteNum, PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(sobj) int
 InitTurretMicro(short SpriteNum, PLAYERp pp)
     {
     USERp u = User[SpriteNum];
@@ -4545,7 +4551,7 @@ InitTurretMicro(short SpriteNum, PLAYERp pp)
     }
 
 
-int
+UNIT_CODE(sobj) int
 InitTurretRocket(short SpriteNum, PLAYERp pp)
     {
     USERp u = User[SpriteNum];
@@ -4593,7 +4599,7 @@ InitTurretRocket(short SpriteNum, PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(sobj) int
 InitTurretFireball(short SpriteNum, PLAYERp pp)
     {
     USERp u = User[SpriteNum];
@@ -4641,7 +4647,7 @@ InitTurretFireball(short SpriteNum, PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(sobj) int
 InitTurretRail(short SpriteNum, PLAYERp pp)
     {
     USERp u = User[SpriteNum];
@@ -4696,7 +4702,7 @@ InitTurretRail(short SpriteNum, PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(sobj) int
 InitTurretLaser(short SpriteNum, PLAYERp pp)
     {
     USERp u = User[SpriteNum];
@@ -4751,7 +4757,7 @@ InitTurretLaser(short SpriteNum, PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(sobj) int
 InitSobjMachineGun(short SpriteNum, PLAYERp pp)
     {
     USERp u = User[SpriteNum];
@@ -4865,7 +4871,7 @@ InitSobjMachineGun(short SpriteNum, PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(sobj) int
 InitSobjGun(PLAYERp pp)
     {
     short i;
@@ -4973,7 +4979,7 @@ InitSobjGun(PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(sobj) int
 SpawnBoatSparks(PLAYERp pp, short hitsect, short hitwall, int hitx, int hity, int hitz, short hitang)
     {
     short j;
@@ -5059,7 +5065,7 @@ SpawnSwordSparks(PLAYERp pp, short hitsect, short hitwall, int hitx, int hity, i
     return(0);
 }
 
-int
+UNIT_CODE(sobj) int
 SpawnTurretSparks(SPRITEp sp, short hitsect, short hitwall, int hitx, int hity, int hitz, short hitang)
     {
     short j;
@@ -5140,7 +5146,7 @@ SpawnShotgunSparks(PLAYERp pp, short hitsect, short hitwall, int hitx, int hity,
     return(j);
 }
 
-int
+UNIT_CODE(sobj) int
 InitTurretMgun(SECTOR_OBJECTp sop)
     {
     SPRITEp hsp;
@@ -5699,7 +5705,7 @@ InitMine(PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(ai_girlninj) int
 InitEnemyMine(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -5869,7 +5875,7 @@ InitFireball(PLAYERp pp)
     return (0);
     }
 
-int
+UNIT_CODE(ai_goro) int
 InitEnemyFireball(short SpriteNum)
     {
     SPRITEp sp = User[SpriteNum]->SpriteP, fp = NULL;
@@ -6450,7 +6456,7 @@ SpawnBubble(short SpriteNum)
     return (b);
     }
 
-int
+UNIT_CODE(sobj) int
 DoVehicleSmoke(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -6475,7 +6481,7 @@ DoWaterSmoke(short SpriteNum)
     return (FALSE);
     }
 
-int
+UNIT_CODE(sobj) int
 SpawnVehicleSmoke(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum],np;
@@ -6648,7 +6654,7 @@ SpriteQueueDelete(short SpriteNum)
     }
 
 
-void QueueReset(void)
+UNIT_CODE(gstart) void QueueReset(void)
     {
     short i;
     StarQueueHead=0;
@@ -7852,18 +7858,16 @@ int QueueLoWangs(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_weapon_code[] = {
+static const saveable_code saveable_weapon_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(MissileHitMatch),
 	SAVE_CODE(SpawnShrapX),
 	SAVE_CODE(DoLavaErupt),
-	SAVE_CODE(UserShrapSetup),
 	SAVE_CODE(SpawnShrap),
 	SAVE_CODE(DoShrapMove),
 	SAVE_CODE(DoVomit),
 	SAVE_CODE(DoVomit),
 	SAVE_CODE(DoVomitSplash),
 	SAVE_CODE(DoFastShrapJumpFall),
-	SAVE_CODE(DoTracerShrap),
 	SAVE_CODE(DoShrapJumpFall),
 	SAVE_CODE(DoShrapDamage),
 	SAVE_CODE(SpawnBlood),
@@ -7871,11 +7875,9 @@ static saveable_code saveable_weapon_code[] = {
 	SAVE_CODE(WeaponMoveHit),
 	SAVE_CODE(DoUziSmoke),
 	SAVE_CODE(DoShotgunSmoke),
-	SAVE_CODE(DoMineSpark),
 	SAVE_CODE(DoFireballFlames),
 	SAVE_CODE(DoBreakFlames),
 	SAVE_CODE(SetSuicide),
-	SAVE_CODE(DoActorScale),
 	SAVE_CODE(DoRipperGrow),
 	SAVE_CODE(ActorChooseDeath),
 	SAVE_CODE(ActorHealth),
@@ -7887,7 +7889,6 @@ static saveable_code saveable_weapon_code[] = {
 	SAVE_CODE(ActorDamageSlide),
 	SAVE_CODE(PlayerDamageSlide),
 	SAVE_CODE(GetDamage),
-	SAVE_CODE(RadiusGetDamage),
 	SAVE_CODE(PlayerCheckDeath),
 	SAVE_CODE(PlayerTakeDamage),
 	SAVE_CODE(StarBlood),
@@ -7897,17 +7898,12 @@ static saveable_code saveable_weapon_code[] = {
 	SAVE_CODE(DoFlamesDamageTest),
 	SAVE_CODE(DoStar),
 	SAVE_CODE(DoCrossBolt),
-	SAVE_CODE(DoPlasmaDone),
 	SAVE_CODE(MissileSeek),
-	SAVE_CODE(ComboMissileSeek),
 	SAVE_CODE(VectorMissileSeek),
-	SAVE_CODE(VectorWormSeek),
 	SAVE_CODE(DoBlurExtend),
 	SAVE_CODE(InitPlasmaFountain),
 	SAVE_CODE(DoPlasmaFountain),
-	SAVE_CODE(DoPlasma),
 	SAVE_CODE(DoCoolgFire),
-	SAVE_CODE(DoEelFire),
 	SAVE_CODE(DoGrenade),
 	SAVE_CODE(DoVulcanBoulder),
 	SAVE_CODE(OwnerIsPlayer),
@@ -7919,26 +7915,18 @@ static saveable_code saveable_weapon_code[] = {
 	SAVE_CODE(DoRailPuff),
 	SAVE_CODE(DoBoltThinMan),
 	SAVE_CODE(DoTracer),
-	SAVE_CODE(DoEMP),
 	SAVE_CODE(DoEMPBurst),
 	SAVE_CODE(DoTankShell),
 	SAVE_CODE(DoTracerStart),
 	SAVE_CODE(DoLaser),
-	SAVE_CODE(DoLaserStart),
 	SAVE_CODE(DoRail),
 	SAVE_CODE(DoRailStart),
 	SAVE_CODE(DoRocket),
 	SAVE_CODE(DoMicroMini),
 	SAVE_CODE(SpawnExtraMicroMini),
 	SAVE_CODE(DoMicro),
-	SAVE_CODE(DoUziBullet),
-	SAVE_CODE(DoBoltSeeker),
-	SAVE_CODE(DoBoltShrapnel),
-	SAVE_CODE(DoBoltFatMan),
 	SAVE_CODE(DoElectro),
 	SAVE_CODE(DoLavaBoulder),
-	SAVE_CODE(DoSpear),
-	SAVE_CODE(SpawnBasicExp),
 	SAVE_CODE(SpawnFireballFlames),
 	SAVE_CODE(SpawnBreakFlames),
 	SAVE_CODE(SpawnBreakStaticFlames),
@@ -7957,7 +7945,6 @@ static saveable_code saveable_weapon_code[] = {
 	SAVE_CODE(SpawnGrenadeSmallExp),
 	SAVE_CODE(SpawnGrenadeExp),
 	SAVE_CODE(SpawnMineExp),
-	SAVE_CODE(InitMineShrap),
 	SAVE_CODE(DoSectorExp),
 	SAVE_CODE(SpawnSectorExp),
 	SAVE_CODE(SpawnLargeExp),
@@ -7969,7 +7956,6 @@ static saveable_code saveable_weapon_code[] = {
 	SAVE_CODE(DoNapalm),
 	SAVE_CODE(DoBloodWorm),
 	SAVE_CODE(DoBloodWorm),
-	SAVE_CODE(DoMeteor),
 	SAVE_CODE(DoSerpMeteor),
 	SAVE_CODE(DoMirvMissile),
 	SAVE_CODE(DoMirv),
@@ -7986,7 +7972,6 @@ static saveable_code saveable_weapon_code[] = {
 	//SAVE_CODE(InitSerpRing2),
 	SAVE_CODE(InitSpellNapalm),
 	SAVE_CODE(InitEnemyNapalm),
-	SAVE_CODE(InitSpellMirv),
 	SAVE_CODE(InitEnemyMirv),
 	SAVE_CODE(InitSwordAttack),
 	SAVE_CODE(InitFistAttack),
@@ -8003,27 +7988,22 @@ static saveable_code saveable_weapon_code[] = {
 	SAVE_CODE(InitHeartAttack),
 	SAVE_CODE(InitHeartAttack),
 	SAVE_CODE(InitShotgun),
-	SAVE_CODE(InitLaser),
 	SAVE_CODE(InitRail),
 	SAVE_CODE(InitZillaRail),
 	SAVE_CODE(InitRocket),
 	SAVE_CODE(InitBunnyRocket),
 	SAVE_CODE(InitNuke),
-	SAVE_CODE(InitEnemyNuke),
-	SAVE_CODE(InitMicro),
 	SAVE_CODE(InitRipperSlash),
 	SAVE_CODE(InitBunnySlash),
 	SAVE_CODE(InitSerpSlash),
 	SAVE_CODE(WallSpriteInsideSprite),
 	SAVE_CODE(DoBladeDamage),
 	SAVE_CODE(DoStaticFlamesDamage),
-	SAVE_CODE(InitCoolgBash),
 	SAVE_CODE(InitSkelSlash),
 	SAVE_CODE(InitGoroChop),
 	SAVE_CODE(InitHornetSting),
 	SAVE_CODE(InitSerpSpell),
 	SAVE_CODE(SpawnDemonFist),
-	SAVE_CODE(InitSerpMonstSpell),
 	SAVE_CODE(DoTeleRipper),
 	SAVE_CODE(InitEnemyRocket),
 	SAVE_CODE(InitEnemyRail),
@@ -8075,7 +8055,6 @@ static saveable_code saveable_weapon_code[] = {
 	SAVE_CODE(SpriteWarpToSurface),
 	SAVE_CODE(SpawnSplash),
 	SAVE_CODE(SpawnSplashXY),
-	SAVE_CODE(SpawnUnderSplash),
 	SAVE_CODE(MissileHitDiveArea),
 	SAVE_CODE(SpawnBubble),
 	SAVE_CODE(DoVehicleSmoke),
@@ -8093,8 +8072,7 @@ static saveable_code saveable_weapon_code[] = {
 	SAVE_CODE(DoItemFly),
 };
 
-static saveable_data saveable_weapon_data[] = {
-	SAVE_DATA(s_NotRestored),
+static const saveable_data saveable_weapon_data[] SAVEABLE_RODATA = {
 	SAVE_DATA(s_Suicide),
 	SAVE_DATA(s_DeadLoWang),
 	SAVE_DATA(s_BreakLight),
@@ -8107,7 +8085,6 @@ static saveable_data saveable_weapon_data[] = {
 	SAVE_DATA(sg_RailPuff),
 	SAVE_DATA(s_LaserPuff),
 	SAVE_DATA(s_Tracer),
-	SAVE_DATA(s_EMP),
 	SAVE_DATA(s_EMPBurst),
 	SAVE_DATA(s_EMPShrap),
 	SAVE_DATA(s_TankShell),
@@ -8115,9 +8092,7 @@ static saveable_data saveable_weapon_data[] = {
 	SAVE_DATA(s_WaterSmoke),
 	SAVE_DATA(s_UziSmoke),
 	SAVE_DATA(s_ShotgunSmoke),
-	SAVE_DATA(s_UziBullet),
 	SAVE_DATA(s_UziSpark),
-	SAVE_DATA(s_UziPowerSpark),
 	SAVE_DATA(s_Bubble),
 	SAVE_DATA(s_Splash),
 	SAVE_DATA(s_CrossBolt),
@@ -8134,18 +8109,12 @@ static saveable_data saveable_weapon_data[] = {
 	SAVE_DATA(sg_Grenade),
 	SAVE_DATA(s_MineStuck),
 	SAVE_DATA(s_Mine),
-	SAVE_DATA(s_MineSpark),
-	SAVE_DATA(s_Meteor),
-	SAVE_DATA(sg_Meteor),
 	SAVE_DATA(s_MeteorExp),
 	SAVE_DATA(s_MirvMeteor),
 	SAVE_DATA(sg_MirvMeteor),
 	SAVE_DATA(s_MirvMeteorExp),
 	SAVE_DATA(s_SerpMeteor),
 	SAVE_DATA(sg_SerpMeteor),
-	SAVE_DATA(s_SerpMeteorExp),
-	SAVE_DATA(s_Spear),
-	SAVE_DATA(sg_Spear),
 	SAVE_DATA(s_Rocket),
 	SAVE_DATA(sg_Rocket),
 	SAVE_DATA(s_BunnyRocket),
@@ -8158,21 +8127,13 @@ static saveable_data saveable_weapon_data[] = {
 	SAVE_DATA(sg_Micro),
 	SAVE_DATA(s_MicroMini),
 	SAVE_DATA(sg_MicroMini),
-	SAVE_DATA(s_BoltThinMan),
-	SAVE_DATA(sg_BoltThinMan),
-	SAVE_DATA(s_BoltSeeker),
-	SAVE_DATA(sg_BoltSeeker),
-	SAVE_DATA(s_BoltFatMan),
-	SAVE_DATA(s_BoltShrapnel),
 	SAVE_DATA(s_CoolgFire),
 	SAVE_DATA(s_CoolgFireDone),
 	SAVE_DATA(s_CoolgDrip),
 	SAVE_DATA(s_GoreFloorSplash),
 	SAVE_DATA(s_GoreSplash),
-	SAVE_DATA(s_Plasma),
 	SAVE_DATA(s_PlasmaFountain),
 	SAVE_DATA(s_PlasmaDrip),
-	SAVE_DATA(s_PlasmaDone),
 	SAVE_DATA(s_TeleportEffect),
 	SAVE_DATA(s_TeleportEffect2),
 	SAVE_DATA(s_Electro),
@@ -8181,7 +8142,6 @@ static saveable_data saveable_weapon_data[] = {
 	SAVE_DATA(s_GrenadeSmallExp),
 	SAVE_DATA(s_GrenadeExp),
 	SAVE_DATA(s_MineExp),
-	SAVE_DATA(s_BasicExp),
 	SAVE_DATA(s_MicroExp),
 	SAVE_DATA(s_BigGunFlame),
 	SAVE_DATA(s_BoltExp),
@@ -8198,20 +8158,14 @@ static saveable_data saveable_weapon_data[] = {
 	SAVE_DATA(s_Ring),
 	//SAVE_DATA(sg_Ring),
 	SAVE_DATA(s_Ring),
-	SAVE_DATA(s_Ring2),
 	SAVE_DATA(s_Napalm),
 	SAVE_DATA(s_BloodWorm),
 	SAVE_DATA(s_BloodWorm),
-	SAVE_DATA(s_PlasmaExp),
-	SAVE_DATA(s_PlasmaExp),
 	SAVE_DATA(s_Mirv),
-	SAVE_DATA(s_MirvMissile),
 	SAVE_DATA(s_Vomit1),
-	SAVE_DATA(s_Vomit2),
 	SAVE_DATA(s_VomitSplash),
 	SAVE_DATA(s_GoreHead),
 	SAVE_DATA(s_GoreLeg),
-	SAVE_DATA(s_GoreEye),
 	SAVE_DATA(s_GoreTorso),
 	SAVE_DATA(s_GoreArm),
 	SAVE_DATA(s_GoreLung),
@@ -8221,19 +8175,8 @@ static saveable_data saveable_weapon_data[] = {
 	SAVE_DATA(s_GoreDrip),
 	SAVE_DATA(s_FastGoreDrip),
 	SAVE_DATA(s_GoreFlame),
-	SAVE_DATA(s_TracerShrap),
 	SAVE_DATA(s_UziShellShrap),
-	SAVE_DATA(s_UziShellShrapStill1),
-	SAVE_DATA(s_UziShellShrapStill2),
-	SAVE_DATA(s_UziShellShrapStill3),
-	SAVE_DATA(s_UziShellShrapStill4),
-	SAVE_DATA(s_UziShellShrapStill5),
-	SAVE_DATA(s_UziShellShrapStill6),
 	SAVE_DATA(s_ShotgunShellShrap),
-	SAVE_DATA(s_ShotgunShellShrapStill1),
-	SAVE_DATA(s_ShotgunShellShrapStill2),
-	SAVE_DATA(s_ShotgunShellShrapStill3),
-	SAVE_DATA(s_GoreFlameChunkA),
 	SAVE_DATA(s_GoreFlameChunkB),
 	SAVE_DATA(s_CoinShrap),
 	SAVE_DATA(s_Marbel),
@@ -8262,7 +8205,7 @@ static saveable_data saveable_weapon_data[] = {
 	SAVE_DATA(s_WallBlood4),
 };
 
-saveable_module saveable_weapon = {
+const saveable_module saveable_weapon SAVEABLE_RODATA = {
 	// code
 	saveable_weapon_code,
 	SIZ(saveable_weapon_code),

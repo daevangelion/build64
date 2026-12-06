@@ -31,6 +31,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "names2.h"
 #include "panel.h"
 #include "game.h"
+#include "swentry.h"
 #include "tags.h"
 #include "mathutil.h"
 #include "break.h"
@@ -4360,7 +4361,7 @@ SpawnBlood(short SpriteNum, short Weapon, short hitang, int hitx, int hity, int 
     }
 
 
-BOOL
+UNIT_CODE(sobj) BOOL
 VehicleMoveHit(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -4550,7 +4551,7 @@ WeaponMoveHit(short SpriteNum)
 
             if (TEST(sectp->extra, SECTFX_SECTOR_OBJECT))
                 {
-                if ((sop = DetectSectorObject(sectp)))
+                if ((sop = SW_ENTRY(DetectSectorObject)(sectp)))
                     {
                     //if (sop->max_damage != -9999)
                     DoDamage(sop->sp_child - sprite, SpriteNum);
@@ -4674,7 +4675,7 @@ WeaponMoveHit(short SpriteNum)
 
             if (TEST(wph->extra, WALLFX_SECTOR_OBJECT))
                 {
-                if ((sop = DetectSectorObjectByWall(wph)))
+                if ((sop = SW_ENTRY(DetectSectorObjectByWall)(wph)))
                     {
                     if (sop->max_damage != -999)
                         DoDamage(sop->sp_child - sprite, SpriteNum);
@@ -5121,13 +5122,13 @@ ActorChooseDeath(short SpriteNum, short Weapon)
     case BETTY_R0:
             {
             ANIMATOR DoBettyBeginDeath;
-            DoBettyBeginDeath(SpriteNum);
+            SW_ENTRY(DoBettyBeginDeath)(SpriteNum);
             break;
             }
     case SKULL_R0:
             {
             ANIMATOR DoSkullBeginDeath;
-            DoSkullBeginDeath(SpriteNum);
+            SW_ENTRY(DoSkullBeginDeath)(SpriteNum);
             break;
             }
     case TOILETGIRL_R0:
@@ -5298,7 +5299,7 @@ ActorChooseDeath(short SpriteNum, short Weapon)
                             pp = User[wp->owner]->PlayerP;
 
 
-                            ASSERT(pp >= Player && pp <= Player+MAX_SW_PLAYERS);
+                            ASSERT(pp >= Player && pp < Player+SW_PLAYER_SLOTS);
                             choosesnd=STD_RANDOM_RANGE(MAX_TAUNTAI<<8)>>8;
 
                             if(pp && pp == Player+myconnectindex)
@@ -5478,10 +5479,10 @@ SopCheckKill(SECTOR_OBJECTp sop)
     if (sop->max_damage <= 0)
         {
         // returns whether so was collapsed(killed)
-        killed = TestKillSectorObject(sop);
+        killed = SW_ENTRY(TestKillSectorObject)(sop);
         if (!killed)
             {
-            VehicleSetSmoke(sop, SpawnVehicleSmoke);
+            SW_ENTRY(VehicleSetSmoke)(sop, SW_ENTRY(SpawnVehicleSmoke));
             SET(sop->flags, SOBJ_BROKEN);
             }
         }
@@ -6229,7 +6230,7 @@ DoDamage(short SpriteNum, short Weapon)
                     PlaySound(DIGI_RIPPERHEARTOUT,&u->PlayerP->posx,&u->PlayerP->posy,
                             &u->PlayerP->posz,v3df_dontpan|v3df_doppler);
 
-                    DoRipperRipHeart(Weapon);
+                    SW_ENTRY(DoRipperRipHeart)(Weapon);
                   }
                 }
             }
@@ -6265,7 +6266,7 @@ DoDamage(short SpriteNum, short Weapon)
                     PlaySound(DIGI_RIPPERHEARTOUT,&u->PlayerP->posx,&u->PlayerP->posy,
                     &u->PlayerP->posz,v3df_dontpan|v3df_doppler);
 
-                    DoRipper2RipHeart(Weapon);
+                    SW_ENTRY(DoRipper2RipHeart)(Weapon);
                     }
                 }
             }
@@ -6300,7 +6301,7 @@ DoDamage(short SpriteNum, short Weapon)
                 PlayerUpdateHealth(u->PlayerP, damage);
                 if (PlayerCheckDeath(u->PlayerP, Weapon))
                   {
-                    DoBunnyRipHeart(Weapon);
+                    SW_ENTRY(DoBunnyRipHeart)(Weapon);
                   }
                 }
             }
@@ -7141,7 +7142,10 @@ DoDamage(short SpriteNum, short Weapon)
         else
             {
             // Don't let it hurt the SUMO
-            if (User[wp->owner]->ID == SUMO_RUN_R0) break;
+            // b64: an ownerless weapon (owner -1) or a deleted owner (no
+            // USER) is no sumo; the original read User[-1], whatever preceded
+            // the table, or dereferenced null (GameSwFit's $whirl --fight)
+            if (wp->owner >= 0 && User[wp->owner] && User[wp->owner]->ID == SUMO_RUN_R0) break;
             ActorHealth(SpriteNum, damage);
             ActorChooseDeath(SpriteNum, Weapon);
             }
@@ -7361,7 +7365,7 @@ DoDamage(short SpriteNum, short Weapon)
         else
             {
             // Don't let it hurt the SUMO
-            if (wp->owner >= 0 && User[wp->owner]->ID == SUMO_RUN_R0) break;	// JBF: added owner check
+            if (wp->owner >= 0 && User[wp->owner] && User[wp->owner]->ID == SUMO_RUN_R0) break;	// JBF: added owner check (b64: and USER)
             ActorHealth(SpriteNum, damage);
             ActorPain(SpriteNum);
             ActorChooseDeath(SpriteNum, Weapon);
@@ -7498,7 +7502,7 @@ DoDamage(short SpriteNum, short Weapon)
 
 #if 1
 // Select death text based on ID
-char *DeathString(short SpriteNum)
+UNIT_CODE(mp) char *DeathString(short SpriteNum)
     {
     USERp ku = User[SpriteNum];
 

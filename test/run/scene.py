@@ -17,7 +17,8 @@ plugins cannot replace built-in checks.
 Env: BUILD_DIR (required), ARES_TIMEOUT (emulator seconds, default 90),
 ARES_QUEUE_SECONDS (wait for a slot, default 600), ARES_EXPANSION_PAK,
 HOST_TIMEOUT (host run seconds, default 8), B64_PACK (the cart pack the
-build binds; map scenes need one).
+build binds; map scenes need one), B64_NO_PAK=1 (the host models a console
+without the Expansion Pak, plat/host/sys.c).
 A scene with posed cameras (`at T pose ... shot`) takes one picture per
 shot pose: context key `shots` lists them in pose order (host boot-NN.ppm,
 cart ares-test-NNNN.ppm); `shot` is None for such a scene.
@@ -44,7 +45,19 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("routec", ROOT / "tools/routec/routec.py")
 routec = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(routec)
-POOLS = ROOT / "include/b64/pools.def"
+# The build's pool table: Shadow Warrior's own (engine/test/module.mk), whose
+# boot takes its stock table on a console without the Expansion Pak
+# (include/b64/mem.h mem_select): on ares without ARES_EXPANSION_PAK=true, on
+# the host with B64_NO_PAK=1. main() sets POOLS for the run's mode.
+def pools_table(mode):
+    """The pool table a run in `mode` boots with."""
+    if os.environ.get("B64_GAME") != "sw":
+        return ROOT / "include/b64/pools.def"
+    stock = mode == "ares" or (mode == "host" and os.environ.get("B64_NO_PAK") == "1")
+    return ROOT / ("include/b64/pools-sw-stock.def" if stock else "include/b64/pools-sw.def")
+
+
+POOLS = pools_table("host")
 BUILD_SECONDS = 300
 ADDR2LINE = pathlib.Path(os.environ.get("N64_GCCPREFIX", pathlib.Path.home() / "sdks/mips64-toolchain")) / "bin/mips64-elf-addr2line"
 
@@ -119,9 +132,11 @@ def pools_check(text, cart):
         raise ValueError("pool report missing or extra rows")
     previous_end = None
     intervals = []
+    pak = any(kind == "PAK" for _, _, kind in expected)
     for name, kib, kind in expected:
         base, size, used, peak, actual_kind = found[name]
-        if size != int(kib) * 1024 or actual_kind != {"IMAGE": 0, "FIXED": 1, "CARVE": 2}[kind] or not base or not 0 <= used <= peak:
+        # PAK rows (include/b64/mem.h B64_PAK) are CARVE rows placed in the Pak.
+        if size != int(kib) * 1024 or actual_kind != {"IMAGE": 0, "FIXED": 1, "CARVE": 2, "PAK": 2}[kind] or not base or not 0 <= used <= peak:
             raise ValueError("pool accounting mismatch: " + name)
         if peak > size:
             raise ValueError("pool overflow: " + name)
@@ -129,10 +144,17 @@ def pools_check(text, cart):
             if previous_end is not None and base != previous_end:
                 raise ValueError("noncontiguous carve: " + name)
             previous_end = base + size
-        if cart and not 0x80000000 <= base < base + max(size, used) <= 0x80400000:
+        if cart and kind == "PAK":
+            if not 0x80400000 <= base < base + size <= 0x80800000:
+                raise ValueError("Pak pool outside the Pak's 4 MiB: " + name)
+        elif cart and not 0x80000000 <= base <= base + max(size, used) <= 0x80400000:
             raise ValueError("pool outside stock 4 MiB: " + name)
         # Image's linked extent, not its budget, owns physical addresses.
         intervals.append((base, base + (used if kind == "IMAGE" else size), name))
+    if cart and pak:
+        # D27's display in the Pak (plat/n64/surfaces.c): three 640x400
+        # frame buffers from 0x80480000 and the Z buffer at 0x80700000.
+        intervals += [(0x80480000, 0x80480000 + 3 * 512000, "pak-fb"), (0x80700000, 0x80700000 + 512000, "pak-z")]
     intervals.sort()
     if any(a[1] > b[0] for a, b in zip(intervals, intervals[1:])):
         raise ValueError("overlapping pool placements")
@@ -276,6 +298,7 @@ def positive_seconds(name, default):
 
 
 def main():
+    global POOLS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("--host", action="store_true")
@@ -290,6 +313,7 @@ def main():
     queue_seconds = positive_seconds("ARES_QUEUE_SECONDS", "600") if ns.ares else 0.0
     checks = load_checks(ns.checks)
     mode = "ares-pak" if ns.ares and os.environ.get("ARES_EXPANSION_PAK") == "true" else "ares" if ns.ares else "host"
+    POOLS = pools_table(mode)
     scenes, names = [], set()
     for path in ns.scenes:
         path = path.resolve()

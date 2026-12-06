@@ -51,13 +51,11 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "rts.h"
 #include "menus.h"
 
-#include <math.h>
-
 #ifdef RENDERTYPEWIN
 #include "winlayer.h"
 #endif
 
-extern USERp User[MAXSPRITES];
+extern USERp *User;
 void DumpSounds(void);
 
 // Parentally locked sounds list
@@ -87,7 +85,6 @@ BOOL MusicInitialized = FALSE;
 BOOL FxInitialized = FALSE;
 
 void SoundCallBack(unsigned int num);
-BOOL LoadSong(const char *track);
 
 #define MUSIC_ID -65536
 
@@ -120,19 +117,6 @@ int voice;
 
 int loopflag;
 
-typedef enum {
-    SongTypeNone,
-    SongTypeMIDI,
-    SongTypeVoc,
-    SongTypeCDA
-} SongType_t;
-
-char *SongPtr = NULL;
-int SongLength = 0;
-char *SongName = NULL;
-int SongTrack = 0;
-SongType_t SongType = SongTypeNone;
-int SongVoice = -1;
 extern BOOL DemoMode;
 
 //
@@ -140,12 +124,254 @@ extern BOOL DemoMode;
 //
 
 #define DIGI_TABLE
-VOC_INFO voc[] =
+const VOC_INFO voc[] =
     {
 #include "digi.h"
     };
 
 #undef  DIGI_TABLE
+
+int16_t voc_sample[SIZ(voc)];
+
+// b64: the file names, in the transient unit gstart only (read once at
+// game_init: game_init runs gstart's SW_GSTART_BOOT)
+#define DIGI_NAMES
+static const char voc_name[][14] UNIT_RODATA(gstart) =
+    {
+#include "digi.h"
+    };
+#undef  DIGI_NAMES
+
+UNIT_CODE(gstart) void
+SwVocResolve(void)
+    {
+    unsigned i;
+
+    for (i = 0; i < SIZ(voc_name); i++)
+        voc_sample[i] = voc_name[i][0] ? (int16_t)eng_snd_sample(voc_name[i]) : -1;
+    }
+
+////////////////////////////////////////////////////////////////////////////
+// b64: the sound layer on b64/snd.h (docs/specs/sw-audio.md).
+//
+// R1: the simulation never reads playback. PlaySound returns -1 to every
+// caller, FX_SoundActive and the other FX_* stubs the simulation still calls
+// answer "not playing" (stubs.c), the player's talking state is set and
+// cleared within the request. What plays is the sound layer's: the 3D sound
+// list (records in SndRecord, outside the game state row), the voices'
+// handles, the per-site gates (R2: PlaySoundGate), the player voices, the
+// nuke countdown and the music. None of it is in the state hash or a save.
+// The layer draws from its own generator, so the C library generator's
+// sequence is the sound-off one.
+////////////////////////////////////////////////////////////////////////////
+
+// the 3D sound list's records: the host's peak 79 ($yamato and $dozer
+// skill 3 with --fight --play, 6,000 ticks; their long sets 71 and 41;
+// $bullet 44), voices held until taken; 128 is that and a quarter more
+#define SND_RECORDS 128
+static VOC3D_INFO SndRecord[SND_RECORDS];
+static VOC3D_INFOp SndFree;             // free records, by next
+static BOOL SndPoolReady;
+static BOOL SndInserted;                // the last PlaySound put a record on the list
+static uint32_t SndSeed = 1;
+static int SndTalkVoice[SW_PLAYER_SLOTS] = {-1, -1, -1, -1};
+static int SndTalkNum[SW_PLAYER_SLOTS] = {-1, -1, -1, -1};
+static int SndNukeVoice[SW_PLAYER_SLOTS] = {-1, -1, -1, -1};
+static BOOL SndLevelEnded;
+
+// 2^(4k / 1200) in 16.16 for k = -125..125: the pitch in cents in the mixer's
+// 4-cent steps, rounded down (sw-audio.md 3.4)
+static const uint32_t SndPitchQ16[251] =
+    {
+    49097, 49210, 49324, 49438, 49552, 49667, 49782, 49897, 50012, 50128,
+    50244, 50360, 50477, 50594, 50711, 50828, 50945, 51063, 51181, 51300,
+    51419, 51537, 51657, 51776, 51896, 52016, 52136, 52257, 52378, 52499,
+    52620, 52742, 52864, 52986, 53109, 53232, 53355, 53478, 53602, 53726,
+    53850, 53975, 54100, 54225, 54350, 54476, 54602, 54728, 54855, 54982,
+    55109, 55236, 55364, 55492, 55621, 55749, 55878, 56008, 56137, 56267,
+    56397, 56528, 56658, 56789, 56921, 57052, 57184, 57317, 57449, 57582,
+    57715, 57849, 57983, 58117, 58251, 58386, 58521, 58656, 58792, 58928,
+    59064, 59201, 59338, 59475, 59613, 59751, 59889, 60027, 60166, 60305,
+    60445, 60585, 60725, 60865, 61006, 61147, 61289, 61430, 61573, 61715,
+    61858, 62001, 62144, 62288, 62432, 62576, 62721, 62866, 63012, 63158,
+    63304, 63450, 63597, 63744, 63891, 64039, 64187, 64336, 64485, 64634,
+    64783, 64933, 65083, 65234, 65385, 65536, 65688, 65840, 65992, 66144,
+    66297, 66451, 66605, 66759, 66913, 67068, 67223, 67378, 67534, 67691,
+    67847, 68004, 68161, 68319, 68477, 68635, 68794, 68953, 69113, 69273,
+    69433, 69594, 69755, 69916, 70078, 70240, 70402, 70565, 70728, 70892,
+    71056, 71220, 71385, 71550, 71716, 71882, 72048, 72214, 72381, 72549,
+    72717, 72885, 73054, 73223, 73392, 73562, 73732, 73902, 74073, 74245,
+    74416, 74589, 74761, 74934, 75107, 75281, 75455, 75630, 75805, 75980,
+    76156, 76332, 76509, 76686, 76863, 77041, 77219, 77398, 77577, 77756,
+    77936, 78116, 78297, 78478, 78659, 78841, 79024, 79207, 79390, 79573,
+    79758, 79942, 80127, 80312, 80498, 80684, 80871, 81058, 81245, 81433,
+    81622, 81811, 82000, 82190, 82380, 82570, 82761, 82953, 83145, 83337,
+    83530, 83723, 83916, 84111, 84305, 84500, 84696, 84892, 85088, 85285,
+    85482, 85680, 85878, 86077, 86276, 86475, 86675, 86876, 87077, 87278,
+    87480,
+    };
+
+// The sound layer's generator (the original drew the C library's).
+static int
+SndRandomRange(int range)
+    {
+    SndSeed = SndSeed * 1103515245u + 12345u;
+    return(range > 0 ? (int)((SndSeed >> 16) % (uint32_t)range) : 0);
+    }
+
+static int32_t
+SndPitch(int cents)
+    {
+    int k = cents >> 2;                 // rounded down
+
+    if (k < -125) k = -125;
+    if (k > 125) k = 125;
+    return((int32_t)SndPitchQ16[k + 125]);
+    }
+
+static BOOL
+SndActive(int handle)
+    {
+    return(handle >= 0 && eng_snd_voice_playing(handle));
+    }
+
+static void
+SndStop(int handle)
+    {
+    if (handle >= 0)
+        eng_snd_voice_stop(handle);
+    }
+
+// The oracle's mixer's levels for pan position a (0..31) and distance index
+// v (0..255): the near channel at L, the far one down to 0 at a quarter turn
+// (sw-audio.md 3.3); the user's stereo flip swaps them.
+static void
+SndLevels(int angle, int dist, int32_t *left, int32_t *right)
+    {
+    int s = (dist < 0 ? 0 : dist > 255 ? 255 : dist) >> 2;
+    int32_t L = 255 * (63 - s) / 63, l, r;
+    int a = angle & 31;
+
+    if (a <= 8)
+        r = L, l = L - L * a / 8;
+    else if (a <= 16)
+        r = L, l = L - L * (16 - a) / 8;
+    else if (a <= 24)
+        l = L, r = L - L * (a - 16) / 8;
+    else
+        l = L, r = L - L * (32 - a) / 8;
+    if (gs.FlipStereo)
+        *left = r, *right = l;
+    else
+        *left = l, *right = r;
+    }
+
+static void
+SndPan3D(int handle, int angle, int dist)
+    {
+    int32_t l, r;
+
+    if (handle < 0)
+        return;
+    SndLevels(angle, dist, &l, &r);
+    eng_snd_voice_levels(handle, l, r);
+    }
+
+// Entry num's sample at levels left/right, pitch in cents, priority: the
+// engine's voice handle or -1.
+static int
+SndVoice(int num, int32_t left, int32_t right, int pitch, int priority, BOOL loop)
+    {
+    if (num < 0 || num >= DIGI_MAX || voc_sample[num] < 0)
+        return(-1);
+    if (priority < 0) priority = 0;
+    if (priority > 255) priority = 255;
+    return(eng_snd_voice_play(voc_sample[num], left, right, SndPitch(pitch), priority,
+        loop ? ENG_SND_VOICE_LOOP : 0));
+    }
+
+// A listener sound (menus, cutscene cues): full level, centred, pitch 0.
+static int
+SndListener(int num)
+    {
+    if (num < 0 || num >= DIGI_MAX || (voc[num].voc_flags & vf_loop))
+        return(-1);                     // a looping listener sound gets no voice (3.1)
+    return(SndVoice(num, 255, 255, 0, voc[num].priority, FALSE));
+    }
+
+static int SndPlay(int num, int *x, int *y, int *z, Voc3D_Flags flags);
+
+// R2: a site of the simulation that asked "still playing?" before its
+// request keeps its voice in its own handle variable (which the simulation
+// reads only through FX_SoundActive, answering 0): the request is dropped
+// while that voice plays. One gate per site, as the original's one handle.
+int
+PlaySoundGate(int *gate, int num, int *x, int *y, int *z, Voc3D_Flags flags)
+    {
+    if (!SndActive(*gate))
+        *gate = SndPlay(num, x, y, z, flags);
+    return(-1);
+    }
+
+// A gate's voice, for drawing code (the rail gun's lock-on tone).
+BOOL
+SoundGateActive(int gate)
+    {
+    return(SndActive(gate));
+    }
+
+void
+StopSoundGate(int *gate)
+    {
+    SndStop(*gate);
+    *gate = -1;
+    }
+
+// A listener sound of entry num (cutscene cues, sw-audio.md 7.3).
+void
+PlaySoundListener(int num)
+    {
+    if (gs.FxOn)
+        SndListener(num);
+    }
+
+// The nuke countdown's lines: stopped when the armed nuke is put away.
+int
+PlaySoundNuke(PLAYERp pp, int num, int *x, int *y, int *z, Voc3D_Flags flags)
+    {
+    int p = (int)(pp - Player);
+
+    if (p >= 0 && p < SW_PLAYER_SLOTS)
+        SndNukeVoice[p] = SndPlay(num, x, y, z, flags);
+    return(-1);
+    }
+
+void
+StopSoundNuke(PLAYERp pp)
+    {
+    int p = (int)(pp - Player);
+
+    if (p >= 0 && p < SW_PLAYER_SLOTS)
+        {
+        SndStop(SndNukeVoice[p]);
+        SndNukeVoice[p] = -1;
+        }
+    }
+
+// The player's voice (one at a time per player): stopped by the death
+// scream, on leaving water (num -1: whatever he says) and on landing after a
+// long fall (num DIGI_FALLSCREAM: only that).
+void
+PlayerVoiceStop(PLAYERp pp, int num)
+    {
+    int p = (int)(pp - Player);
+
+    if (p < 0 || p >= SW_PLAYER_SLOTS || (num >= 0 && SndTalkNum[p] != num))
+        return;
+    SndStop(SndTalkVoice[p]);
+    SndTalkVoice[p] = -1;
+    SndTalkNum[p] = -1;
+    }
 
 //
 // Includes ambient.h to build the table of ambient sounds for game
@@ -160,9 +386,6 @@ AMB_INFO ambarray[] =
 #define MAX_AMBIENT_SOUNDS 82
 
 #define MAXSONGS        10              // This is the max songs per episode
-
-BOOL OpenSound(VOC_INFOp vp, int *handle, int *length);
-int ReadSound(int handle, VOC_INFOp vp, int length);
 
 // 3d sound engine function prototype
 VOC3D_INFOp Insert3DSound(void);
@@ -279,8 +502,6 @@ void CheckSndData( char *file, int line )
 void
 SoundCallBack(unsigned int num)
     {
-    VOC_INFOp vp;
-
     if ((int) num == MUSIC_ID)
         {
         return;
@@ -293,26 +514,14 @@ SoundCallBack(unsigned int num)
         lumplockbyte[-num]--;
         return;
         }
-
-    vp = &voc[num];
-
-    // Update counter
-    //vp->playing--;
-    vp->lock--;
     }
 
 //
 
-void
+UNIT_CODE(gstart) void
 ClearSoundLocks(void)
 {
     unsigned i;
-
-    for(i = 0; i < SIZ(voc); i++)
-        {
-        if(voc[i].lock >= 200)
-            voc[i].lock = 199;
-        }
 
     for(i = 0; i < 11; i++)
         {
@@ -331,8 +540,6 @@ UnInitSound(VOID)
 VOID
 InitFX(VOID)
     {
-    VOC_INFOp vp;
-
     //ExternalSoundMod();
 
     // Select which cards to use
@@ -340,11 +547,6 @@ InitFX(VOID)
 
     // Get the current volume of the music and sound fx
     gs.SoundVolume = FX_GetVolume();
-
-    for (vp = voc; vp < &voc[SIZ(voc)]; vp++)
-        {
-        vp->playing = 0;
-        }
 
     // Set up our fx callback so we can display the sounds that are playing
     FX_SetCallBack(SoundCallBack);
@@ -358,6 +560,7 @@ InitMusic(VOID)
     //SendGeneralMidiSysX();
     }
 
+#ifdef SW_PC_FRONTEND /* b64: the PC's sound replacement file */
 VOID
 ExternalSoundMod(VOID)
     {
@@ -397,128 +600,29 @@ ExternalSoundMod(VOID)
 
     fclose(fin);
     }
+#endif
 
+// b64: music is the cart's CD tracks (sw-audio.md 6, eng_snd_music_play):
+// restart or keep, loop or once. The PC's other paths (OGG and MIDI files,
+// a song file played as a voice when no CD track plays) are not on the cart,
+// whose music directory holds every track the game names; song_file_name is
+// not read. The shareware plays no CD track (the original's CD path is
+// !SW_SHAREWARE; its MIDI songs are not on the cart, src-sw-shareware.md 2):
+// no music.
 BOOL
 PlaySong(char *song_file_name, int cdaudio_track, BOOL loop, BOOL restart)
 {
-    if (!gs.MusicOn) {
+    (void)song_file_name;
+    if (!gs.MusicOn || DemoMode || cdaudio_track <= 0 || SW_SHAREWARE)
         return FALSE;
-    }
-
-    if (DemoMode)
-        return FALSE;
-
-    if (!restart)
-        {
-        if (SongType == SongTypeCDA && cdaudio_track == SongTrack)
-            {
-            return TRUE;
-            }
-        else if (SongType == SongTypeVoc)
-            {
-            if (SongTrack > 0 && SongTrack == cdaudio_track)
-                {
-                // ogg replacement for a CD track
-                return TRUE;
-                }
-            else if (SongName && song_file_name && !strcmp(SongName, song_file_name))
-                {
-                return TRUE;
-                }
-            }
-        else if (SongType == SongTypeMIDI)
-            {
-            if (SongName && song_file_name && !strcmp(SongName, song_file_name))
-                {
-                return TRUE;
-                }
-            }
-        }
-
-    StopSong();
-
-    if (!SW_SHAREWARE) {
-        if (CD_GetCurrentDriver() != ASS_NoSound && CDInitialized)
-        {
-            int status;
-            status = CD_Play(cdaudio_track, loop);
-            if (status == CD_Ok)
-                {
-                SongType = SongTypeCDA;
-                SongTrack = cdaudio_track;
-                return TRUE;
-                }
-
-            buildprintf("CD play error: %s\n", CD_ErrorString(status));
-        }
-
-        if (cdaudio_track >= 0)
-        {
-            char oggtrack[MAXOGGTRACKLENGTH];
-            memcpy(oggtrack, gs.OggTrackName, MAXOGGTRACKLENGTH);
-
-            char* numPos = strstr(oggtrack, "??");
-
-            if(numPos && (numPos-oggtrack) < MAXOGGTRACKLENGTH - 1)
-            {
-                numPos[0] = '0' + (cdaudio_track / 10) % 10;
-                numPos[1] = '0' + cdaudio_track % 10;
-
-                if (LoadSong(oggtrack)) {
-                    if (loop)
-                        SongVoice = FX_PlayLoopedAuto(SongPtr, SongLength, 0, 0, 0,
-                                                  gs.MusicVolume, gs.MusicVolume, gs.MusicVolume,
-                                                  FX_MUSIC_PRIORITY, MUSIC_ID);
-                    else
-                        SongVoice = FX_PlayAuto(SongPtr, SongLength, 0,
-                                                  gs.MusicVolume, gs.MusicVolume, gs.MusicVolume,
-                                                  FX_MUSIC_PRIORITY, MUSIC_ID);
-                    if (SongVoice >= FX_Ok) {
-                        SongType = SongTypeVoc;
-                        SongTrack = cdaudio_track;
-                        SongName = strdup(oggtrack);
-                        return TRUE;
-                    }
-                } else {
-                    buildprintf("Can't play OGG music track: %s\n", oggtrack);
-                }
-            } else {
-                buildprintf("Make sure to have \"??\" as a placeholder for the track number in your OggTrackName!\n");
-                buildprintf("  e.g. OggTrackName = \"MUSIC/Track??.ogg\"\n");
-            }
-        }
-    }
-
-    if (!song_file_name || !LoadSong(song_file_name)) {
-        return FALSE;
-    }
-
-    if (!memcmp(SongPtr, "MThd", 4)) {
-        MUSIC_PlaySong(SongPtr, SongLength, loop ? MUSIC_LoopSong : MUSIC_PlayOnce);
-        SongType = SongTypeMIDI;
-        SongName = strdup(song_file_name);
-        return TRUE;
-    } else {
-        if (loop)
-            SongVoice = FX_PlayLoopedAuto(SongPtr, SongLength, 0, 0, 0,
-                                      255, 255, 255, FX_MUSIC_PRIORITY, MUSIC_ID);
-        else
-            SongVoice = FX_PlayAuto(SongPtr, SongLength, 0,
-                                      255, 255, 255, FX_MUSIC_PRIORITY, MUSIC_ID);
-        if (SongVoice >= FX_Ok) {
-            SongType = SongTypeVoc;
-            SongName = strdup(song_file_name);
-            return TRUE;
-        }
-    }
-
-    return FALSE;
+    eng_snd_music_play(cdaudio_track, (loop ? ENG_SND_MUSIC_LOOP : 0) | (restart ? ENG_SND_MUSIC_RESTART : 0));
+    return(eng_snd_music_playing() == cdaudio_track);
 }
 
 VOID
 StopFX(VOID)
     {
-    FX_StopAllSounds();
+    eng_snd_stop_all();
     }
 
 void
@@ -526,97 +630,27 @@ StopSong(VOID)
 {
     if (DemoMode)
         return;
-
-    if (SongType == SongTypeVoc && SongVoice >= 0) {
-        FX_StopSound(SongVoice);
-    } else if (SongType == SongTypeMIDI) {
-        MUSIC_StopSong();
-    } else if (SongType == SongTypeCDA) {
-        CD_Stop();
-    }
-    SongType = SongTypeNone;
-
-    if (SongName) {
-        free(SongName);
-    }
-    SongName = 0;
-    SongTrack = 0;
-
-    if (SongPtr) {
-        FreeMem(SongPtr);
-        SongPtr = 0;
-        SongLength = 0;
-    }
+    eng_snd_music_play(0, 0);
 }
 
-VOID
+UNIT_CODE(mp) VOID
 PauseSong(BOOL pauseon)
 {
     if (!gs.MusicOn) return;
-
-    if (SongType == SongTypeVoc && SongVoice >= 0)
-        {
-        FX_PauseSound(SongVoice, pauseon);
-        }
-    else
-    if (SongType == SongTypeMIDI)
-        {
-        if (pauseon)
-            MUSIC_Pause();
-        else
-            MUSIC_Continue();
-        }
-    else
-    if (SongType == SongTypeCDA)
-        {
-        CD_Pause(pauseon);
-        }
+    eng_snd_music_pause(pauseon ? 1 : 0);
 }
 
+// b64: the volumes are the engine's options (eng_snd_volume).
 void
 SetSongVolume(int volume)
 {
-    if (!gs.MusicOn)
-        return;
-
-    if (SongType == SongTypeVoc && SongVoice >= 0)
-        {
-        FX_SetPan(SongVoice, volume, volume, volume);
-        }
-    else
-    if (SongType == SongTypeMIDI)
-        {
-        MUSIC_SetVolume(volume);
-        }
-    else
-    if (SongType == SongTypeCDA)
-        {
-        CD_SetVolume(volume);
-        }
+    (void)volume;
 }
 
 BOOL
 SongIsPlaying(void)
 {
-    if (!gs.MusicOn)
-        return FALSE;
-
-    if (SongType == SongTypeVoc && SongVoice >= 0)
-        {
-        return FX_SoundActive(SongVoice);
-        }
-    else
-    if (SongType == SongTypeMIDI)
-        {
-        return MUSIC_SongPlaying();
-        }
-    else
-    if (SongType == SongTypeCDA)
-        {
-        return CD_IsPlaying();
-        }
-
-    return FALSE;
+    return(gs.MusicOn && eng_snd_music_playing() != 0);
 }
 
 VOID
@@ -632,12 +666,36 @@ StopSound(VOID)
 
 #define MAXLEVLDIST 19000   // The higher the number, the further away you can hear sound
 
+// b64: floor(sqrt(n)), bit by bit.
+static uint32_t SoundRoot(uint64_t n)
+    {
+    uint64_t r = 0, bit = (uint64_t)1 << 62;
+
+    while (bit > n)
+        bit >>= 2;
+    while (bit)
+        {
+        if (n >= r + bit)
+            {
+            n -= r + bit;
+            r = (r >> 1) + bit;
+            }
+        else
+            r >>= 1;
+        bit >>= 2;
+        }
+    return(r);
+    }
+
+// b64: the original's doubles in integers (no floating point in game/, PORT.md 4).
+// It returns floor(R * 256 / MAXLEVLDIST) clamped to 0..255, R real; 256 R lies
+// at least 1/(2 * 256 R) from any whole number it does not equal, far more than
+// the doubles' rounding at R < 2^24, so the integer floors give its results.
 short
 SoundDist(int x, int y, int z, int basedist)
     {
-    double tx, ty, tz;
-    double sqrdist,retval;
-    double decay,decayshift;
+    uint32_t tx, ty, tz, decay, root;
+    uint64_t sqrdist, b2;
     extern short screenpeek;
 
     #define DECAY_CONST 4000
@@ -648,37 +706,29 @@ SoundDist(int x, int y, int z, int basedist)
     tz = abs((Player[screenpeek].posz - z) >> 4);
 
     // Use the Pythagreon Theorem to compute the magnitude of a 3D vector
-    sqrdist = fabs(tx*tx + ty*ty + tz*tz);
-    retval = sqrt(sqrdist);
+    sqrdist = (uint64_t)tx*tx + (uint64_t)ty*ty + (uint64_t)tz*tz;
 
     if(basedist < 0) // if basedist is negative
         {
-        short i;
-
-        decayshift=2;
+        // original: decayshift = 2 << decay; |basedist| / decayshift >= sqrt(sqrdist) -> 0,
+        // else retval = sqrt(sqrdist) * decay
+        b2 = (uint64_t)labs(basedist) * (uint64_t)labs(basedist);
         decay = labs(basedist) / DECAY_CONST;
-
-        for (i=0;i<decay;i++)
-            decayshift *= 2;
-
-        if(fabs(basedist/decayshift) >= retval)
-            retval = 0;
-        else
-            retval *= decay;
-        } else
-        {
-        if(basedist > retval)
-            retval = 0;
-        else
-            retval -= basedist;
+        if ((2 * decay + 2 < 64 ? b2 >> (2 * decay + 2) : 0) >= sqrdist || decay == 0)
+            return(0);
+        if (decay >= MAXLEVLDIST || sqrdist >= (uint64_t)MAXLEVLDIST * MAXLEVLDIST ||
+            sqrdist * decay * decay >= (uint64_t)MAXLEVLDIST * MAXLEVLDIST)
+            return(255);
+        root = SoundRoot((sqrdist * decay * decay) << 16);    // floor(256 * retval)
+        return(root / MAXLEVLDIST);
         }
 
-    retval = retval * 256 / MAXLEVLDIST;
-
-    if (retval < 0) retval = 0;
-    if (retval > 255) retval = 255;
-
-    return(retval);
+    // original: basedist > sqrt(sqrdist) -> 0, else retval = sqrt(sqrdist) - basedist
+    if ((uint64_t)basedist * (uint64_t)basedist > sqrdist)
+        return(0);
+    root = SoundRoot(sqrdist << 16);                             // floor(256 * sqrt(sqrdist))
+    root = (root - 256 * (uint32_t)basedist) / MAXLEVLDIST;
+    return(root > 255 ? 255 : root);
     }
 
 //
@@ -712,14 +762,14 @@ int _PlayerSound(char *file, int line, int num, int *x, int *y, int *z, Voc3D_Fl
     if (Prediction)
         return 0;
 
-    if (pp < Player || pp >= Player + MAX_SW_PLAYERS)
+    if (pp < Player || pp >= Player + SW_PLAYER_SLOTS)
         {
         TerminateGame();
         printf("Player Sound invalid player: file %s, line %d\n",file,line);
         exit(0);
         }
 
-    PRODUCTION_ASSERT(pp >= Player && pp < Player+MAX_SW_PLAYERS);
+    PRODUCTION_ASSERT(pp >= Player && pp < Player+SW_PLAYER_SLOTS);
     PRODUCTION_ASSERT(num >= 0 && num < DIGI_MAX);
 
     if (TEST(pp->Flags, PF_DEAD)) return 0; // You're dead, no talking!
@@ -740,9 +790,19 @@ int _PlayerSound(char *file, int line, int num, int *x, int *y, int *z, Voc3D_Fl
     // He wasn't talking, but he will be now.
     if(!pp->PlayerTalking)
     {
+        int p = (int)(pp - Player);
+
         pp->PlayerTalking = TRUE;
         pp->TalkVocnum = num;   // Set the voc number
-        pp->TalkVocHandle = PlaySound(num, x, y, z, flags); // Play the sound
+        // b64: the voice is the sound layer's, one per player, the request
+        // dropped while it plays (R2); the simulation's talking state is set
+        // and cleared here as with no voice (R1)
+        if (!SndActive(SndTalkVoice[p]))
+            {
+            SndTalkVoice[p] = SndPlay(num, x, y, z, flags);
+            SndTalkNum[p] = SndTalkVoice[p] >= 0 ? num : -1;
+            }
+        pp->TalkVocHandle = -1;
         if(pp->TalkVocHandle < 0)
         {
             pp->PlayerTalking = FALSE;
@@ -754,97 +814,15 @@ int _PlayerSound(char *file, int line, int num, int *x, int *y, int *z, Voc3D_Fl
     return 0;
 }
 
-void LockSound(int num)
+// b64: the PC read every sound file into its cache here (and failed for a
+// file it could not open); the port has no such cache, so the request
+// fails as the port's file reads did (sw-audio.md 8.2: the engine plays
+// voc_sample).
+UNIT_CODE(gstart) BOOL CacheSound(int num, int type)
     {
-    VOC_INFOp vp = &voc[num];
-    // if data is not locked
-    if (vp->lock <= CACHE_UNLOCK_MAX)
-        {
-        vp->lock = CACHE_LOCK_START;
-        }
-    else
-        // if data is already locked
-        {
-        vp->lock++;
-        if (vp->lock >= CACHE_LOCK_MAX || vp->lock == 0)
-            {
-            DumpSounds();
-            TerminateGame();
-            printf("lock > MAX, num = %d",num);
-            exit(0);
-            }
-        //ASSERT(vp->lock < CACHE_LOCK_MAX);
-        //ASSERT(vp->lock != 0);
-        }
-    }
-
-BOOL CacheSound(int num, int type)
-    {
-    VOC_INFOp vp = &voc[num];
-    extern char cachedebug;
-
     (void)type;
     PRODUCTION_ASSERT(num >= 0 && num < DIGI_MAX);
-
-    // if no data we need to cache it in
-    if (!vp->data)
-        {
-        int handle;
-        int length;
-
-        if (!OpenSound(vp, &handle, &length))
-            {
-            CON_ConMessage("Could not open sound %s, num %d, priority %d\n",vp->name,num,vp->priority);
-            return(FALSE);
-            }
-
-        if (vp != NULL)
-            {
-            //FILE *fp;
-
-            if (cachedebug)
-                printf("Sound %s, %d\n",vp->name,num);
-
-            /*
-            if (type == CACHE_SOUND_PLAY)
-                // start it out locked at the min
-                vp->lock = CACHE_LOCK_START;
-            else
-            if (type == CACHE_SOUND_PRECACHE)
-                // start it out unlocked at the max
-            */
-            if (TRUE)
-                vp->lock = CACHE_UNLOCK_MAX;
-
-            allocache((void **)&vp->data, length, &vp->lock);
-
-            #if 0
-            // DEBUG
-            globsndata[num] = AllocMem(length);
-            glength[num] = length;
-
-            fp = fopen( vp->name, "rb" );
-            if( fp != NULL )
-                {
-                fread(globsndata[num], length, 1, fp);
-                ASSERT(globsndata[num] != NULL);
-                fclose( fp );
-                }
-            #endif
-            ///////
-
-            ASSERT(vp->data);
-            ReadSound(handle, vp, length);
-
-            #if 0
-            //DEBUG
-            globvpdata[num] = vp->data;
-            CheckSndData( __FILE__, __LINE__ );
-            #endif
-            }
-        }
-
-    return(TRUE);
+    return(FALSE);
     }
 
 ////////////////////////////////////////////////////////////////////////////
@@ -853,8 +831,10 @@ BOOL CacheSound(int num, int type)
 
 #define SOUND_UNIT  MAXLEVLDIST/255
 // NOTE: If v3df_follow == 1, x,y,z are considered literal coordinates
-int
-PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
+// b64: the original's PlaySound, the sound layer's: returns the engine's
+// voice handle (sound side only; PlaySound gives the simulation -1, R1).
+static int
+SndPlay(int num, int *x, int *y, int *z, Voc3D_Flags flags)
     {
     VOC_INFOp vp;
     VOC3D_INFOp v3p;
@@ -863,10 +843,12 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
     int tx, ty, tz;
     BYTE priority;
     SPRITEp sp=NULL;
+    int32_t left, right;
 
     // DEBUG
 	//extern BOOL Pachinko_Win_Cheat;
 
+    SndInserted = FALSE;
 
     // Don't play game sounds when in menus
     //if (UsingMenus && (*x!=0 || *y!=0 || *z!=0)) return(-1);
@@ -876,7 +858,8 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
         {
         unsigned i;
 
-        for (i=0; i<sizeof(PLocked_Sounds); i++)
+        // b64: the original's bound was sizeof (bytes), read past the list
+        for (i=0; i<SIZ(PLocked_Sounds); i++)
             {
             if (num == PLocked_Sounds[i])
                 return(-1);
@@ -905,8 +888,9 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
     {
         if(num < 0 || num > MAX_AMBIENT_SOUNDS)
         {
-            sprintf(ds,"Invalid or out of range ambient sound number %d\n",num);
-            PutStringInfo(Player+screenpeek, ds);
+            // b64: the original's on-screen message is a player record write
+            // (R1); logged instead
+            buildprintf("sw: invalid ambient sound number %d\n", num);
             return(-1);
         }
     }
@@ -917,6 +901,9 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
     // the sound ends, at which time it is removed from both the 3D
     // sound list as well as the actual cache.
     v3p = Insert3DSound();
+    if (!v3p)
+        return(-1);                     // b64: the list's records are all in use
+    SndInserted = TRUE;
 
     // If the ambient flag is set, do a name conversion to point to actual
     // digital sound entry.
@@ -926,7 +913,7 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
 
     if (gs.Ambient && TEST(flags,v3df_ambient) && !TEST(flags,v3df_nolookup))
         {
-            v3p->maxtics = STD_RANDOM_RANGE(ambarray[num].maxtics);
+            v3p->maxtics = SndRandomRange(ambarray[num].maxtics);
             flags |= ambarray[num].ambient_flags;   // Add to flags if any
             num = ambarray[num].diginame;
         }
@@ -991,7 +978,7 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
     if(tx == 0 && ty == 0 && tz == 0)
         sound_dist = 255;  // Special case for menus sounds,etc.
     else
-        sound_dist = SoundDist(tx, ty, tz, vp->voc_distance);
+        sound_dist = SoundDist(tx, ty, tz, VOC_DISTANCE(vp));
 
     v3p->doplr_delta = sound_dist;      // Save of distance for doppler
     // effect
@@ -1023,7 +1010,7 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
         priority = v3p->priority;
         }
 
-    if (!CacheSound(num, CACHE_SOUND_PLAY))
+    if (voc_sample[num] < 0)            // b64: no such sample in the pack (was CacheSound)
         {
         v3p->flags = v3df_kill;
         v3p->handle = -1;
@@ -1031,8 +1018,6 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
         v3p->deleted = TRUE;            // Sound init failed, remove it!
         return(-1);
         }
-
-    LockSound(num);
 
     if (sound_dist < 5)
         angle = 0;
@@ -1045,7 +1030,7 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
         pitch = vp->pitch_lo;
     else
     if (vp->pitch_hi != vp->pitch_lo)
-        pitch = vp->pitch_lo + (STD_RANDOM_RANGE(vp->pitch_hi - vp->pitch_lo));
+        pitch = vp->pitch_lo + (SndRandomRange(vp->pitch_hi - vp->pitch_lo));
 
     #if 0
     // DEBUG
@@ -1067,8 +1052,7 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
 
         if(sound_dist < 255 || (flags & v3df_init))
             {
-            voice = FX_PlayLoopedAuto((char *)vp->data, vp->datalen, 0, 0,
-                pitch, loopvol, loopvol, loopvol, priority, num);
+            voice = SndVoice(num, loopvol, loopvol, pitch, priority, TRUE);
             }
         else
             voice = -1;
@@ -1078,27 +1062,24 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
     //if(!flags & v3df_init)  // If not initing sound, play it
         if(tx==0 && ty==0 && tz==0) // It's a non-inlevel sound
             {
-            voice = FX_PlayAuto( (char *)vp->data, vp->datalen, pitch, 255, 255, 255, priority, num);
+            voice = SndVoice(num, 255, 255, pitch, priority, FALSE);
             }
         else // It's a 3d sound
             {
             if (sound_dist < 255)
                 {
-                voice = FX_PlayAuto3D( (char *)vp->data, vp->datalen, pitch, angle, sound_dist, priority, num);
+                SndLevels(angle, sound_dist, &left, &right);
+                voice = SndVoice(num, left, right, pitch, priority, FALSE);
                 }
             else
                 voice = -1;
             }
 
     // If sound played, update our counter
-    if (voice >= FX_Ok)
+    if (voice >= 0)
         {
         //vp->playing++;
         v3p->FX_Ok = TRUE;
-        }
-    else
-        {
-        vp->lock--;
         }
 
     // Assign voc info to 3d struct for future reference
@@ -1109,6 +1090,15 @@ PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
         v3p->flags ^= v3df_init;        // Turn init off now
 
     return(voice);
+    }
+
+// The simulation's request: played by the sound layer, "no voice" to the
+// caller (R1).
+int
+PlaySound(int num, int *x, int *y, int *z, Voc3D_Flags flags)
+    {
+    SndPlay(num, x, y, z, flags);
+    return(-1);
     }
 
 VOID PlaySoundRTS(int rts_num)
@@ -1132,74 +1122,6 @@ VOID PlaySoundRTS(int rts_num)
     }
 
 ///////////////////////////////////////////////
-
-BOOL
-OpenSound(VOC_INFOp vp, int *handle, int *length)
-    {
-    *handle = kopen4load(vp->name, 0);
-
-    if (*handle == -1)
-        {
-        return (FALSE);
-        }
-
-    *length = kfilelength(*handle);
-
-    return (TRUE);
-    }
-
-
-int
-ReadSound(int handle, VOC_INFOp vp, int length)
-    {
-    if (kread(handle, vp->data, length) != length)
-        {
-        TerminateGame();
-        printf("Error reading file '%s'.\n", vp->name);
-        exit(0);
-        }
-
-    vp->datalen = length;
-
-    kclose(handle);
-    return(0);
-    }
-
-BOOL
-LoadSong(const char *filename)
-    {
-    int handle;
-    int size;
-    char *ptr;
-
-    if ((handle = kopen4load(filename, 0)) == -1)
-        {
-        return(FALSE);
-        }
-
-    size = kfilelength(handle);
-
-    ptr = (char *) AllocMem(size);
-    if (ptr == NULL)
-        {
-        kclose(handle);
-        return(FALSE);
-        }
-
-    if (kread(handle, ptr, size) != size)
-        {
-        FreeMem(ptr);
-        kclose(handle);
-        return(FALSE);
-        }
-
-    kclose(handle);
-
-    SongPtr = ptr;
-    SongLength = size;
-
-    return (TRUE);
-    }
 
 
 void FlipStereo(void)
@@ -1430,11 +1352,24 @@ Insert3DSound(void)
     {
     VOC3D_INFOp vp, old;
 
-    // Allocate memory for new sound
-    // You can allocate new sounds as long as memory holds out.
-    // If you run out of memory for sounds, you got problems anyway.
-    vp = (VOC3D_INFOp) AllocMem(sizeof(VOC3D_INFO));
-    ASSERT(vp != NULL);
+    // b64: a record of the sound layer's pool (the original allocated it in
+    // the game's heap: sound state, R3); NULL when all are in use
+    if (!SndPoolReady)
+        {
+        int i;
+
+        SndFree = NULL;
+        for (i = SND_RECORDS - 1; i >= 0; i--)
+            {
+            SndRecord[i].next = SndFree;
+            SndFree = &SndRecord[i];
+            }
+        SndPoolReady = TRUE;
+        }
+    vp = SndFree;
+    if (!vp)
+        return(NULL);
+    SndFree = vp->next;
     memset(vp,0xCC,sizeof(VOC3D_INFO)); // Zero out the memory
 
     if (!voc3dend)                      // First item in list
@@ -1460,6 +1395,14 @@ Insert3DSound(void)
 /////////////////////////////////////////////////////
 // Deletes vocs in the 3D sound queue with no owners
 /////////////////////////////////////////////////////
+// b64: a record back to the sound layer's pool.
+static void
+SndRecordFree(VOC3D_INFOp vp)
+    {
+    vp->next = SndFree;
+    SndFree = vp;
+    }
+
 void
 DeleteNoSoundOwner(short spritenum)
     {
@@ -1477,9 +1420,9 @@ DeleteNoSoundOwner(short spritenum)
 
             // Make sure to stop active
             // sounds
-            if (FX_SoundActive(vp->handle))
+            if (SndActive(vp->handle))
                 {
-                FX_StopSound(vp->handle);
+                SndStop(vp->handle);
                 }
 
             #if 0
@@ -1517,7 +1460,7 @@ DeleteNoSoundOwner(short spritenum)
         vp = vp->next;
 
         if (dp != NULL)
-            FreeMem(dp);                // Return memory to heap
+            SndRecordFree(dp);          // Return memory to heap
         }
     }
 
@@ -1536,9 +1479,9 @@ void DeleteNoFollowSoundOwner(short spritenum)
         // If the follow flag is set, compare the x and y addresses.
         if ((vp->flags & v3df_follow) && vp->x == &sp->x && vp->y == &sp->y)
             {
-            if (FX_SoundActive(vp->handle))
+            if (SndActive(vp->handle))
                 {
-                FX_StopSound(vp->handle);
+                SndStop(vp->handle);
                 }
 
             #if 0
@@ -1574,7 +1517,7 @@ void DeleteNoFollowSoundOwner(short spritenum)
         vp = vp->next;
 
         if (dp != NULL)
-            FreeMem(dp);                // Return memory to heap
+            SndRecordFree(dp);          // Return memory to heap
         }
     }
 
@@ -1585,8 +1528,6 @@ void
 Delete3DSounds(void)
     {
     VOC3D_INFOp vp, dp;
-    PLAYERp pp;
-
 
     vp = voc3dstart;
 
@@ -1602,33 +1543,9 @@ Delete3DSounds(void)
                 vp->vp->lock = CACHE_UNLOCK_MAX;
             #endif
 
-            //DSPRINTF(ds,"Delete3DSounds: deleting owner %d digi %d\n",vp->owner,vp->num);
-            //MONO_PRINT(ds);
-            // Reset Player talking flag if a voice was deleted
-            //if(vp->num > DIGI_FIRSTPLAYERVOICE && vp->num < DIGI_LASTPLAYERVOICE)
-            if (!vp->vp)
-                {
-                printf("Delete3DSounds(): NULL vp->vp\n");
-                }
-            else	// JBF: added null check
-            if(vp->vp->priority == PRI_PLAYERVOICE || vp->vp->priority == PRI_PLAYERDEATH)
-                {
-                SHORT pnum;
-
-                TRAVERSE_CONNECT(pnum)
-                    {
-                    pp = &Player[pnum];
-
-                    if(vp->num == pp->TalkVocnum)
-                        {
-                        pp->PlayerTalking = FALSE;
-                        pp->TalkVocnum = -1;
-                        pp->TalkVocHandle = -1;
-                        //DSPRINTF(ds,"DELETED PLAYER VOICE VOC! NUM=%d\n",vp->num);
-                        //MONO_PRINT(ds);
-                        }
-                    }
-                }
+            // b64: the original reset the player's talking state when his
+            // voice's record went (a player record write, R1); the sound
+            // layer's player voice is a handle the engine ends itself
 
             dp = vp;                    // Point to sound to be deleted
             if (vp->prev)
@@ -1655,7 +1572,7 @@ Delete3DSounds(void)
 
         if (dp != NULL)
             {
-            FreeMem(dp);                // Return memory to heap
+            SndRecordFree(dp);          // Return memory to heap
             }
         }
     }
@@ -1677,7 +1594,7 @@ RandomizeAmbientSpecials(int handle)
     for (i=0;i<MAXRNDAMB;i++)
         {
         if(handle == ambrand[i])
-            return(ambrand[STD_RANDOM_RANGE(MAXRNDAMB-1)]);
+            return(ambrand[SndRandomRange(MAXRNDAMB-1)]);
         }
 
     return(handle); // Give back the sound, no new one was found
@@ -1690,27 +1607,27 @@ DoTimedSound(VOC3D_INFOp p)
 
     if (p->tics >= p->maxtics)
         {
-        if (!FX_SoundActive(p->handle))
+        if (!SndActive(p->handle))
             {
             // Check for special case ambient sounds
             p->num = RandomizeAmbientSpecials(p->num);
 
             // Sound was bumped from active sounds list, try to play again.
             // Don't bother if voices are already maxed out.
-            if (FX_SoundsPlaying() < NumVoices)
+            if (eng_snd_voices_used() < eng_snd_voice_count())
                 {
                 if (p->flags & v3df_follow)
                     {
-                    PlaySound(p->num, p->x, p->y, p->z, p->flags);
+                    SndPlay(p->num, p->x, p->y, p->z, p->flags);
                     p->deleted = TRUE;  // Mark old sound for deletion
                     }
                 else
                     {
-                    PlaySound(p->num, &p->fx, &p->fy, &p->fz, p->flags);
+                    SndPlay(p->num, &p->fx, &p->fy, &p->fz, p->flags);
                     p->deleted = TRUE;  // Mark old sound for deletion
                     }
                 }
-            }                           // !FX_SoundActive
+            }                           // !SndActive
 
         p->tics = 0;
         //while (p->tics >= p->maxtics)  // Really stupid thing to do!
@@ -1738,8 +1655,8 @@ StopAmbientSound(void)
 
         if (p->flags & v3df_kill)
             {
-            if (FX_SoundActive(p->handle))
-                FX_StopSound(p->handle);// Make sure to stop active sounds
+            if (SndActive(p->handle))
+                SndStop(p->handle);// Make sure to stop active sounds
 
             p->deleted = TRUE;
             }
@@ -1786,7 +1703,7 @@ DoUpdateSounds3D(void)
     short dist, angle;
 
     TVOC_INFO TmpVocArray[32];
-    int i;
+    int i, slots = min((int)SIZ(TmpVocArray), eng_snd_voice_count());
     static BOOL MoveSkip8 = 0;
 
     if (UsingMenus) return;
@@ -1825,8 +1742,8 @@ DoUpdateSounds3D(void)
         // Is the sound slated for death? Kill it, otherwise play it.
         if (p->flags & v3df_kill)
             {
-            if (FX_SoundActive(p->handle))
-                FX_StopSound(p->handle);// Make sure to stop active sounds
+            if (SndActive(p->handle))
+                SndStop(p->handle);// Make sure to stop active sounds
 
             //DSPRINTF(ds,"%d had v3df_kill.\n",p->num);
             //MONO_PRINT(ds);
@@ -1834,7 +1751,7 @@ DoUpdateSounds3D(void)
             }
         else
             {
-            if (!FX_SoundActive(p->handle) && !looping)
+            if (!SndActive(p->handle) && !looping)
                 {
                 if (p->flags & v3df_intermit)
                 {
@@ -1848,11 +1765,11 @@ DoUpdateSounds3D(void)
                     }
                 }
             else
-            if (FX_SoundActive(p->handle))
+            if (SndActive(p->handle))
                 {
                 if (p->flags & v3df_follow)
                     {
-                    dist = SoundDist(*p->x, *p->y, *p->z, p->vp->voc_distance);
+                    dist = SoundDist(*p->x, *p->y, *p->z, VOC_DISTANCE(p->vp));
                     angle = SoundAngle(*p->x, *p->y);
                     }
                 else
@@ -1860,7 +1777,7 @@ DoUpdateSounds3D(void)
                     if (p->fx == 0 && p->fy == 0 && p->fz == 0)
                         dist = 0;
                     else
-                        dist = SoundDist(p->fx, p->fy, p->fz, p->vp->voc_distance);
+                        dist = SoundDist(p->fx, p->fy, p->fz, VOC_DISTANCE(p->vp));
                     angle = SoundAngle(p->fx, p->fy);
                     }
 
@@ -1886,24 +1803,26 @@ DoUpdateSounds3D(void)
                             }
                         }
 
-                if (dist >= 255 && p->vp->voc_distance == DIST_NORMAL)
+                if (dist >= 255 && VOC_DISTANCE(p->vp) == DIST_NORMAL)
                     {
-                    FX_StopSound(p->handle);    // Make sure to stop active
+                    SndStop(p->handle);    // Make sure to stop active
                     // sounds
                     }
                 else
                     {
                     // Handle Panning Left and Right
                     if (!(p->flags & v3df_dontpan))
-                        FX_Pan3D(p->handle, angle, dist);
+                        SndPan3D(p->handle, angle, dist);
                     else
-                        FX_Pan3D(p->handle, 0, dist);
+                        SndPan3D(p->handle, 0, dist);
 
                     // Handle Doppler Effects
                     #define DOPPLERMAX  400
-                    if (!(p->flags & v3df_doppler) && FX_SoundActive(p->handle))
+                    if (!(p->flags & v3df_doppler) && SndActive(p->handle))
                         {
-                        pitch -= (dist - p->doplr_delta);
+                        // b64: this voice's shift (the original summed the
+                        // shifts of every voice of the pass, sw-audio.md 3.6)
+                        pitch = -(dist - p->doplr_delta);
 
                         if (p->vp->pitch_lo != 0 && p->vp->pitch_hi != 0)
                             {
@@ -1923,20 +1842,20 @@ DoUpdateSounds3D(void)
 
                         p->doplr_delta = dist;  // Save new distance to
                         // struct
-                        FX_SetPitch(p->handle, pitch);
+                        eng_snd_voice_pitch(p->handle, SndPitch(pitch));
                         }
                     }
                 }
-            else if (!FX_SoundActive(p->handle) && looping)
+            else if (!SndActive(p->handle) && looping)
                 {
                 if (p->flags & v3df_follow)
                     {
-                    dist = SoundDist(*p->x, *p->y, *p->z, p->vp->voc_distance);
+                    dist = SoundDist(*p->x, *p->y, *p->z, VOC_DISTANCE(p->vp));
                     angle = SoundAngle(*p->x, *p->y);
                     }
                 else
                     {
-                    dist = SoundDist(p->fx, p->fy, p->fz, p->vp->voc_distance);
+                    dist = SoundDist(p->fx, p->fy, p->fz, VOC_DISTANCE(p->vp));
                     angle = SoundAngle(p->fx, p->fy);
                     }
 
@@ -1947,7 +1866,7 @@ DoUpdateSounds3D(void)
                 //if (FX_SoundsPlaying() < NumVoices && dist <= 255)
                 if (dist <= 255)
                     {
-                        for(i=0; i<min((int)SIZ(TmpVocArray), NumVoices); i++)
+                        for(i=0; i<slots; i++)
                         {
                             if(p->priority >= TmpVocArray[i].priority)
                             {
@@ -1962,7 +1881,7 @@ DoUpdateSounds3D(void)
                             }
                         }
                     }
-                }                       // !FX_SoundActive
+                }                       // !SndActive
             }                           // if(p->flags & v3df_kill)
 
         p = p->next;
@@ -1975,10 +1894,8 @@ DoUpdateSounds3D(void)
     // Only update these sounds 5x per second!  Woo hoo!, aren't we optimized now?
     //if(MoveSkip8==0)
     //    {
-        for(i=0; i<min((int)SIZ(TmpVocArray), NumVoices); i++)
+        for(i=0; i<slots; i++)
             {
-            int handle; (void)handle;
-
             p = TmpVocArray[i].p;
 
             //if (FX_SoundsPlaying() >= NumVoices || !p) break;
@@ -1986,23 +1903,21 @@ DoUpdateSounds3D(void)
 
             ASSERT(p->num >= 0 && p->num < DIGI_MAX);
 
+            // b64: the original ended the program on a looping record without
+            // an owner here; sound decides nothing (R3): the record goes
+            if (p->owner == -1)
+                {
+                p->deleted = TRUE;
+                continue;
+                }
+
             if (p->flags & v3df_follow)
                 {
-                if(p->owner == -1)
-                    {
-                    int enumber;
-                    enumber = p->num;
-                    TerminateGame();
-                    printf("Owner == -1 on looping sound with follow flag set!\n");
-                    printf("p->num = %d\n",enumber);
-                    exit(0);
-                    }
-
                 Use_SoundSpriteNum = TRUE;
                 SoundSpriteNum = p->owner;
 
-                handle = PlaySound(p->num, p->x, p->y, p->z, p->flags);
-                //if(handle >= 0 || TEST(p->flags,v3df_ambient)) // After a valid PlaySound, it's ok to use voc3dend
+                SndPlay(p->num, p->x, p->y, p->z, p->flags);
+                if (SndInserted) // After a valid PlaySound, it's ok to use voc3dend
                     voc3dend->owner = p->owner; // Transfer the owner
                 p->deleted = TRUE;
 
@@ -2012,21 +1927,11 @@ DoUpdateSounds3D(void)
                 //MONO_PRINT("TmpVocArray playing a follow sound");
                 } else
                 {
-                if(p->owner == -1)
-                    {
-                    int enumber;
-                    enumber = p->num;
-                    TerminateGame();
-                    printf("Owner == -1 on looping sound, no follow flag.\n");
-                    printf("p->num = %d\n",enumber);
-                    exit(0);
-                    }
-
                 Use_SoundSpriteNum = TRUE;
                 SoundSpriteNum = p->owner;
 
-                handle = PlaySound(p->num, &p->fx, &p->fy, &p->fz, p->flags);
-                //if(handle >= 0 || TEST(p->flags,v3df_ambient))
+                SndPlay(p->num, &p->fx, &p->fy, &p->fz, p->flags);
+                if (SndInserted)
                     voc3dend->owner = p->owner; // Transfer the owner
                 p->deleted = TRUE;
 
@@ -2045,7 +1950,7 @@ DoUpdateSounds3D(void)
 //////////////////////////////////////////////////
 // Terminate the sounds list
 //////////////////////////////////////////////////
-void
+UNIT_CODE(gstart) void
 Terminate3DSounds(void)
     {
     VOC3D_INFOp vp;
@@ -2054,13 +1959,73 @@ Terminate3DSounds(void)
 
     while (vp)
         {
-        FX_StopSound(vp->handle);       // Make sure to stop active sounds
+        SndStop(vp->handle);            // Make sure to stop active sounds
         vp->deleted = TRUE;
         vp = vp->next;
         }
 
     Delete3DSounds();                   // Now delete all remaining sounds
     ClearSoundLocks();
+    }
+
+//////////////////////////////////////////////////
+// b64: the sound of a map start, a load and a level end (InitRunLevel's
+// song and ambient sounds, the level end's StopSound; sw-audio.md 4, 6).
+// A map start or a load leaves its request for the next game tick: a save
+// rebuilds its base (a map start) and loads the running state back over it
+// (game_load), which must not restart the music, so a load keeps the
+// level's track when it already plays.
+//////////////////////////////////////////////////
+enum { SND_PENDING_NONE, SND_PENDING_START, SND_PENDING_LOAD };
+static int SndPending;
+
+void
+SwSoundMapStart(void)
+    {
+    SndPending = SND_PENDING_START;
+    SndLevelEnded = FALSE;
+    }
+
+void
+SwSoundLoaded(void)
+    {
+    SndPending = SND_PENDING_LOAD;
+    SndLevelEnded = FALSE;
+    }
+
+// Before a game tick: the pending start's song (level slot 0, a map outside
+// the table: one of slots 4-13's tracks, drawn from the sound layer's
+// generator, as the original's draw had no effect) and ambient sounds.
+void
+SwSoundTick(void)
+    {
+    BOOL start = SndPending == SND_PENDING_START;
+
+    if (SndPending == SND_PENDING_NONE)
+        return;
+    SndPending = SND_PENDING_NONE;
+    if (start || Level != 0 || !eng_snd_music_playing())
+        PlaySong(NULL, Level == 0 ? RedBookSong[4 + SndRandomRange(10)] : RedBookSong[Level], TRUE, start);
+    if (gs.Ambient)
+        StartAmbientSound();
+    }
+
+// After a game tick: the tick that finished the level stops the effects and
+// plays the level end's track 3; before a boss's cutscene the music stops
+// too (7.1; the cutscene's last frame starts track 3, swcut.c).
+void
+SwSoundLevelEnd(void)
+    {
+    extern BOOL ExitLevel, FinishedLevel, FinishAnim;
+
+    if (!ExitLevel || !FinishedLevel || SndLevelEnded)
+        return;
+    SndLevelEnded = TRUE;
+    StopFX();
+    if (FinishAnim)
+        StopSong();
+    else
+        PlaySong(NULL, 3, TRUE, TRUE);
     }
 
 void
@@ -2073,9 +2038,9 @@ DumpSounds(void)
     while (vp)
         {
         if (TEST(vp->flags,v3df_ambient))
-            sprintf(ds,"vp->num=%d, vp->owner=%d, vp->vp->lock=%d",ambarray[vp->num].diginame,vp->owner,vp->vp->lock);
+            sprintf(ds,"vp->num=%d, vp->owner=%d",ambarray[vp->num].diginame,vp->owner);
         else
-            sprintf(ds,"vp->num=%d, vp->owner=%d, vp->vp->lock=%d",vp->num,vp->owner,vp->vp->lock);
+            sprintf(ds,"vp->num=%d, vp->owner=%d",vp->num,vp->owner);
         DebugWriteString(ds);
         if (vp->owner >= 0)
             {
@@ -2102,7 +2067,9 @@ Set3DSoundOwner(short spritenum)
 //  ASSERT(p->handle != -1); // Check for bogus sounds
 
     p = voc3dend;
-    if (!p) return;
+    // b64: only the record of the PlaySound just made (none when it was refused
+    // before the list: the original took the list's last record then)
+    if (!p || !SndInserted) return;
 
     // Queue up sounds with ambient flag even if they didn't play right away!
     if(p->handle != -1 || TEST(p->flags,v3df_ambient))

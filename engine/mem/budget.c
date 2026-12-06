@@ -8,13 +8,70 @@
 #include "engine/core/log.h"
 #define BOOT_CARD_BYTES ((uint32_t)B64_WIDTH*B64_HEIGHT*2u)
 static b64_mem_stats_t pools[] = {
-#define B64_POOL(id, kib, kind) {#id, B64_##kind, NULL, kib * 1024u, 0, 0},
+#define B64_POOL(id, kib, kind) {#id, B64_##kind == B64_PAK ? B64_CARVE : B64_##kind, NULL, kib * 1024u, 0, 0},
+#include B64_POOLS_DEF
+#undef B64_POOL
+};
+/* The table's PAK rows (CARVE rows placed by mem_boot_carve_pak). */
+static const uint8_t pak_row[] = {
+#define B64_POOL(id, kib, kind) B64_##kind == B64_PAK,
 #include B64_POOLS_DEF
 #undef B64_POOL
 };
 static int booted;
 static void *boot_card_borrow;
 static uint8_t library_owned[B64_MEM_COUNT];
+#ifdef B64_POOLS_STOCK_DEF
+/* The stock table (include/b64/mem.h B64_POOLS_STOCK_DEF): the same rows
+ * in the same order and kinds (a PAK row a CARVE row), no PAK rows, and
+ * the rows other code sizes at compile time (B64_BYTES_*) equal. */
+enum {
+#define B64_POOL(id, kib, kind) STOCK_MEM_##id,
+#include B64_POOLS_STOCK_DEF
+#undef B64_POOL
+ STOCK_COUNT
+};
+enum {
+#define B64_POOL(id, kib, kind) TABLE_KIND_##id = B64_##kind == B64_PAK ? B64_CARVE : B64_##kind,
+#include B64_POOLS_DEF
+#undef B64_POOL
+ TABLE_KIND_END
+};
+enum {
+#define B64_POOL(id, kib, kind) STOCK_BYTES_##id = kib * 1024u,
+#include B64_POOLS_STOCK_DEF
+#undef B64_POOL
+ STOCK_BYTES_END
+};
+#define B64_POOL(id, kib, kind) _Static_assert((int)STOCK_MEM_##id==(int)B64_MEM_##id && (int)B64_##kind==(int)TABLE_KIND_##id, \
+                                               "stock pool table row " #id);
+#include B64_POOLS_STOCK_DEF
+#undef B64_POOL
+#define SAME(id) ((uint32_t)STOCK_BYTES_##id==(uint32_t)B64_BYTES_##id)
+_Static_assert((int)STOCK_COUNT==(int)B64_MEM_COUNT && SAME(stack) && SAME(code) && SAME(gpu) && SAME(audio) && SAME(libheap),
+               "stock pool table rows");
+#undef SAME
+static const uint32_t stock_budget[]={
+#define B64_POOL(id, kib, kind) kib * 1024u,
+#include B64_POOLS_STOCK_DEF
+#undef B64_POOL
+};
+static int pak_table=B64_PAK_BYTES!=0u,selected;
+void mem_select(int pak)
+{
+ int i;
+ if(booted || selected++)sys_error("memory: pool table chosen twice or after the carve");
+ pak_table=pak!=0;
+ if(!pak)for(i=0;i<B64_MEM_COUNT;++i)pools[i].budget=stock_budget[i];
+}
+int mem_pak(void) { return pak_table; }
+#define PAK_TABLE pak_table
+#else
+#define PAK_TABLE 1
+#endif
+/* A CARVE row of the stock carve (no PAK rows in the boot's table: every
+ * CARVE row). */
+#define LOW_CARVE(i) (pools[i].kind==B64_CARVE && !(B64_PAK_BYTES && PAK_TABLE && pak_row[i]))
 static b64_mem_stats_t *get(int id)
 {
  if(id<0 || id>=B64_MEM_COUNT)sys_error("memory: invalid pool %d",id);
@@ -25,7 +82,7 @@ int mem_is_booted(void) { return booted; }
 uint32_t mem_carve_bytes(void)
 {
  uint32_t bytes=0; int i;
- for(i=0;i<B64_MEM_COUNT;++i)if(pools[i].kind==B64_CARVE)bytes+=pools[i].budget;
+ for(i=0;i<B64_MEM_COUNT;++i)if(LOW_CARVE(i))bytes+=pools[i].budget;
  return bytes;
 }
 void mem_boot_carve(void *region,uint32_t capacity)
@@ -34,14 +91,32 @@ void mem_boot_carve(void *region,uint32_t capacity)
  if(booted)sys_error("memory: duplicate mem_boot_carve");
  if(!region || (cursor & 4095u))sys_error("memory: carve region alignment");
  /* Fail before publishing anything, naming the first row that does not fit. */
- for(i=0;i<B64_MEM_COUNT;++i)if(pools[i].kind==B64_CARVE) {
+ for(i=0;i<B64_MEM_COUNT;++i)if(LOW_CARVE(i)) {
   if(pools[i].budget>left)sys_error("pool %s overflow during carve",pools[i].name);
   left-=pools[i].budget;
  }
- for(i=0;i<B64_MEM_COUNT;++i)if(pools[i].kind==B64_CARVE) {
+ for(i=0;i<B64_MEM_COUNT;++i)if(LOW_CARVE(i)) {
   pools[i].base=(uint8_t *)cursor; cursor+=pools[i].budget;
  }
  booted=1;
+}
+void mem_boot_carve_pak(const mem_region_t *region,unsigned count)
+{
+ uintptr_t at[4]; uint32_t left[4]; uint8_t *base[B64_MEM_COUNT]; unsigned r; int i;
+ if(!B64_PAK_BYTES || !PAK_TABLE)return;
+ if(!booted || !count || count>4u)sys_error("memory: invalid Pak carve");
+ for(r=0;r<count;++r) {
+  at[r]=(uintptr_t)region[r].base; left[r]=region[r].bytes;
+  if(!at[r] || (at[r]&4095u))sys_error("memory: Pak carve region alignment");
+ }
+ /* Fail before publishing anything, naming the first row that does not fit. */
+ for(i=0;i<B64_MEM_COUNT;++i)if(pak_row[i]) {
+  if(pools[i].base)sys_error("memory: duplicate mem_boot_carve_pak");
+  for(r=0;r<count && pools[i].budget>left[r];++r) {}
+  if(r==count)sys_error("pool %s overflow during Pak carve",pools[i].name);
+  base[i]=(uint8_t *)at[r]; at[r]+=pools[i].budget; left[r]-=pools[i].budget;
+ }
+ for(i=0;i<B64_MEM_COUNT;++i)if(pak_row[i])pools[i].base=base[i];
 }
 void mem_fixed(int id,void *base,uint32_t bytes)
 {
@@ -98,6 +173,9 @@ void *mem_borrow_boot_card(void)
 void b64_mem_log(void)
 {
  int i;
+#ifdef B64_POOLS_STOCK_DEF
+ log_printf("memory: pool table %s\n",pak_table ? "expansion-pak" : "stock");
+#endif
  for(i=0;i<B64_MEM_COUNT;++i) {
   b64_mem_stats_t *p=&pools[i];
   log_printf("pool: %s base=%08lx size=%lu used=%lu peak=%lu kind=%u\n",p->name,(unsigned long)(uintptr_t)p->base,(unsigned long)p->budget,(unsigned long)p->used,(unsigned long)p->peak,p->kind);

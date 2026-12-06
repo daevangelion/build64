@@ -241,7 +241,7 @@ int main(int argc,char **argv)
   /* The host's loop: a fixed number of ticks per render; a front-end
    * scene playing online (JOIN SERVER, the server browser) runs on the
    * clock, receiving every pass, as the host's does. */
-  while(tick<route.ticks) {
+  while(!b64_scene_ended()) {
    uint32_t due=batch<b64_scene_batch() ? batch : b64_scene_batch(),flags=0;
    events();
    if(b64_front_pass())while(!b64_pace_due(&pace,sys_time_us(),1)) { (void)b64_front_pass(); SDL_Delay(1); }
@@ -287,7 +287,7 @@ int main(int argc,char **argv)
   if(online)online_frac();
   draw(&pace,tick,0);
   if(flags&B64_SCENE_RESTART)b64_pace_restart(&pace,sys_time_us());
-  if(tick==route.ticks && !b64_route_endless(&route,0)) {
+  if(b64_scene_ended() && !b64_route_endless(&route,0)) {
    b64_pace_report(&pace,sys_time_us());
    log_printf("scene: ticks=%lu state=%08lx\n",(unsigned long)tick,(unsigned long)b64_state_hash(b64_eng_state()));
    b64_snd_report(); log_flush(); sys_quit(0);

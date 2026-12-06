@@ -208,7 +208,7 @@ STATEp sg_SkullExplode[] =
     };
 
 
-int
+UNIT_CODE(ai_skull) int
 SetupSkull(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -259,7 +259,7 @@ SetupSkull(short SpriteNum)
     return(0);
 }
 
-int
+UNIT_CODE(ai_skull) int
 DoSkullMove(SHORT SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -276,7 +276,7 @@ DoSkullMove(SHORT SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_skull) int
 DoSkullBeginDeath(SHORT SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -364,7 +364,7 @@ DoSkullBeginDeath(SHORT SpriteNum)
     }
 
 
-int DoSkullJump(short SpriteNum)
+UNIT_CODE(ai_skull) int DoSkullJump(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -429,7 +429,7 @@ int DoSkullJump(short SpriteNum)
     return(0);
 }
 
-int DoSkullBob(short SpriteNum)
+UNIT_CODE(ai_skull) int DoSkullBob(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -444,7 +444,7 @@ int DoSkullBob(short SpriteNum)
     return(0);
 }
 
-int DoSkullSpawnShrap(short SpriteNum)
+UNIT_CODE(ai_skull) int DoSkullSpawnShrap(short SpriteNum)
     {
     extern int SpawnShrap(short, short);
 
@@ -454,7 +454,7 @@ int DoSkullSpawnShrap(short SpriteNum)
     return(0);
     }
 
-int DoSkullWait(short SpriteNum)
+UNIT_CODE(ai_skull) int DoSkullWait(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -628,7 +628,7 @@ STATEp sg_BettyExplode[] =
     };
 
 
-int
+UNIT_CODE(ai_skull) int
 SetupBetty(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -696,7 +696,7 @@ DoBettyMove(SHORT SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_skull) int
 DoBettyBeginDeath(SHORT SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -779,7 +779,7 @@ DoBettyBeginDeath(SHORT SpriteNum)
     }
 
 
-int DoBettyJump(short SpriteNum)
+UNIT_CODE(ai_skull) int DoBettyJump(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -866,7 +866,7 @@ int DoBettySpawnShrap(short SpriteNum)
     return(0);
     }
 
-int DoBettyWait(short SpriteNum)
+UNIT_CODE(ai_skull) int DoBettyWait(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -920,7 +920,7 @@ int DoBettyWait(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_skull_code[] = {
+static const saveable_code saveable_skull_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupSkull),
 	SAVE_CODE(DoSkullMove),
 	SAVE_CODE(DoSkullBeginDeath),
@@ -934,11 +934,10 @@ static saveable_code saveable_skull_code[] = {
 	SAVE_CODE(DoBettyBeginDeath),
 	SAVE_CODE(DoBettyJump),
 	SAVE_CODE(DoBettyBob),
-	SAVE_CODE(DoBettySpawnShrap),
 	SAVE_CODE(DoBettyWait),
 };
 
-static saveable_data saveable_skull_data[] = {
+static const saveable_data saveable_skull_data[] SAVEABLE_RODATA = {
 	SAVE_DATA(s_SkullWait),
 	SAVE_DATA(sg_SkullWait),
 
@@ -949,7 +948,6 @@ static saveable_data saveable_skull_data[] = {
 	SAVE_DATA(s_SkullJump),
 	SAVE_DATA(sg_SkullJump),
 	SAVE_DATA(s_SkullExplode),
-	SAVE_DATA(sg_SkullExplode),
 	SAVE_DATA(s_BettyWait),
 	SAVE_DATA(sg_BettyWait),
 
@@ -958,10 +956,9 @@ static saveable_data saveable_skull_data[] = {
 	SAVE_DATA(s_BettyJump),
 	SAVE_DATA(sg_BettyJump),
 	SAVE_DATA(s_BettyExplode),
-	SAVE_DATA(sg_BettyExplode),
 };
 
-saveable_module saveable_skull = {
+const saveable_module saveable_skull SAVEABLE_RODATA = {
 	// code
 	saveable_skull_code,
 	SIZ(saveable_skull_code),

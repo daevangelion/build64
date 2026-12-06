@@ -154,6 +154,20 @@ enum {
 };
 void build_set_spritelists(int discipline);
 
+/* Engine-call variant (docs/specs/sw-sim.md 3.6), with the rules of
+ * build_set_spritelists: once at start-up, before the first map is bound;
+ * fatal when changed with a map bound. BUILD_VARIANT_SW changes exactly:
+ * clipmove returns its object code as a signed 16-bit value (a wall w
+ * gives w - 32768, a sprite i gives i - 16384), on its reversal exit
+ * searches the sector with updatesector from the start sector, and keeps
+ * 1,024 clip lines; the sector work lists of the collision functions take
+ * every sector of the map (no 512 cap); neartag follows sw-sim.md 3.5;
+ * alignment-48 sprites are ordinary input of hitscan, clipmove and
+ * getzrange (never considered, not counted as domain faults); insertsprite
+ * on a full sprite pool is a fatal error naming the pool (Blood: -1). */
+enum { BUILD_VARIANT_BLOOD = 0, BUILD_VARIANT_SW = 1 };
+void build_set_variant(int variant);
+
 typedef struct {
  int32_t numsectors;
  int32_t numwalls;
@@ -212,6 +226,11 @@ int32_t deletesprite(int16_t spritenum);
 int32_t changespritesect(int16_t spritenum, int16_t newsectnum);
 int32_t changespritestat(int16_t spritenum, int16_t newstatnum);
 int32_t setsprite(int16_t spritenum, const vec3_t *newpos);
+/* setsprite with the sector searched by updatesectorz(x, y, z) from the
+ * sprite's current sector (docs/specs/sw-sim.md 3.2): the position is
+ * written first and stays when no sector is found (-1, lists unchanged);
+ * a different sector moves the sprite with changespritesect. 0 otherwise. */
+int32_t setspritez(int16_t spritenum, int32_t x, int32_t y, int32_t z);
 /* Passive statuses (engine/world/sprites.c). The game declares that no
  * sprite whose statnum is `statnum` has CSTAT_SPRITE_BLOCK or
  * CSTAT_SPRITE_BLOCK_HITSCAN set at any engine call: it clears those bits

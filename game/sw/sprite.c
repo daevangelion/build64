@@ -31,6 +31,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "names2.h"
 #include "panel.h"
 #include "game.h"
+#include "swentry.h"
 #include "tags.h"
 #include "ai.h"
 #include "warp.h"
@@ -75,7 +76,7 @@ void PreCacheRange(short, short);
 */
 
 TRACK Track[MAX_TRACKS];
-SECTOR_OBJECT SectorObject[MAX_SECTOR_OBJECTS];
+SECTOR_OBJECTp SectorObject; // b64: MAX_SECTOR_OBJECTS records in the game state row (swmem.c)
 
 int DirArr[] = {NORTH, NE, EAST, SE, SOUTH, SW, WEST, NW, NORTH, NE, EAST, SE, SOUTH, SW, WEST, NW};
 
@@ -589,6 +590,7 @@ KillSprite(SHORT SpriteNum)
     short i,nexti;
     unsigned stat;
     short statnum,sectnum;
+    BOOL light;
     //extern short Zombies;
 
     ASSERT(!Prediction);
@@ -601,6 +603,9 @@ KillSprite(SHORT SpriteNum)
     DeleteNoFollowSoundOwner(SpriteNum);
     //////////////////////////////////////////////
 
+    // b64: a light's record (light.h) holds the wall shades its USER had
+    light = KillLight(SpriteNum);
+
     if (u)
     {
     PLAYERp pp;
@@ -608,7 +613,8 @@ KillSprite(SHORT SpriteNum)
 
     if (u->WallShade)
         {
-        FreeMem(u->WallShade);
+        if (!light)
+            FreeMem(u->WallShade);
         u->WallShade = NULL;
         }
 
@@ -757,6 +763,14 @@ KillSprite(SHORT SpriteNum)
 
     FreeMem(User[SpriteNum]);
     User[SpriteNum] = 0;
+    }
+    else if (light)
+    {
+    // what the light's USER made KillSprite do (its other members change nothing here)
+    AnimDelete(&sp->z);
+    stopinterpolation(&sp->x);
+    stopinterpolation(&sp->y);
+    stopinterpolation(&sp->z);
     }
 
     deletesprite(SpriteNum);
@@ -983,7 +997,7 @@ PicAnimOff(short picnum)
     SW_PICANM_CLEAR_TYPE(picnum);
     }
 
-BOOL
+UNIT_CODE(gspawn) BOOL
 IconSpawn(SPRITEp sp)
     {
     // if multi item and not a modem game
@@ -1088,7 +1102,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupCoolie(SpriteNum);
+            SW_ENTRY(SetupCoolie)(SpriteNum);
 
             break;
             }
@@ -1107,7 +1121,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupNinja(SpriteNum);
+            SW_ENTRY(SetupNinja)(SpriteNum);
 
             break;
             }
@@ -1125,7 +1139,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupGoro(SpriteNum);
+            SW_ENTRY(SetupGoro)(SpriteNum);
             break;
             }
 
@@ -1143,7 +1157,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupCoolg(SpriteNum);
+            SW_ENTRY(SetupCoolg)(SpriteNum);
             break;
             }
 
@@ -1160,7 +1174,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupEel(SpriteNum);
+            SW_ENTRY(SetupEel)(SpriteNum);
             break;
             }
 
@@ -1177,7 +1191,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupSumo(SpriteNum);
+            SW_ENTRY(SetupSumo)(SpriteNum);
 
             break;
             }
@@ -1195,7 +1209,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupZilla(SpriteNum);
+            SW_ENTRY(SetupZilla)(SpriteNum);
 
             break;
             }
@@ -1213,7 +1227,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupToiletGirl(SpriteNum);
+            SW_ENTRY(SetupToiletGirl)(SpriteNum);
 
             break;
             }
@@ -1231,7 +1245,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupWashGirl(SpriteNum);
+            SW_ENTRY(SetupWashGirl)(SpriteNum);
 
             break;
             }
@@ -1249,7 +1263,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupCarGirl(SpriteNum);
+            SW_ENTRY(SetupCarGirl)(SpriteNum);
 
             break;
             }
@@ -1267,7 +1281,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupMechanicGirl(SpriteNum);
+            SW_ENTRY(SetupMechanicGirl)(SpriteNum);
 
             break;
             }
@@ -1285,7 +1299,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupSailorGirl(SpriteNum);
+            SW_ENTRY(SetupSailorGirl)(SpriteNum);
 
             break;
             }
@@ -1303,7 +1317,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupPruneGirl(SpriteNum);
+            SW_ENTRY(SetupPruneGirl)(SpriteNum);
 
             break;
             }
@@ -1314,7 +1328,7 @@ ActorSpawn(SPRITEp sp)
 
             //PreCacheTrash();
             PicAnimOff(sp->picnum);
-            SetupTrashCan(SpriteNum);
+            SW_ENTRY(SetupTrashCan)(SpriteNum);
 
             break;
             }
@@ -1332,7 +1346,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupBunny(SpriteNum);
+            SW_ENTRY(SetupBunny)(SpriteNum);
             break;
             }
 
@@ -1349,7 +1363,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupRipper(SpriteNum);
+            SW_ENTRY(SetupRipper)(SpriteNum);
             break;
             }
 
@@ -1366,7 +1380,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupRipper2(SpriteNum);
+            SW_ENTRY(SetupRipper2)(SpriteNum);
             break;
             }
 
@@ -1383,7 +1397,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupSerp(SpriteNum);
+            SW_ENTRY(SetupSerp)(SpriteNum);
             break;
             }
 
@@ -1398,7 +1412,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupLava(SpriteNum);
+            SW_ENTRY(SetupLava)(SpriteNum);
             break;
             }
 
@@ -1415,7 +1429,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupSkel(SpriteNum);
+            SW_ENTRY(SetupSkel)(SpriteNum);
             break;
             }
 
@@ -1432,7 +1446,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupHornet(SpriteNum);
+            SW_ENTRY(SetupHornet)(SpriteNum);
             break;
             }
 
@@ -1449,7 +1463,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupSkull(SpriteNum);
+            SW_ENTRY(SetupSkull)(SpriteNum);
             break;
             }
 
@@ -1466,7 +1480,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupBetty(SpriteNum);
+            SW_ENTRY(SetupBetty)(SpriteNum);
             break;
             }
 
@@ -1476,7 +1490,7 @@ ActorSpawn(SPRITEp sp)
 
             //PreCachePachinko();
             PicAnimOff(sp->picnum);
-            SetupPachinkoLight(SpriteNum);
+            SW_ENTRY(SetupPachinkoLight)(SpriteNum);
             break;
             }
 
@@ -1486,7 +1500,7 @@ ActorSpawn(SPRITEp sp)
 
             //PreCachePachinko();
             PicAnimOff(sp->picnum);
-            SetupPachinko1(SpriteNum);
+            SW_ENTRY(SetupPachinko1)(SpriteNum);
             break;
             }
 
@@ -1496,7 +1510,7 @@ ActorSpawn(SPRITEp sp)
 
             //PreCachePachinko();
             PicAnimOff(sp->picnum);
-            SetupPachinko2(SpriteNum);
+            SW_ENTRY(SetupPachinko2)(SpriteNum);
             break;
             }
 
@@ -1506,7 +1520,7 @@ ActorSpawn(SPRITEp sp)
 
             //PreCachePachinko();
             PicAnimOff(sp->picnum);
-            SetupPachinko3(SpriteNum);
+            SW_ENTRY(SetupPachinko3)(SpriteNum);
             break;
             }
 
@@ -1516,7 +1530,7 @@ ActorSpawn(SPRITEp sp)
 
             //PreCachePachinko();
             PicAnimOff(sp->picnum);
-            SetupPachinko4(SpriteNum);
+            SW_ENTRY(SetupPachinko4)(SpriteNum);
             break;
             }
 
@@ -1531,7 +1545,7 @@ ActorSpawn(SPRITEp sp)
                 }
 
             PicAnimOff(sp->picnum);
-            SetupGirlNinja(SpriteNum);
+            SW_ENTRY(SetupGirlNinja)(SpriteNum);
 
             break;
             }
@@ -1560,26 +1574,14 @@ IconDefault(short SpriteNum)
     DoActorZrange(SpriteNum);
     }
 
-VOID PreMapCombineFloors(VOID)
+// b64: the map pack holds the sector groups already moved (the cook applies
+// the move, docs/specs/sw-cook.md 2); here map start only takes the markers
+// off status 0 and deletes them, in the original's order, and moves nothing.
+UNIT_CODE(gstart) VOID PreMapCombineFloors(VOID)
     {
     #define MAX_FLOORS 32
     SPRITEp sp;
-    int i, j, k;
     SHORT SpriteNum, NextSprite;
-    int base_offset;
-    int dx,dy;
-    short sectlist[MAXSECTORS];
-    short sectlistplc, sectlistend, dasect, startwall, endwall, nextsector;
-    short pnum;
-
-    typedef struct
-        {
-        SPRITEp offset;
-        }BOUND_LIST;
-
-    BOUND_LIST BoundList[MAX_FLOORS];
-
-    memset(BoundList, 0, MAX_FLOORS * sizeof(BOUND_LIST));
 
     TRAVERSE_SPRITE_STAT(headspritestat[0], SpriteNum, NextSprite)
         {
@@ -1591,75 +1593,8 @@ VOID PreMapCombineFloors(VOID)
         if (sp->hitag == BOUND_FLOOR_OFFSET || sp->hitag == BOUND_FLOOR_BASE_OFFSET)
             {
             ASSERT(sp->lotag < MAX_FLOORS);
-            BoundList[sp->lotag].offset = sp;
             change_sprite_stat(SpriteNum, STAT_FAF);
             }
-        }
-
-    for (i = base_offset = 0; i < MAX_FLOORS; i++)
-        {
-        // blank so continue
-        if (!BoundList[i].offset)
-            continue;
-
-        if (BoundList[i].offset->hitag == BOUND_FLOOR_BASE_OFFSET)
-            {
-            base_offset = i;
-            continue;
-            }
-
-        dx = BoundList[base_offset].offset->x - BoundList[i].offset->x;
-        dy = BoundList[base_offset].offset->y - BoundList[i].offset->y;
-
-        sectlist[0] = BoundList[i].offset->sectnum;
-        sectlistplc = 0; sectlistend = 1;
-        while (sectlistplc < sectlistend)
-            {
-            dasect = sectlist[sectlistplc++];
-
-            for(j=headspritesect[dasect];j>=0;j=nextspritesect[j])
-                {
-                sprite[j].x += dx;
-                sprite[j].y += dy;
-                }
-
-            startwall = sector[dasect].wallptr;
-            endwall = startwall + sector[dasect].wallnum;
-            for(j=startwall;j<endwall;j++)
-                {
-                   wall[j].x += dx;
-                   wall[j].y += dy;
-                   build_wall_moved(j); // b64: the sector queries' caches
-
-                   nextsector = wall[j].nextsector;
-                   if (nextsector < 0) continue;
-
-                   for(k=sectlistend-1;k>=0;k--)
-                       if (sectlist[k] == nextsector)
-                           break;
-                   if (k < 0)
-                       sectlist[sectlistend++] = nextsector;
-                }
-
-            }
-
-        TRAVERSE_CONNECT(pnum)
-            {
-            PLAYERp pp = &Player[pnum];
-            dasect = pp->cursectnum;
-            for(j=0;j<sectlistend;j++)
-                {
-                if (sectlist[j] == dasect)
-                    {
-                    pp->posx += dx;
-                    pp->posy += dy;
-                    pp->oposx = pp->oldposx = pp->posx;
-                    pp->oposy = pp->oldposy = pp->posy;
-                    break;
-                    }
-                }
-            }
-
         }
 
     // get rid of the sprites used
@@ -1722,7 +1657,7 @@ VOID TraverseSectors(short start_sect)
 #endif
 
 
-VOID
+UNIT_CODE(gspawn) VOID
 SpriteSetupPost(VOID)
     {
     SPRITEp ds;
@@ -1767,7 +1702,7 @@ SpriteSetupPost(VOID)
     }
 
 
-VOID
+UNIT_CODE(gspawn) VOID
 SpriteSetup(VOID)
     {
     SPRITEp sp;
@@ -1780,7 +1715,7 @@ SpriteSetup(VOID)
     PicAnimOff(PLAYER_NINJA_RUN_R0);
 
     // Clear Sprite Extension structure
-    memset(&SectUser[0], 0, sizeof(SectUser));
+    memset(&SectUser[0], 0, MAXSECTORS * sizeof(SectUser[0]));
 
     // Clear all extra bits - they are set by sprites
     for (i = 0; i < numsectors; i++)
@@ -1790,6 +1725,8 @@ SpriteSetup(VOID)
 
     // Call my little sprite setup routine first
     JS_SpriteSetup();
+
+    LightReserve(); // b64: room for the light records (light.h)
 
     TRAVERSE_SPRITE_STAT(headspritestat[0], SpriteNum, NextSprite)
     {
@@ -2046,7 +1983,6 @@ SpriteSetup(VOID)
 
             case PARALLAX_LEVEL:
                 {
-                pskybits = sp->lotag;
                 if(SP_TAG4(sp) > 2048)
                     parallaxyscale = SP_TAG4(sp);
                 KillSprite(SpriteNum);
@@ -2551,7 +2487,7 @@ SpriteSetup(VOID)
                 short w, startwall, endwall;
                 short wallcount;
                 CHARp wall_shade;
-                USERp u;
+                LIGHT_RECp lr;
 
                 LIGHT_Tics(sp) = 0;
 
@@ -2576,9 +2512,9 @@ SpriteSetup(VOID)
                         }
                     }
 
-                User[SpriteNum] = u = SpawnUser(SpriteNum, 0, NULL);
-                u->WallCount = wallcount;
-                wall_shade = u->WallShade = CallocMem(u->WallCount * sizeof(*u->WallShade), 1);
+                // b64: a light record, not a USER (light.h)
+                lr = SpawnLight(SpriteNum, wallcount);
+                wall_shade = lr->WallShade;
 
                 // save off original wall shades
                 for (w = startwall, wallcount = 0; w <= endwall; w++)
@@ -2595,7 +2531,7 @@ SpriteSetup(VOID)
                         }
                     }
 
-                u->spal = sp->pal;
+                lr->spal = sp->pal;
 
                 // DON'T USE COVER function
                 changespritestat(SpriteNum, STAT_LIGHTING);
@@ -2607,7 +2543,7 @@ SpriteSetup(VOID)
                 short w, startwall, endwall;
                 short wallcount;
                 CHARp wall_shade;
-                USERp u;
+                LIGHT_RECp lr;
 
                 LIGHT_Tics(sp) = 0;
 
@@ -2631,9 +2567,9 @@ SpriteSetup(VOID)
 
                 // !LIGHT
                 // make an wall_shade array and put it in User
-                User[SpriteNum] = u = SpawnUser(SpriteNum, 0, NULL);
-                u->WallCount = wallcount;
-                wall_shade = u->WallShade = CallocMem(u->WallCount * sizeof(*u->WallShade), 1);
+                // b64: a light record, not a USER (light.h)
+                lr = SpawnLight(SpriteNum, wallcount);
+                wall_shade = lr->WallShade;
 
                 // save off original wall shades
                 for (w = startwall, wallcount = 0; w <= endwall; w++)
@@ -4143,19 +4079,19 @@ int SpawnItemsMatch(short match)
         switch (SP_TAG3(sip))
             {
             case 90:
-                SpriteNum = BunnyHatch2(si);
+                SpriteNum = SW_ENTRY(BunnyHatch2)(si);
                 sp = &sprite[SpriteNum];
                 User[SpriteNum]->spal = sp->pal = PALETTE_PLAYER8; // Boy
                 sp->ang = sip->ang;
                 break;
             case 91:
-                SpriteNum = BunnyHatch2(si);
+                SpriteNum = SW_ENTRY(BunnyHatch2)(si);
                 sp = &sprite[SpriteNum];
                 User[SpriteNum]->spal = sp->pal = PALETTE_PLAYER0; // Girl
                 sp->ang = sip->ang;
                 break;
             case 92:
-                SpriteNum = BunnyHatch2(si);
+                SpriteNum = SW_ENTRY(BunnyHatch2)(si);
                 sp = &sprite[SpriteNum];
                 sp->ang = sip->ang;
                 break;
@@ -4752,9 +4688,9 @@ getzrangepoint(int x, int y, int z, short sectnum,
         // These points will already have (x,y) subtracted from them
         cosang = sintable[NORM_ANGLE(spr->ang + 512)];
         sinang = sintable[spr->ang];
-        xspan = tilesizx[tilenum];
+        xspan = tilesiz[tilenum].x;
         dax = ((xspan >> 1) + xoff) * spr->xrepeat;
-        yspan = tilesizy[tilenum];
+        yspan = tilesiz[tilenum].y;
         day = ((yspan >> 1) + yoff) * spr->yrepeat;
         x1 = spr->x + dmulscale16(sinang, dax, cosang, day) - x;
         y1 = spr->y + dmulscale16(sinang, day, -cosang, dax) - y;
@@ -6357,8 +6293,8 @@ DoGet(short SpriteNum)
 
                 select = RANDOM_P2(4 << 8) >> 8;    // Not allowed to get
                                                     // last two items.
-                MNU_MeasureString(SpellName[sp->lotag], &w, &h);
-                PutStringTimer(pp, TEXT_TEST_COL(w), TEXT_SPELL_INFO_LINE, SpellName[sp->lotag], TEXT_TEST_TIME);
+                // b64: the engine's message line (G11)
+                eng_msg_to((int32_t)(pp - Player), SpellName[sp->lotag], 0, 0);
                 if (pp == Player+myconnectindex)
                     PlaySound(DIGI_ITEM, &sp->x, &sp->y, &sp->z, v3df_dontpan);
                 KillGet(SpriteNum);
@@ -7585,14 +7521,10 @@ int push_check(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_sprite_code[] = {
+static const saveable_code saveable_sprite_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(DoActorZrange),
 	SAVE_CODE(DoActorGlobZ),
-	SAVE_CODE(DoStayOnFloor),
 	SAVE_CODE(DoGrating),
-	SAVE_CODE(SpearOnFloor),
-	SAVE_CODE(SpearOnCeiling),
-	SAVE_CODE(DoKey),
 	SAVE_CODE(DoCoin),
 	SAVE_CODE(KillGet),
 	SAVE_CODE(KillGetAmmo),
@@ -7602,18 +7534,11 @@ static saveable_code saveable_sprite_code[] = {
 	SAVE_CODE(SetEnemyActive),
 	SAVE_CODE(SetEnemyInactive),
 	SAVE_CODE(ProcessActiveVars),
-	SAVE_CODE(StateControl),
 	SAVE_CODE(SpriteControl),
 };
 
-static saveable_data saveable_sprite_data[] = {
-	SAVE_DATA(Track),
-	SAVE_DATA(SectorObject),
+static const saveable_data saveable_sprite_data[] SAVEABLE_RODATA = {
 
-	SAVE_DATA(s_DebrisNinja),
-	SAVE_DATA(s_DebrisRat),
-	SAVE_DATA(s_DebrisCrab),
-	SAVE_DATA(s_DebrisStarFish),
 	SAVE_DATA(s_RepairKit),
 	SAVE_DATA(s_GoldSkelKey),
 	SAVE_DATA(s_BlueKey),
@@ -7634,16 +7559,10 @@ static saveable_data saveable_sprite_data[] = {
 	SAVE_DATA(s_YellowKey),
 	SAVE_DATA(s_Key),
 	/*
-	SAVE_DATA(s_BlueKeyStatue),
-	SAVE_DATA(s_RedKeyStatue),
-	SAVE_DATA(s_GreenKeyStatue),
-	SAVE_DATA(s_YellowKeyStatue),
-	SAVE_DATA(s_KeyStatue),
 	*/
 	SAVE_DATA(s_RedCoin),
 	SAVE_DATA(s_YellowCoin),
 	SAVE_DATA(s_GreenCoin),
-	SAVE_DATA(s_FireFly),
 	SAVE_DATA(s_IconStar),
 	SAVE_DATA(s_IconUzi),
 	SAVE_DATA(s_IconLgUziAmmo),
@@ -7664,7 +7583,6 @@ static saveable_data saveable_sprite_data[] = {
 	SAVE_DATA(s_IconMicroBattery),
 	SAVE_DATA(s_IconRailGun),
 	SAVE_DATA(s_IconRailAmmo),
-	SAVE_DATA(s_IconElectro),
 	SAVE_DATA(s_IconSpell),
 	SAVE_DATA(s_IconArmor),
 	SAVE_DATA(s_IconMedkit),
@@ -7682,7 +7600,7 @@ static saveable_data saveable_sprite_data[] = {
 	SAVE_DATA(s_IconFlag),
 };
 
-saveable_module saveable_sprite = {
+const saveable_module saveable_sprite SAVEABLE_RODATA = {
 	// code
 	saveable_sprite_code,
 	SIZ(saveable_sprite_code),

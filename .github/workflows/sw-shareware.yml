@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: MIT
+# The Shadow Warrior shareware cart ROM (docs/BUILDING.md): pinned toolchain
+# and SDK, the shareware from its public archive, the one-command builder.
+# The ROM is published only inside a zip with the unmodified archive and the
+# shareware's terms; release assets on main pushes (rolling prerelease
+# sw-shareware-latest, apart from Blood's shareware-latest) and v* tags
+# (release <tag>-sw-shareware).
+#
+# Published on the user's licence decision (docs/formats/src-sw-shareware.md
+# 3). The palette swaps are the game's own tables, made from the archive's
+# SW.GRP by tools/build.py (make sw-derived).
+name: sw-shareware
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LIBDRAGON_REV: 87ae4713d92227df32d9fee8fe2637786bd827c4
+  TOOLCHAIN_SHA256: fac8e6572493a66468b7d45df41b042f90b1a630ec96aa218bd5fb1f320a0a4d
+  ARCHIVE_SHA256: 6e41b3769d0373fc160c2113469c6f8bc2932dc1a77b69c81c1bd9644a189a8f
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Host packages
+        run: |
+          # gcc-multilib: the cook's static lists are baked by the engine's host build (-m32; tools/build.py)
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential ca-certificates gcc-multilib git make python3 python3-venv
+
+      - name: Toolchain and SDK cache
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/sdks
+          key: sdk-${{ runner.os }}-libdragon-${{ env.LIBDRAGON_REV }}-toolchain-${{ env.TOOLCHAIN_SHA256 }}-${{ hashFiles('plat/n64/build_sdk.py') }}
+
+      - name: Toolchain (pinned package, SHA-256 checked)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: python3 plat/n64/build_sdk.py toolchain --prefix "$HOME/sdks/mips64-toolchain"
+
+      - name: SDK (libdragon tlbcode at the pinned commit)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: python3 plat/n64/build_sdk.py sdk --prefix "$HOME/sdks/n64-sdk-build64" --toolchain "$HOME/sdks/mips64-toolchain"
+
+      - name: Check the toolchain and SDK
+        run: |
+          "$HOME/sdks/mips64-toolchain/bin/mips64-elf-gcc" --version | head -1 | grep -Fx 'mips64-elf-gcc (GCC) 16.2.0'
+          make sdk-check
+
+      - name: Shareware archive cache
+        id: archive-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/dl/3dsw12.zip
+          key: sw-shareware-archive-${{ env.ARCHIVE_SHA256 }}
+
+      - name: Shareware archive (pinned URL, SHA-256 checked)
+        if: steps.archive-cache.outputs.cache-hit != 'true'
+        run: python3 -m tools.cook.shadow.shareware --fetch "$HOME/dl/3dsw12.zip"
+
+      - name: Unpack the shareware
+        run: |
+          echo "$ARCHIVE_SHA256  $HOME/dl/3dsw12.zip" | sha256sum -c -
+          python3 -m tools.cook.shadow.shareware --archive "$HOME/dl/3dsw12.zip" -o "$HOME/work/build64/data/sw-shareware"
+
+      - name: Provenance check
+        run: make provcheck
+
+      - name: Cook venv cache
+        uses: actions/cache@v4
+        with:
+          # the pinned packages only; the cook's caches (content/) are made fresh by every run
+          path: |
+            ~/work/build64/venv-cook
+            !~/work/build64/venv-cook/content
+          key: venv-cook-${{ runner.os }}-ubuntu-24.04-${{ hashFiles('tools/requirements-cook.txt') }}
+
+      - name: ROM
+        run: |
+          # the cook runs in a venv from tools/requirements-cook.txt with a fixed OpenBLAS kernel and bakes the
+          # static lists with the engine's host build (needs the SDK above and gcc-multilib); the palette swaps
+          # are made from SW.GRP by the game's palette setup on the host (tools/build.py, make sw-derived)
+          python3 tools/build.py --input "$HOME/work/build64/data/sw-shareware" --out "$HOME/rom/build64.z64" \
+            --jobs "$(nproc)"
+
+      - name: Package (the ROM only with the original archive)
+        run: |
+          name="build64-sw-shareware-${GITHUB_SHA::7}"
+          stage="$HOME/stage/$name"
+          mkdir -p "$stage" "$HOME/dist"
+          cp "$HOME/rom/build64.z64" "$stage/$name.z64"
+          cp "$HOME/dl/3dsw12.zip" "$stage/3dsw12.zip"
+          echo "$ARCHIVE_SHA256  $stage/3dsw12.zip" | sha256sum -c -
+          {
+            echo "$name.z64 is a Nintendo 64 ROM built by build64 from commit $GITHUB_SHA."
+            echo
+            echo "It contains the data of Shadow Warrior shareware v1.2 (3D Realms, 1997)."
+            echo "The shareware's terms are in LICENSE.TXT inside 3dsw12.zip; among them:"
+            echo
+            echo '  "all of the Game'"'"'s files as released by 3D Realms will be included'
+            echo '  without modification"'
+            echo
+            echo "This archive is distributed free of charge. It includes 3dsw12.zip, the"
+            echo "original, unmodified Shadow Warrior shareware v1.2 archive, which holds all"
+            echo "the original files (SHA-256 $ARCHIVE_SHA256,"
+            echo "from https://www.classicdosgames.com/files/games/apogee/3dsw12.zip)."
+            echo
+            echo "The ROM links build64's game code (game/sw/), licensed GPL-2.0-only; the"
+            echo "engine is MIT. Its complete source is build64 at commit $GITHUB_SHA:"
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
+          } > "$stage/SHAREWARE-TERMS.txt"
+          cd "$stage"
+          python3 -m zipfile -c "$HOME/dist/$name.zip" "$name.z64" 3dsw12.zip SHAREWARE-TERMS.txt
+          sha256sum "$name.z64" 3dsw12.zip SHAREWARE-TERMS.txt > "$HOME/stage/members"
+          cd "$HOME/dist"
+          sha256sum "$name.zip" > SHA256SUMS
+          cat "$HOME/stage/members" >> SHA256SUMS
+          python3 -m zipfile -l "$name.zip"
+          cat SHA256SUMS
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: sw-shareware
+          path: ~/dist/
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: sw-shareware-release
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v4
+        with:
+          name: sw-shareware
+          path: dist
+
+      - name: Release notes
+        run: |
+          cat > notes.md <<EOF
+          Shadow Warrior shareware cart ROM for the Nintendo 64, built by build64 at commit ${GITHUB_SHA}.
+
+          The ROM contains the data of Shadow Warrior shareware v1.2 (3D Realms, 1997), distributed free of charge under its terms (LICENSE.TXT in the archive), which require that "all of the Game's files as released by 3D Realms will be included without modification". That is why the ROM is published only inside \`build64-sw-shareware-${GITHUB_SHA::7}.zip\`, together with the original, unmodified shareware archive (\`3dsw12.zip\`, from https://www.classicdosgames.com/files/games/apogee/3dsw12.zip) and \`SHAREWARE-TERMS.txt\`.
+
+          The ROM links the game code in \`game/sw/\`, licensed GPL-2.0-only. Its complete source is this repository at ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}; build instructions are in docs/BUILDING.md, how to play in docs/MANUAL.md.
+
+          \`SHA256SUMS\` lists the SHA-256 of the zip and of its three files.
+          EOF
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            gh release create "$GITHUB_REF_NAME-sw-shareware" dist/* --target "$GITHUB_SHA" --title "build64 $GITHUB_REF_NAME (Shadow Warrior shareware)" --notes-file notes.md
+            exit 0
+          fi
+          tag=sw-shareware-latest
+          title="build64 Shadow Warrior shareware (latest main)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+            for asset in $(gh release view "$tag" --json assets --jq '.assets[].name'); do
+              gh release delete-asset "$tag" "$asset" --yes
+            done
+            gh release edit "$tag" --prerelease --title "$title" --notes-file notes.md
+            gh release upload "$tag" dist/*
+          else
+            gh release create "$tag" dist/* --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+          fi

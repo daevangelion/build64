@@ -124,7 +124,7 @@ ATTRIBUTE HornetAttrib =
 
 ANIMATOR DoHornetMove,NullHornet,DoStayOnFloor, DoActorDebris, NullHornet, DoHornetBirth;
 
-STATE s_HornetRun[5][2] =
+const STATE s_HornetRun[5][2] UNIT_RODATA(ai_hornet) =
     {
     {
     {HORNET_RUN_R0 + 0, HORNET_RUN_RATE, DoHornetMove, &s_HornetRun[0][1]},
@@ -148,7 +148,7 @@ STATE s_HornetRun[5][2] =
     }
     };
 
-STATEp sg_HornetRun[] =
+STATEp const sg_HornetRun[] UNIT_RODATA(ai_hornet) =
     {
     &s_HornetRun[0][0],
     &s_HornetRun[1][0],
@@ -165,7 +165,7 @@ STATEp sg_HornetRun[] =
 
 #define HORNET_STAND_RATE (HORNET_RUN_RATE + 5)
 
-STATE s_HornetStand[5][2] =
+const STATE s_HornetStand[5][2] UNIT_RODATA(ai_hornet) =
     {
     {
     {HORNET_RUN_R0 + 0, HORNET_STAND_RATE, DoHornetMove, &s_HornetStand[0][1]},
@@ -189,7 +189,7 @@ STATE s_HornetStand[5][2] =
     }
     };
 
-STATEp sg_HornetStand[] =
+STATEp const sg_HornetStand[] UNIT_RODATA(ai_hornet) =
     {
     &s_HornetStand[0][0],
     &s_HornetStand[1][0],
@@ -206,7 +206,7 @@ STATEp sg_HornetStand[] =
 
 #define HORNET_DIE_RATE 20
 ANIMATOR DoHornetDeath;
-STATE s_HornetDie[] =
+const STATE s_HornetDie[] UNIT_RODATA(ai_hornet) =
     {
     #if 0
     {HORNET_DIE + 0, HORNET_DIE_RATE, NullHornet, &s_HornetDie[1]},
@@ -216,17 +216,17 @@ STATE s_HornetDie[] =
     #endif
     };
 
-STATEp sg_HornetDie[] =
+STATEp const sg_HornetDie[] UNIT_RODATA(ai_hornet) =
     {
     s_HornetDie
     };
 
-STATE s_HornetDead[] =
+const STATE s_HornetDead[] UNIT_RODATA(ai_hornet) =
     {
     {HORNET_DEAD, HORNET_DIE_RATE, DoActorDebris, &s_HornetDead[0]},
     };
 
-STATEp sg_HornetDead[] =
+STATEp const sg_HornetDead[] UNIT_RODATA(ai_hornet) =
     {
     s_HornetDead
     };
@@ -285,7 +285,7 @@ ACTOR_ACTION_SET HornetActionSet =
 int DoHornetMatchPlayerZ(short SpriteNum);
 
 
-int
+UNIT_CODE(ai_hornet) int
 SetupHornet(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -344,7 +344,7 @@ int NullHornet(short SpriteNum)
     return(0);
 }
 
-int DoHornetMatchPlayerZ(short SpriteNum)
+UNIT_CODE(ai_hornet) int DoHornetMatchPlayerZ(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -419,7 +419,7 @@ int DoHornetMatchPlayerZ(short SpriteNum)
     return(0);
 }
 
-int InitHornetCircle(short SpriteNum)
+UNIT_CODE(ai_hornet) int InitHornetCircle(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -451,7 +451,7 @@ int InitHornetCircle(short SpriteNum)
     return(0);
     }
 
-int DoHornetCircle(short SpriteNum)
+UNIT_CODE(ai_hornet) int DoHornetCircle(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -503,7 +503,7 @@ int DoHornetCircle(short SpriteNum)
 }
 
 
-int
+UNIT_CODE(ai_hornet) int
 DoHornetDeath(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -592,7 +592,7 @@ int DoCheckSwarm(short SpriteNum)
 
     }
 
-int DoHornetMove(short SpriteNum)
+UNIT_CODE(ai_hornet) int DoHornetMove(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -621,9 +621,8 @@ int DoHornetMove(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_hornet_code[] = {
+static const saveable_code saveable_hornet_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupHornet),
-	SAVE_CODE(NullHornet),
 	SAVE_CODE(DoHornetMatchPlayerZ),
 	SAVE_CODE(InitHornetCircle),
 	SAVE_CODE(DoHornetCircle),
@@ -632,15 +631,7 @@ static saveable_code saveable_hornet_code[] = {
 	SAVE_CODE(DoHornetMove),
 };
 
-static saveable_data saveable_hornet_data[] = {
-	SAVE_DATA(HornetBattle),
-	SAVE_DATA(HornetOffense),
-	SAVE_DATA(HornetBroadcast),
-	SAVE_DATA(HornetSurprised),
-	SAVE_DATA(HornetEvasive),
-	SAVE_DATA(HornetLostTarget),
-	SAVE_DATA(HornetCloseRange),
-	SAVE_DATA(HornetTouchTarget),
+static const saveable_data saveable_hornet_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(HornetPersonality),
 
@@ -658,7 +649,7 @@ static saveable_data saveable_hornet_data[] = {
 	SAVE_DATA(HornetActionSet),
 };
 
-saveable_module saveable_hornet = {
+const saveable_module saveable_hornet SAVEABLE_RODATA = {
 	// code
 	saveable_hornet_code,
 	SIZ(saveable_hornet_code),

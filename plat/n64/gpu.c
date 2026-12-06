@@ -67,7 +67,8 @@ static struct {
  uint16_t texture_rows;
  int16_t scissor[4];   /* the RDP's scissor as last set (rdpq_attach: the whole screen) */
  /* in_frame: 0 outside a frame, 1 in one, 2 in one with a viewport that
-  * moves the polygons (b64_gpu_viewport; one test on b64_gpu_poly's path) */
+  * moves the polygons (b64_gpu_viewport; one test on b64_gpu_poly's path),
+  * 3 drawing into a render target (b64_gpu_target: the view scaled) */
  int mode,filter,half_pixel,initialized,in_frame;
  /* b64_gpu_viewport: side' = (side >> vp_shift) + depth vp_kx / 160, up'
   * = up >> vp_shift; the frame's own horizon. */
@@ -227,11 +228,14 @@ static void raw_close(volatile uint64_t *end)
  gpu.written-=8u*(gpu.raw_words-words); gpu.count.command_bytes+=8u+8u*words;
 }
 /* What the combiner does with a material: */
-enum { KIND_INDEXED, KIND_FLAT, KIND_RAMP, KIND_RAMP_ALPHA, KIND_RECT };
+enum { KIND_INDEXED, KIND_FLAT, KIND_RAMP, KIND_RAMP_ALPHA, KIND_RECT, KIND_DIRECT };
 static int kind_of(const b64_gpu_material_t *m)
 {
  if(!m->texels)return KIND_FLAT;
  if(m->format==B64_GPU_I4)return KIND_RAMP;
+#if B64_TILE_VIEWS
+ if(m->format==B64_GPU_RGBA16)return KIND_DIRECT;
+#endif
  return m->format==B64_GPU_IA4 ? KIND_RAMP_ALPHA : KIND_INDEXED;
 }
 /* A few times a frame (pass changes): kept out of the hot code (plat/n64/hot.ld). */
@@ -290,15 +294,20 @@ static uint32_t rgba32_of(const uint8_t *p)
 }
 static void texture(const b64_gpu_material_t *m,int filter)
 {
- unsigned ci8=m->format==B64_GPU_CI8,ramp=m->format==B64_GPU_I4 || m->format==B64_GPU_IA4;
- unsigned pitch=ci8 ? (m->width+7u)&~7u : (((m->width+1u)>>1)+7u)&~7u;
+#if B64_TILE_VIEWS
+ unsigned ci8=m->format==B64_GPU_CI8,ramp=m->format==B64_GPU_I4 || m->format==B64_GPU_IA4,direct=m->format==B64_GPU_RGBA16;
+#else
+ unsigned ci8=m->format==B64_GPU_CI8,ramp=m->format==B64_GPU_I4 || m->format==B64_GPU_IA4,direct=0;
+#endif
+ unsigned pitch=direct ? 2u*m->width : ci8 ? (m->width+7u)&~7u : (((m->width+1u)>>1)+7u)&~7u;
  unsigned bytes=pitch*m->rows,words=pitch/8u,slot=0,expect,half=filter ? 2u : 0u;
  uint32_t tile,key,format; volatile uint64_t *p,*begin;
  const uint8_t *edge=ci8 && filter ? m->edge : NULL;
  int load_texels=m->texels!=gpu.texels || m->rows!=gpu.texture_rows,load_tlut=0,load_ramp=0,load_edge=0,loads;
  /* A palette format keeps the upper half of TMEM for the palette. */
- if(!bytes || bytes>(ramp ? 4096u : 2048u))sys_error("gpu: piece of %ux%u exceeds TMEM",m->width,m->rows);
+ if(!bytes || bytes>(ramp || direct ? 4096u : 2048u))sys_error("gpu: piece of %ux%u exceeds TMEM",m->width,m->rows);
  if(ramp) { load_ramp=m->tlut!=gpu.ramp; format=m->format==B64_GPU_I4 ? FMT_I4 : FMT_IA4; }
+ else if(direct)format=FMT_RGBA16;
  else if(ci8) {
   /* Entry 255 holds a filtered cut-out's edge colour (n64-tiles.md 3); any
    * other CI8 material gets the lookup's own back with the whole palette. */
@@ -309,6 +318,10 @@ static void texture(const b64_gpu_material_t *m,int filter)
  else { slot=(unsigned)(((uintptr_t)m->tlut>>5)&15u); load_tlut=m->tlut!=gpu.tlut4[slot]; format=FMT_CI4; }
  /* Render tile 0: format, line, palette slot, wrap (mask) or clamp per axis. */
  tile=(m->flags&B64_GPU_WRAP_T ? log2_of(m->rows)<<14 : 1u<<19)|(m->flags&B64_GPU_WRAP_S ? log2_of(m->width)<<4 : 1u<<9)|slot<<20;
+#if B64_SW
+ /* shift t (bits 10-13), shift s (0-3): b64_gpu_material_t.shift */
+ tile|=(uint32_t)(m->shift>>4)<<10|(uint32_t)(m->shift&15u);
+#endif
  key=tile|(uint32_t)filter<<31;   /* the tile size depends on the filter */
  if(!load_texels && !load_tlut && !load_ramp && !load_edge && key==gpu.tile_word)return;
  /* syncs 16, palette load 32, edge colour 32, ramp colours 16, texel load
@@ -418,13 +431,25 @@ static void point_poly(const b64_gpu_vertex_t *in,unsigned count);
 __attribute__((noinline,cold)) static void moved_poly(const b64_gpu_vertex_t *in,unsigned count)
 {
  b64_gpu_vertex_t v[B64_GPU_POLY_MAX]; unsigned i;
- if(gpu.in_frame!=2 || count<3 || count>B64_GPU_POLY_MAX)sys_error("gpu: polygon of %u vertices",count);
+ int state=gpu.in_frame;
+ if(state<2 || count<3 || count>B64_GPU_POLY_MAX)sys_error("gpu: polygon of %u vertices",count);
  for(i=0;i<count;++i) {
   v[i]=in[i];
-  v[i].side=(in[i].side>>gpu.vp_shift)+(int32_t)(((int64_t)(uint32_t)in[i].depth*gpu.vp_kx)/160);
-  v[i].up=in[i].up>>gpu.vp_shift;
+#if B64_TILE_VIEWS
+  if(state==3) {
+   /* the target (b64_gpu_target): column / 5 = 160 + 160 side' / depth
+    * with side' = (side - 4 depth) / 5; row * 4 / 15 with up' = 4 up / 15
+    * and the horizon scaled alike */
+   v[i].side=(int32_t)(((int64_t)in[i].side-4*(int64_t)(uint32_t)in[i].depth)/5);
+   v[i].up=(int32_t)((int64_t)in[i].up*4/15);
+  } else
+#endif
+  {
+   v[i].side=(in[i].side>>gpu.vp_shift)+(int32_t)(((int64_t)(uint32_t)in[i].depth*gpu.vp_kx)/160);
+   v[i].up=in[i].up>>gpu.vp_shift;
+  }
  }
- gpu.in_frame=1; b64_gpu_poly(v,count); gpu.in_frame=2;
+ gpu.in_frame=1; b64_gpu_poly(v,count); gpu.in_frame=state;
 }
 typedef char vertex_is_5_words[sizeof(b64_gpu_vertex_t)==20 ? 1 : -1];   /* rsp_gpu.S's record */
 void b64_gpu_poly(const b64_gpu_vertex_t *in,unsigned count)
@@ -498,6 +523,12 @@ __attribute__((noinline,cold)) static void point_poly(const b64_gpu_vertex_t *in
  }
  b64_gpu_poly(v,count);
 }
+#if B64_TILE_VIEWS
+/* A scissor inside a render target (b64_gpu_target): the screen's columns
+ * and rows scaled to the target's. Out of the hot code. */
+__attribute__((noinline,cold)) static void target_scissor(int *left,int *top,int *right,int *bottom)
+{ *left/=5; *right=(*right+4)/5; *top=*top*4/15; *bottom=(*bottom*4+14)/15; }
+#endif
 /* SET_SCISSOR of [left, right) x [top, bottom) in the engine's pixels, on
  * the screen's own rows and columns (10.2 corners; the SDK macro's checks
  * are the callers'). */
@@ -509,6 +540,9 @@ void b64_gpu_scissor(int left,int top,int right,int bottom)
 {
  if(!gpu.in_frame || left<0 || top<0 || right>B64_WIDTH || bottom>B64_HEIGHT || left>right || top>bottom)
   sys_error("gpu: scissor %d %d %d %d",left,top,right,bottom);
+#if B64_TILE_VIEWS
+ if(gpu.in_frame==3)target_scissor(&left,&top,&right,&bottom);
+#endif
  /* the 2D layer sets each call's clip and the whole screen after it,
   * mostly the whole screen both times: nothing to send */
  if(left==gpu.scissor[0] && top==gpu.scissor[1] && right==gpu.scissor[2] && bottom==gpu.scissor[3])return;
@@ -557,7 +591,7 @@ __attribute__((noinline,cold)) static void set_rect_mode(int mode)
 void b64_gpu_rects(const b64_gpu_material_t *m,const b64_gpu_rect_t *r,unsigned count)
 {
  int mode=(m->flags&MODE_MASK)|B64_GPU_NO_DEPTH; volatile uint64_t *p=NULL; uint32_t colour=0,began; unsigned i;
- if(!gpu.in_frame || !m->texels || (m->format!=B64_GPU_CI8 && m->format!=B64_GPU_CI4) ||
+ if(!gpu.in_frame || gpu.in_frame==3 || !m->texels || (m->format!=B64_GPU_CI8 && m->format!=B64_GPU_CI4) ||
     (m->flags&(B64_GPU_WRAP_S|B64_GPU_WRAP_T|B64_GPU_FILTER|B64_GPU_DECAL)))
   sys_error("gpu: rectangles of format %u flags %u",m->format,m->flags);
  if(!count)return;
@@ -594,18 +628,50 @@ void b64_gpu_clear_depth(void)
 }
 __attribute__((noinline,cold)) void b64_gpu_viewport(int x0,int y0,int shift,int32_t horizon_q8)
 {
- if(!gpu.in_frame || shift>1 || x0<0 || y0<0 || x0>=B64_WIDTH || y0>=B64_HEIGHT)sys_error("gpu: viewport %d %d %d",x0,y0,shift);
+ if(!gpu.in_frame || gpu.in_frame==3 || shift>1 || x0<0 || y0<0 || x0>=B64_WIDTH || y0>=B64_HEIGHT)
+  sys_error("gpu: viewport %d %d %d",x0,y0,shift);
  flush();
  if(shift<0) { gpu.in_frame=1; gpu.horizon_q2=gpu.frame_horizon_q2; return; }
  gpu.in_frame=2; gpu.vp_shift=shift; gpu.vp_kx=x0+(160>>shift)-160;
  gpu.horizon_q2=b64_gpu_rows(y0*4+((horizon_q8>>6)>>shift));
 }
+#if B64_TILE_VIEWS
+/* Render to texture: the target attached with the first 8 KiB of the
+ * screen's depth buffer as its own (the RDP takes a Z image of the colour
+ * image's width), cleared; at the end the screen again (rdpq_detach: a
+ * SYNC_FULL, so the picture is in RDRAM before it is loaded as a texture)
+ * and its depth cleared. */
+__attribute__((noinline,cold)) void b64_gpu_target(uint16_t *pixels,int32_t horizon_q8)
+{
+ if(!gpu.in_frame || gpu.in_frame==2 || !pixels==(gpu.in_frame!=3) || ((uintptr_t)pixels&63u))
+  sys_error("gpu: target %p in state %d",(void *)pixels,gpu.in_frame);
+ flush();
+ rdpq_sync_pipe();
+ if(pixels) {
+  surface_t colour=surface_make(pixels,FMT_RGBA16,B64_GPU_TARGET,B64_GPU_TARGET,2u*B64_GPU_TARGET);
+  surface_t z=surface_make(display_get_zbuf()->buffer,FMT_RGBA16,B64_GPU_TARGET,B64_GPU_TARGET,2u*B64_GPU_TARGET);
+  rdpq_attach(&colour,&z);
+  rdpq_set_mode_standard();
+  rdpq_clear(RGBA32(0,0,0,255)); rdpq_clear_z(0xfffc);
+  gpu.in_frame=3; gpu.horizon_q2=(int32_t)(((int64_t)(horizon_q8>>6)*4)/15);
+  gpu.scissor[0]=gpu.scissor[1]=0; gpu.scissor[2]=gpu.scissor[3]=B64_GPU_TARGET;
+ } else {
+  rdpq_detach();
+  gpu.in_frame=1; gpu.horizon_q2=gpu.frame_horizon_q2;
+  gpu.scissor[0]=gpu.scissor[1]=0; gpu.scissor[2]=B64_WIDTH; gpu.scissor[3]=B64_HEIGHT;
+  rdpq_set_mode_standard();
+  rdpq_clear_z(0xfffc);
+ }
+ gpu.mode=-1; gpu.texels=NULL; gpu.tile_word=0;
+}
+#endif
 /* A few times a frame at most (the screen tints): out of the hot code. The
  * combiner gives PRIM's colour and alpha, the blender mixes them over the
  * frame buffer; the next material sets its own mode again. */
 __attribute__((noinline,cold)) void b64_gpu_tint(const uint8_t rgba[4],int left,int top,int right,int bottom)
 {
  if(!gpu.in_frame)sys_error("gpu: tint outside a frame");
+ if(gpu.in_frame==3)sys_error("gpu: tint into a target");
  if(left<0 || top<0 || right>B64_WIDTH || bottom>B64_HEIGHT || left>=right || top>=bottom)
   sys_error("gpu: tint %d %d %d %d",left,top,right,bottom);
  if(!rgba[3])return;
@@ -627,6 +693,7 @@ __attribute__((noinline,cold)) void b64_gpu_tint(const uint8_t rgba[4],int left,
 void b64_gpu_frame_end(b64_gpu_counts_t *out)
 {
  if(!gpu.in_frame)sys_error("gpu: frame end without begin");
+ if(gpu.in_frame==3)sys_error("gpu: frame end inside a target");
  flush();
  if(b64_gpu_batch_hook)b64_gpu_batch_hook(NULL,0,gpu.horizon_q2);
  gpu.count.poly_us=(uint32_t)TICKS_TO_US((uint64_t)gpu.poly_ticks);

@@ -53,8 +53,8 @@ set those variables instead.
 ## 4. One-command ROM
 
 `tools/build.py --input` takes the shareware installer, a directory of
-shareware files, or a Blood 1.21 directory, cooks the pack and links the
-shipping ROM.
+shareware files, or a Blood 1.21 directory (or the Shadow Warrior
+shareware archive or its files), cooks the pack and links the shipping ROM.
 
 ### Blood shareware
 
@@ -90,6 +90,29 @@ The pack holds the campaign's 68 maps (every map less BB9,
 pack holds its eight maps (E1M1 to E1M8), no music (`test/run/ship.sh
 shareware`).
 
+### Shadow Warrior shareware
+
+```bash
+# the public archive, checked by size and SHA-256 (or use your own copy)
+python3 -m tools.cook.shadow.shareware --fetch ~/dl/3dsw12.zip
+python3 tools/build.py --input ~/dl/3dsw12.zip --out build64-sw-shareware.z64
+```
+
+`tools/cook/shadow/shareware.py` opens the archive and its inner
+`SWSW12.SHR` ZIP in Python, never decompresses the executables and checks
+the 7 data files against their SHA-256
+(`docs/formats/src-sw-shareware.md`); `-o DIR` writes them out, and a
+directory holding `SW.GRP` and `SW.RTS` is also an `--input`. The pack
+(`tools/cook/shadow/cart.py --cart sw-shareware --lists --ui`) holds the
+shareware's 4 maps, its tiles, effects, taunts and two cutscenes, the front
+end's UI section, no music
+(its MIDI songs are not synthesised), edition 3. Its palette swaps are the
+game's own tables, `palookup.bin` and `transluc.bin`, made from the
+archive's `SW.GRP` by the game's palette setup on the host (`make
+sw-derived OUT=DIR SW_GRP=FILE`, in `BUILD/sw-derived`) unless `--sw-derived
+DIR` gives them, checked by SHA-256 either way. The ROM links `B64_GAME=sw`
+with `SCENE=test/scenes/cart-sw.route`.
+
 ### Flags
 
 - `--build-dir DIR`: intermediate files (default `$B64_WORK/builds/rom`)
@@ -98,6 +121,7 @@ shareware`).
   `$B64_WORK/venv-cook`, made on first use); `--python PY` cooks with
   another interpreter instead (not reproducible, see 5)
 - `--jobs N`: parallel `make` jobs
+- `--sw-derived DIR`: Shadow Warrior's `palookup.bin` from elsewhere (above)
 - `--dry-run`: print the steps without running them
 
 ## 5. Under the hood
@@ -187,6 +211,10 @@ The CI workflow `.github/workflows/shareware.yml` runs these steps on
 Ubuntu 24.04 and publishes the shareware ROM only inside a zip that also
 holds the unmodified installer and the shareware's terms
 (`SHAREWARE-TERMS.txt`), as the shareware's licence asks.
+`.github/workflows/sw-shareware.yml` does the same for the Shadow Warrior
+shareware (release `sw-shareware-latest`, with the unmodified `3dsw12.zip`);
+it is switched off until the shareware's terms are settled
+(`src-sw-shareware.md` 3).
 
 ## 6. Work root and overrides
 
@@ -201,6 +229,13 @@ holds the unmodified installer and the shareware's terms
 | `B64_CONTENT` | `$B64_WORK/content` | the cook's caches (`tools/build.py` and `test/run/ship.sh` set `VENV/content`) |
 | `HOST_CC` | `cc` | the host build's compiler (`-m32`) |
 | `B64_SND_CACHE` | `$B64_CONTENT/snd-codec` | encoded sound cache (registered data) |
+| `B64_TILE_VIEWS` | `0` | `make` variable: 1 compiles the render-to-tile path (TV cameras, `docs/specs/sw-view.md` 5.4) that no game uses; only `engine/test/scene-tvcam.c` needs it |
+
+`B64_GAME` also selects the engine's Shadow Warrior paths (`B64_SW`,
+`engine/test/module.mk`): on with `B64_GAME=sw`, the test game or no game;
+off in Blood's builds, which compile them out (the game's view of the frame,
+its pad table, the 40 Hz schedule, picanm save records, gotpic from the
+renderer, its blend levels and large skies, packet runs).
 
 The cook's defaults for the data are `$B64_WORK/data/blood` (registered)
 and `$B64_WORK/data/blood-sw` (shareware); `--data` overrides them.

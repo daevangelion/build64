@@ -29,6 +29,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 
 #include "names2.h"
 #include "game.h"
+#include "swentry.h"
 #include "tags.h"
 #include "weapon.h"
 #include "sprite.h"
@@ -168,13 +169,13 @@ void CopySectorMatch(short match)
                             extern short GlobSpeedSO;
 
                             // find and add sprite to SO
-                            sop = DetectSectorObject(&sector[sprite[src_move].sectnum]);
-                            AddSpriteToSectorObject(src_move, sop);
+                            sop = SW_ENTRY(DetectSectorObject)(&sector[sprite[src_move].sectnum]);
+                            SW_ENTRY(AddSpriteToSectorObject)(src_move, sop);
 
                             // update sprites postions so they aren't in the
                             // wrong place for one frame
                             GlobSpeedSO = 0;
-                            RefreshPoints(sop, 0, 0, TRUE);
+                            SW_ENTRY(RefreshPoints)(sop, 0, 0, TRUE);
                             }
                         }
                     }

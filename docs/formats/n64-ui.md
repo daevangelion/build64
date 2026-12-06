@@ -307,3 +307,166 @@ start keeps free; measured with a log line at the pause, since removed).
 The screens' tiles (title picture, menu pictures, the two fonts) are
 read into the tile cache when a screen opens (op PRELOAD), and again
 after a save or load gave the lent arena back (`n64-save.md` 3.3).
+
+## 6. Version 2: the optional features
+
+A game whose look needs more than sections 2 to 4 give (Shadow Warrior:
+`docs/specs/sw-ui.md` 6 and 10; writer `tools/cook/shadow/ui.py`) cooks a
+version 2 section. Blood's sections stay version 1, and every screen of a
+version 1 section is drawn as sections 2 to 4 say. The features are the
+front end's, for any game: a version 2 section that leaves a feature out
+gets the version 1 behaviour for it. A build whose game cooks no version
+2 section may leave them out (`engine/ui/front.h` `B64_UI_EXT`, default
+`B64_SW`: Blood's builds); it refuses a version 2 section (check 2).
+
+In a build with them, the section's check and preload and the version 2
+helpers (looks, sounds, animated pictures, the figure, the lines' texts)
+are resident (`engine/ui/ext.c`, `engine/ui/check.h`; with the driver's
+version 2 steps the Shadow Warrior image went from 978,904 to 987,464
+bytes of its 1,007,616-byte row, 2026-12-06), so that code unit `front` keeps its
+four pages: a map start keeps the frames of `front` and `save` free for
+the pause, and Twin Dragon's `$whirl` keeps 25 of 32 (host, shipping
+build: pause 7 = `front` 4 + `save` 3; with `front` at 5 pages the start
+was refused). A test build's `save` has 4 pages, so `$whirl`'s pause
+does not fit there with or without these features.
+
+### 6.1 Header and checks
+
+Version 2. The header is 64 bytes: the 32 of section 2, then per
+extension table (6.2 to 6.6) a u16 offset and a u16 count, in the order
+menus, names, sounds, lines, sequences, frames, then 8 zero bytes. The
+version 1 tables follow it, with appended entries (their ids continue
+the version 1 ids; `tools/cook/n64_ui.py` EXT_*, `front.h` PX_, SX_, LX_,
+SS_):
+
+| Table | Appended ids |
+|---|---|
+| pictures | 4 HEADER, 5 CURSOR, 6 LOADING, 7 STATS, 8 FIGURE (tile -1: none) |
+| styles | 8 LIST_ITEM, 9 LIST_SELECT, 10 LIST_OFF, 11 SUBTITLE, 12 HEADLINE, 13 TEXT |
+| layout | 29 MSG_ALIGN, 30 LOGO_CUT, 31 LOGO_TIME, 32 FIGURE_IDLE, 33 FIGURE_MOVES, 34 FIGURE_MOVE_COUNT (-1: none) |
+| strings | 93 COMPLETED, 94 BEST_TIME, 95 PAR_TIME, 96 ENTERING, 97 CONTINUE, 98 TIME_SEP |
+
+Strings (the table's and the extension tables' texts) hold at most 40
+characters. Font byte 6 is the font's flags: 1 SKIPS, a string drawn in
+the font may hold characters it has no glyph for (they are skipped, as
+section 2 draws them); the cook's string check passes them. The
+extension tables' texts follow the string table's strings, each named by
+its u16 offset from the section start (0xFFFF: none).
+
+Checks after section 2's (the unit's `sys_error` "bad UI section (check
+N)"): 11 an extension table outside the section or the header shorter
+than 64 bytes; 12 a name or sound text without its NUL within the
+section or over 40 characters; 13 a menu or line naming a picture, style
+or string the section lacks, or a line field over 6; 14 a sequence of no
+frames, past the frame table, or naming a sound the sound table lacks.
+
+Picture byte 9 is the picture's flags: 1 ANIMATED, the tile is the first
+of its `picanm` animation (`build-tiles.md`: frame count, type, speed),
+drawn at the frame `b64_ui.clock` (120 Hz) gives, every frame preloaded.
+Layout MSG_ALIGN 1 centres each message line on MSG_X (else its left edge
+is at MSG_X).
+
+### 6.2 Menus
+
+20 bytes each, indexed by the front's screens (`tools/cook/n64_ui.py`
+MENUS: 0 TITLE, 1 MAIN, 2 EPISODE, 3 SKILL, 4 LOAD, 5 SAVE, 6 OPTIONS,
+7 PAUSE, 8 STATS, 9 MP, 10 JOIN, 11 MATCH_END, 12 SERVER, 13 NET_PAUSE,
+14 LOADING, 15 BROWSER, 16 LEVEL); a screen past the count, or a record
+of flags 0 and styles 1, 2, 3, 4, is drawn as section 4 says.
+
+| Offset | Type | Field |
+|---:|---|---|
+| 0 | i8 | header picture: drawn in place of the banner and its title (-1 none) |
+| 1 | i8 | cursor picture: drawn beside the cursor's row, its x, y added to the row text's left edge and top (-1 none: the row's SELECT style alone marks it) |
+| 2 | u8 | flags: 1 LEFT rows left-aligned at x (else centred on x); 2 VALUES_LEFT option values left-aligned at value x (else right-aligned); 4 SUBTITLES each episode row with its subtitle (6.3) under it; 8 PLACED x, y, step and value x below replace the layout's |
+| 3..6 | u8 x 4 | the rows' item, select, off and subtitle styles (version 1: 1, 2, 3, 4) |
+| 7 | u8 | 0 |
+| 8, 10, 12, 14 | i16 x 4 | x, y of the first row, row step, value x (with PLACED; otherwise the layout's ITEM_X / OPT_LABEL_X, ITEM_Y, ITEM_STEP, OPT_VALUE_X) |
+| 16 | i16 | the subtitle's y below its row |
+| 18 | u16 | 0 |
+
+The lists (main, pause, online, episode, skill) take every field; the
+options take the styles, cursor, x (labels), y, step and the values'
+place; the save and load slots the styles, the cursor (beside the slot
+number) and the header; the other screens the styles.
+
+### 6.3 Names
+
+12 bytes each: kind u8 (0 an episode's title, 1 an episode's subtitle,
+2 a level, 3 match-only episodes), episode u8 (kinds 0, 1; kind 3 the
+first match-only episode), text u16 (0xFFFF: the game's; kind 3 none), map
+u16 (kind 2: the map's name as the game's level table gives it, any letter
+case; else 0xFFFF), best u16 and par u16 (kind 2: seconds, 0xFFFF none),
+u16 0. The game's episodes from a kind 3 record's episode on are
+match-only: the single-player episode list leaves them out, the
+MULTIPLAYER screen lists them (`front_listed`, Main 2026-12-06; Shadow
+Warrior's Multiplayer episode, which on the shareware holds the
+shareware's own maps, so no map marks it). An
+episode's title or a level's title the table names replaces the
+game's (`include/b64/game.h` `game_episode_title`, `game_level_title`)
+everywhere the front end shows it: the episode list, the level-end
+banner, the saves' titles, the MULTIPLAYER level (`b64_ui_name`,
+`b64_ui_level_title`, resident in `engine/ui/ui.c`). Twin Dragon's cart:
+its second episode "Twin Dragon" and the titles of its add-on's maps from
+its `README.TXT` (`docs/specs/sw-ui.md` 10).
+
+A subtitle (kind 1) is drawn under its episode's row in a menu with
+SUBTITLES. A level's best and par times are the end screen's BEST and
+PAR fields (6.5); a level the table gives no time leaves that line out.
+
+### 6.4 Sounds
+
+8 bytes each: sample name u16 (a text: the pack's name-keyed sample
+directory, `n64-snd.md` 3.1; 0xFFFF none), lowest and highest pitch i16
+(cents), level u8 (both channels, 0..255), priority u8. Played as
+listener sounds (`eng_snd_voice_play`, a pitch drawn from the range, 2^(c
+/ 1200) to the second order); a kind is not started again while its last
+play goes on. Ids: 0 MOVE (the cursor moved, an option or match value
+stepped), 1 CHOOSE (a row chosen), 2 BACK (back to the parent menu), 3
+CLOSE (with BACK when the menus close: B on the main or pause root, START
+on the pause root), 4 + k the voice of skill k: the game starts only when
+it has ended (the skill list takes no input meanwhile); from 12 the
+sequences' cues (6.6). A pack without the name-keyed directory plays
+none.
+
+### 6.5 Lines: the loading and end screens
+
+12 bytes each: screen u8 (0 the loading screen, 1 the end screen), style
+u8, alignment u8 (0 left, 1 centred, 2 right on x), field u8, x i16, y i16
+(top HUD layer, 1:1), label u16 (a string id drawn before the field;
+0xFFFF none), u16 0. Fields: 0 none, 1 the level's title, 2 the play time,
+3 the level's best time, 4 its par time (6.3; times as `m : ss`: the
+minutes padded to two characters with a space, string TIME_SEP, two
+digits of seconds; play time in game ticks at 30 a second), 5 secrets `a
+OF b`, 6 kills `a OF b`.
+
+**Loading screen** (picture LOADING with a tile): a new game and the step
+to the next level first draw a frame of picture LOADING and the loading
+screen's lines (`b64_ui.level_title` the level that loads), then load the
+map on the next tick; a save or load from the menus draws its busy line
+(section 4) over picture LOADING.
+
+**End screen** (lines for screen 1): picture STATS in place of DIM, the
+figure (6.6), the end screen's lines in place of section 4's banner, rows
+and prompt.
+
+### 6.6 Sequences and the end screen's figure
+
+Sequences, 8 bytes: first frame u16 (an index into the frame table),
+frames u8, cue frame u8 (255 none), cue sound u8 (6.4; 255 none), u8 0,
+u16 0. Frames, 4 bytes: tile u16, time u16 (clock units, 120 a second).
+Picture FIGURE places the figure; layout FIGURE_IDLE is the sequence it
+shows looping, FIGURE_MOVES the first of FIGURE_MOVE_COUNT moves. The end
+screen's first A or START press picks a move at random (the front's own
+generator), plays it once (its cue's sound when the cue frame is reached)
+and continues when it has ended; with no moves the press continues at
+once.
+
+### 6.7 Logo screen
+
+Layout LOGO_CUT names a row of the cutscene section (`n64_cuts.py`, id 39)
+of one frame, LOGO_TIME its time in clock units: at boot, before the
+title, the front end plays it (`eng_cut_start`, the frame in its own
+palette), and any button ends it early. Shadow Warrior's is row 4 after
+the game's four animations: tile 2325 in `3DREALMS.PAL`'s colours, its 200
+rows stretched to 240 (`tools/cook/shadow/ui.py` `logo_animation`).

@@ -37,6 +37,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "text.h"
 #include "sprite.h"
 #include "weapon.h"
+#include "light.h"
 
 
 short DoVatorMatch(PLAYERp pp, short match);
@@ -355,7 +356,7 @@ VOID MoveSpritesWithSector(short sectnum, int z_amt, BOOL type)
         {
         sp = &sprite[i];
 
-        if (User[i])
+        if (User[i] || LightRec(i)) // b64: a light had a USER (light.h)
             {
             switch (sp->statnum)
                 {
@@ -672,7 +673,7 @@ int DoVatorAuto(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_vator_code[] = {
+static const saveable_code saveable_vator_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(ReverseVator),
 	SAVE_CODE(VatorSwitch),
 	SAVE_CODE(SetVatorActive),
@@ -687,7 +688,7 @@ static saveable_code saveable_vator_code[] = {
 	SAVE_CODE(DoVatorAuto),
 };
 
-saveable_module saveable_vator = {
+const saveable_module saveable_vator SAVEABLE_RODATA = {
 	// code
 	saveable_vator_code,
 	SIZ(saveable_vator_code),

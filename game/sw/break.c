@@ -446,27 +446,63 @@ int CompareSearchBreakInfo(short *picnum, BREAK_INFOp break_info)
     return(*picnum - break_info->picnum);
     }
 
+// b64: the C library's qsort and bsearch are not linked on the cart (PORT.md 4).
+// The tables hold equal picnums (wall 1, 253, 283; sprite 646, 656, 663, 664),
+// so the order and the probes are the oracle's: a stable sort (glibc's qsort
+// is a merge sort) and glibc's bsearch, the middle of [l, u) first.
+static UNIT_CODE(gstart) void SortBreakTable(BREAK_INFOp tab, int n)
+    {
+    int i, j;
+    BREAK_INFO cur;
+
+    for (i = 1; i < n; i++)
+        {
+        cur = tab[i];
+        for (j = i; j > 0 && CompareBreakInfo(&tab[j - 1], &cur) > 0; j--)
+            tab[j] = tab[j - 1];
+        tab[j] = cur;
+        }
+    }
+
+static BREAK_INFOp SearchBreakInfo(short picnum, BREAK_INFOp tab, int n)
+    {
+    int l = 0, u = n, idx, cmp;
+
+    while (l < u)
+        {
+        idx = (l + u) / 2;
+        cmp = CompareSearchBreakInfo(&picnum, &tab[idx]);
+        if (cmp < 0)
+            u = idx;
+        else if (cmp > 0)
+            l = idx + 1;
+        else
+            return(&tab[idx]);
+        }
+    return(NULL);
+    }
+
 BREAK_INFOp FindWallBreakInfo(short picnum)
     {
-    return(bsearch(&picnum, &WallBreakInfo, SIZ(WallBreakInfo), sizeof(BREAK_INFO), (int(*)(const void*,const void*))CompareSearchBreakInfo));
+    return(SearchBreakInfo(picnum, WallBreakInfo, SIZ(WallBreakInfo)));
     }
 
 BREAK_INFOp FindSpriteBreakInfo(short picnum)
     {
-    return(bsearch(&picnum, &SpriteBreakInfo, SIZ(SpriteBreakInfo), sizeof(BREAK_INFO), (int(*)(const void*,const void*))CompareSearchBreakInfo));
+    return(SearchBreakInfo(picnum, SpriteBreakInfo, SIZ(SpriteBreakInfo)));
     }
 
 //////////////////////////////////////////////
 // SETUP
 //////////////////////////////////////////////
 
-void SortBreakInfo(void)
+UNIT_CODE(gstart) void SortBreakInfo(void)
     {
-    qsort(&SpriteBreakInfo, SIZ(SpriteBreakInfo), sizeof(BREAK_INFO), (int(*)(const void*,const void*))CompareBreakInfo);
-    qsort(&WallBreakInfo, SIZ(WallBreakInfo), sizeof(BREAK_INFO), (int(*)(const void*,const void*))CompareBreakInfo);
+    SortBreakTable(SpriteBreakInfo, SIZ(SpriteBreakInfo));
+    SortBreakTable(WallBreakInfo, SIZ(WallBreakInfo));
     }
 
-BREAK_INFOp SetupWallForBreak(WALLp wallp)
+UNIT_CODE(gspawn) BREAK_INFOp SetupWallForBreak(WALLp wallp)
     {
     BREAK_INFOp break_info;
 

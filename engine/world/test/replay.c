@@ -143,6 +143,88 @@ static void c_divscale(const int32_t *in, int32_t *out) { out[0] = divscale(in[0
 static void c_scale(const int32_t *in, int32_t *out) { out[0] = scale(in[0], in[1], in[2]); }
 static void c_dmulscale(const int32_t *in, int32_t *out) { out[0] = dmulscale(in[0], in[1], in[2], in[3], in[4]); }
 
+/* ---- the Shadow Warrior probes 23-26 (docs/specs/sw-sim.md 3.1) ---- */
+/* The oracle's sector-table size: a free sprite's sectnum, the engine's
+ * "sector numsectors". */
+enum { SW_MAXSECTORS = 4096 };
+static int32_t sw_sector(int32_t s) { return s == numsectors ? SW_MAXSECTORS : s; }
+/* setspritez's negative control: the sector searched without z. */
+static int sw_ignore_z;
+/* 23-25 start every record from the snapshot: the lists and the one
+ * sprite record are put back after each call. */
+static int16_t *kept_lists;
+static spritetype kept_sprite;
+static void lists_copy(int restore)
+{
+ static size_t held;
+ size_t sects = (size_t)numsectors + 1u, stats = MAXSTATUS + 1u, pool = (size_t)build_spritepool;
+ size_t need = sects + stats + 4u * pool;
+ int16_t *k;
+ if (held < need) { free(kept_lists); kept_lists = malloc(2u * need); held = need; }
+ if (!kept_lists) sys_error("test: out of memory");
+ k = kept_lists;
+#define COPY(table, n) do { if (restore) memcpy(table, k, 2u * (n)); else memcpy(k, table, 2u * (n)); k += (n); } while (0)
+ COPY(headspritesect, sects); COPY(headspritestat, stats);
+ COPY(prevspritesect, pool); COPY(nextspritesect, pool); COPY(prevspritestat, pool); COPY(nextspritestat, pool);
+#undef COPY
+}
+static void sw_set(const int32_t *in, int32_t *out, int z)
+{
+ int32_t i = in[0], r, rank = 0;
+ int ok = (uint32_t)i < (uint32_t)build_spritepool;
+ if (ok) { kept_sprite = sprite[i]; lists_copy(0); }
+ if (z && !sw_ignore_z) r = setspritez((int16_t)i, in[1], in[2], in[3]);
+ else { vec3_t p; p.x = in[1]; p.y = in[2]; p.z = in[3]; r = setsprite((int16_t)i, &p); }
+ out[0] = r;
+ if (!ok) { out[1] = out[2] = -1; return; }
+ out[1] = sw_sector(sprite[i].sectnum);
+ if (sprite[i].sectnum >= 0 && sprite[i].sectnum <= numsectors) {
+  int32_t k;
+  for (k = headspritesect[sprite[i].sectnum]; k >= 0 && k != i; k = nextspritesect[k]) ++rank;
+  if (k < 0) rank = -1;
+ } else rank = -1;
+ out[2] = rank;
+ sprite[i] = kept_sprite; lists_copy(1);
+ build_sprites_restored();
+}
+static void c_setspritez(const int32_t *in, int32_t *out) { sw_set(in, out, 1); }
+static void c_setsprite3(const int32_t *in, int32_t *out) { sw_set(in, out, 0); }
+/* 25: the count of walls whose point changed, then the first 16 ascending, -1 pad. */
+static void c_dragpoint3(const int32_t *in, int32_t *out)
+{
+ static vec2_t *before;
+ static int32_t held;
+ int32_t count = 0, i;
+ if (held < numwalls) { free(before); before = malloc(sizeof(vec2_t) * (size_t)numwalls); held = numwalls; }
+ if (!before) sys_error("test: out of memory");
+ for (i = 0; i < numwalls; ++i) before[i] = wall[i].xy;
+ for (i = 1; i < 17; ++i) out[i] = -1;
+ dragpoint((int16_t)in[0], in[1], in[2], 0);
+ for (i = 0; i < numwalls; ++i)
+  if (wall[i].x != before[i].x || wall[i].y != before[i].y) { if (count < 16) out[1 + count] = i; ++count; wall[i].xy = before[i]; }
+ out[0] = count;
+ build_walls_moved();
+}
+/* 26: one chain of list operations from the snapshot. */
+static void c_spritelists(const int32_t *in, int32_t *out)
+{
+ int32_t x = -1, r = -1;
+ switch (in[0]) {
+ case 1: r = insertsprite((int16_t)in[1], (int16_t)in[2]); x = r; break;
+ case 2: r = deletesprite((int16_t)in[1]); x = in[1]; break;
+ case 3: r = changespritesect((int16_t)in[1], (int16_t)in[2]); x = in[1]; break;
+ case 4: r = changespritestat((int16_t)in[1], (int16_t)in[2]); x = in[1]; break;
+ default: break;
+ }
+ out[0] = r;
+ out[7] = headspritestat[MAXSTATUS];
+ if ((uint32_t)x >= (uint32_t)build_spritepool) { out[1] = out[2] = out[3] = out[4] = out[5] = out[6] = out[8] = out[9] = -1; return; }
+ out[1] = sw_sector(sprite[x].sectnum); out[2] = sprite[x].statnum;
+ out[3] = prevspritesect[x]; out[4] = nextspritesect[x]; out[5] = prevspritestat[x]; out[6] = nextspritestat[x];
+ out[8] = world_sector_ok(sprite[x].sectnum) ? headspritesect[sprite[x].sectnum] : -1;
+ out[9] = (uint32_t)sprite[x].statnum < MAXSTATUS ? headspritestat[sprite[x].statnum] : -1;
+}
+
 static function_t harness[] = {
  { "inside", 3, 1, 0, c_inside, 0, 0, 0 },
  { "updatesector", 3, 1, 0, c_updatesector, 0, 0, 0 },
@@ -193,6 +275,12 @@ static function_t probes[] = {
  { "divscale", 3, 1, 20, c_divscale, 0, 0, 0 },
  { "scale", 3, 1, 21, c_scale, 0, 0, 0 },
  { "dmulscale", 5, 1, 22, c_dmulscale, 0, 0, 0 },
+ /* Shadow Warrior's (sw-sim.md 3.1); spritelists, a chain that changes
+  * the lists, stays last. */
+ { "setspritez", 4, 3, 23, c_setspritez, 0, 0, 0 },
+ { "setsprite", 4, 3, 24, c_setsprite3, 0, 0, 0 },
+ { "dragpoint", 3, 17, 25, c_dragpoint3, 0, 0, 0 },
+ { "spritelists", 3, 10, 26, c_spritelists, 0, 0, 0 },
  { NULL, 0, 0, 0, NULL, 0, 0, 0 }
 };
 
@@ -312,7 +400,8 @@ static int replay_probe(function_t *f, const char *path, const char *where)
  }
  fclose(file);
  preset32 = CANARY; preset16 = 0x5555;
- if (world_crc() != before) { printf("  WORLD CHANGED by %s %s\n", f->name, where); --f->exact; }
+ /* The sprite-list chain (26) changes the lists by design. */
+ if (f->probe != 26 && world_crc() != before) { printf("  WORLD CHANGED by %s %s\n", f->name, where); --f->exact; }
  return 0;
 }
 
@@ -537,24 +626,128 @@ static void perturb_world(void)
  build_walls_moved();
 }
 
+/* Every snapshot of fixtures/snap and its probe files (those of the
+ * selected functions). 0, or 2 on an unreadable file. */
+static int replay_snaps(const char *fixtures, const char *only_map, int tiles, int argc, char **argv, int first)
+{
+ char path[1024], where[160], (*names)[64];
+ function_t *f;
+ int count, i;
+ snprintf(path, sizeof path, "%s/snap", fixtures);
+ count = list_names(path, "", &names);
+ if (!count) names = NULL;
+ for (i = 0; i < count; ++i) {
+  char (*snaps)[64];
+  int nsnaps, k;
+  if (names[i][0] == '.' || (only_map && strcmp(only_map, names[i]))) continue;
+  snprintf(path, sizeof path, "%s/snap/%s", fixtures, names[i]);
+  nsnaps = list_names(path, ".snap", &snaps);
+  for (k = 0; k < nsnaps; ++k) {
+   snprintf(path, sizeof path, "%s/snap/%s/%s.snap", fixtures, names[i], snaps[k]);
+   if (tw_load_snap(path)) return 2;
+   snprintf(where, sizeof where, "%s-%s", names[i], snaps[k]);
+   if (tiles) check_tiles(addon_set(fixtures, names[i]) ? &art_addon : &art_base, where, 1);
+   for (f = probes; f->name; ++f) {
+    if (!selected(f->name, argc, argv, first)) continue;
+    snprintf(path, sizeof path, "%s/api/%s/%s.probe", fixtures, f->name, where);
+    if (replay_probe(f, path, where)) return 2;
+   }
+  }
+  free(snaps);
+ }
+ free(names);
+ return 0;
+}
+
+static void reset_counts(void)
+{
+ function_t *f;
+ for (f = probes; f->name; ++f) f->calls = f->exact = f->shown = 0;
+}
+
+/* Shadow Warrior's probe sets (docs/specs/sw-sim.md 3.1) in the SW variant,
+ * head lists, with no domain fault. With `negative`, each rule the probes
+ * decide, taken away in turn, must be noticed: Blood's clipmove and
+ * neartag, setspritez without z, the tail list discipline. (No live
+ * sprite of the probe snapshots has alignment 48, and no record reaches
+ * 512 sectors or 1,024 clip lines: world-unit covers those rules.) */
+static int replay_sw(const char *fixtures, const char *only_map, int negative, int argc, char **argv, int first)
+{
+ static const struct { const char *title, *functions[3]; uint32_t off; int discipline, ignore_z; } controls[] = {
+  { "clipmove's unsigned codes (3.4 a)", { "clipmove", NULL, NULL }, WORLD_SW_CLIPCODE, BUILD_LISTS_HEAD, 0 },
+  { "clipmove keeping the sector on its reversal exit (3.4 b)", { "clipmove", NULL, NULL }, WORLD_SW_CLIPSECTOR, BUILD_LISTS_HEAD, 0 },
+  { "Blood's neartag (3.5)", { "neartag", NULL, NULL }, WORLD_SW_NEARTAG, BUILD_LISTS_HEAD, 0 },
+  { "setspritez searching without z (3.2)", { "setspritez", NULL, NULL }, 0, BUILD_LISTS_HEAD, 1 },
+  /* (Tail operations on the head-built lists exhaust the free list: the
+   * full-pool rule is off for this control.) */
+  { "the tail list discipline (3.3)", { "spritelists", NULL, NULL }, WORLD_SW_POOLFULL, BUILD_LISTS_TAIL, 0 },
+ };
+ long calls = 0, exact = 0;
+ uint32_t faults;
+ unsigned c;
+ int failed = 0;
+ tw_snap_sw = 1;
+ if (tw_tables_generate()) { fprintf(stderr, "generated math tables fail their CRC values\n"); return 2; }
+ if (!negative) {
+  /* krand is not the oracle engine's and the simulation never calls it
+   * (sw-sim.md 1.3): left out unless named. */
+  char *all[sizeof probes / sizeof probes[0]];
+  int n = 0;
+  function_t *f;
+  if (first >= argc) {
+   for (f = probes; f->name; ++f) if (strcmp(f->name, "krand")) all[n++] = (char *)f->name;
+   all[n] = NULL; argc = n; argv = all; first = 0;
+   printf("krand: not replayed (the oracle engine's differs; the simulation never calls it, sw-sim.md 1.3)\n");
+  }
+  tw_variant = BUILD_VARIANT_SW; tw_discipline = BUILD_LISTS_HEAD;
+  faults = build_domain_faults();
+  if (replay_snaps(fixtures, only_map, 0, argc, argv, first)) return 2;
+  failed |= report("fixtures/sw/sim (SW variant, head lists)", probes, &calls, &exact);
+  faults = build_domain_faults() - faults;
+  printf("domain faults counted in the SW variant: %lu\n", (unsigned long)faults);
+  printf("\nall sets: %ld calls, %ld exact, %ld different\n", calls, exact, calls - exact);
+  printf("clip lines: peak %lu in one clipmove call (18 bytes each)\n", (unsigned long)build_clipline_peak());
+  return failed || faults;
+ }
+ for (c = 0; c < sizeof controls / sizeof controls[0]; ++c) {
+  char *names[4];
+  int n = 0;
+  long differ;
+  while (n < 3 && controls[c].functions[n]) { names[n] = (char *)controls[c].functions[n]; ++n; }
+  names[n] = NULL;
+  tw_variant = BUILD_VARIANT_SW; tw_sw_off = controls[c].off; tw_discipline = controls[c].discipline; sw_ignore_z = controls[c].ignore_z;
+  reset_counts(); calls = exact = 0; verbose = 0;
+  if (replay_snaps(fixtures, only_map, 0, n, names, 0)) return 2;
+  { function_t *f; for (f = probes; f->name; ++f) { calls += f->calls; exact += f->exact; } }
+  differ = calls - exact;
+  printf("negative control, %s: %ld of %ld records differ: %s\n", controls[c].title, differ, calls,
+         calls && differ ? "noticed, PASS" : "NOT noticed, FAIL");
+  failed |= !(calls && differ);
+ }
+ return failed;
+}
+
 int main(int argc, char **argv)
 {
  const char *fixtures = NULL, *data = NULL, *only_map = NULL, *only_set = NULL;
- char path[1024], where[160], (*names)[64];
+ char path[1024], (*names)[64];
  function_t *f;
  long calls = 0, exact = 0;
- int first = 1, count, i, failed = 0, negative = 0, tiles;
+ int first = 1, count, i, failed = 0, negative = 0, sw = 0, tiles;
  while (first < argc && argv[first][0] == '-') {
   if (!strcmp(argv[first], "--negative")) { negative = 1; ++first; continue; }
+  if (!strcmp(argv[first], "--sw")) { sw = 1; ++first; continue; }
   if (!strcmp(argv[first], "--fixtures") && first + 1 < argc) fixtures = argv[first + 1];
   else if (!strcmp(argv[first], "--data") && first + 1 < argc) data = argv[first + 1];
   else if (!strcmp(argv[first], "--map") && first + 1 < argc) only_map = argv[first + 1];
   else if (!strcmp(argv[first], "--set") && first + 1 < argc) only_set = argv[first + 1];
   else if (!strcmp(argv[first], "--masks") && first + 1 < argc) { if (load_masks(argv[first + 1])) { fprintf(stderr, "world-replay: cannot read masks pack %s\n", argv[first + 1]); return 2; } }
   else if (!strcmp(argv[first], "-v") && first + 1 < argc) verbose = atoi(argv[first + 1]);
-  else { fprintf(stderr, "usage: world-replay --fixtures DIR --data DIR [--masks PACK] [--negative] [--set harness|api] [--map NAME] [-v mismatches-shown] [function ...]\n"); return 2; }
+  else { fprintf(stderr, "usage: world-replay --fixtures DIR --data DIR [--masks PACK] [--negative] [--set harness|api] [--map NAME] [-v mismatches-shown] [function ...]\n"
+                 "       world-replay --sw --fixtures SW-SIM-DIR [--negative] [--map SET] [-v mismatches-shown] [function ...]\n"); return 2; }
   first += 2;
  }
+ if (sw && fixtures) return replay_sw(fixtures, only_map, negative, argc, argv, first);
  if (!fixtures || !data) { fprintf(stderr, "world-replay: --fixtures and --data are required\n"); return 2; }
  if (negative) { verbose = 0; only_set = "harness"; if (!only_map) only_map = "E1M1"; }
  tiles = first >= argc && !negative;
@@ -599,29 +792,7 @@ int main(int argc, char **argv)
  }
 
  /* Snapshots of the running game and their probe files. */
- snprintf(path, sizeof path, "%s/snap", fixtures);
- count = only_set && strcmp(only_set, "api") ? 0 : list_names(path, "", &names);
- if (!count) names = NULL;
- for (i = 0; i < count; ++i) {
-  char (*snaps)[64];
-  int nsnaps, k;
-  if (names[i][0] == '.' || (only_map && strcmp(only_map, names[i]))) continue;
-  snprintf(path, sizeof path, "%s/snap/%s", fixtures, names[i]);
-  nsnaps = list_names(path, ".snap", &snaps);
-  for (k = 0; k < nsnaps; ++k) {
-   snprintf(path, sizeof path, "%s/snap/%s/%s.snap", fixtures, names[i], snaps[k]);
-   if (tw_load_snap(path)) return 2;
-   snprintf(where, sizeof where, "%s-%s", names[i], snaps[k]);
-   if (tiles) check_tiles(addon_set(fixtures, names[i]) ? &art_addon : &art_base, where, 1);
-   for (f = probes; f->name; ++f) {
-    if (!selected(f->name, argc, argv, first)) continue;
-    snprintf(path, sizeof path, "%s/api/%s/%s.probe", fixtures, f->name, where);
-    if (replay_probe(f, path, where)) return 2;
-   }
-  }
-  free(snaps);
- }
- free(names);
+ if (!(only_set && strcmp(only_set, "api")) && replay_snaps(fixtures, only_map, tiles, argc, argv, first)) return 2;
  failed |= report("fixtures/api (snapshots of the running game)", probes, &calls, &exact);
  if (tiles) {
   failed |= report("tile tables of the fixtures against the ART files of the data extract (per tile slot)", tile_rows, &calls, &exact);

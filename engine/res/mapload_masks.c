@@ -12,6 +12,7 @@
 #include "engine/core/log.h"
 #include "engine/res/maskbits.h"
 #include "engine/res/masksint.h"
+#include "engine/res/tileint.h"
 #define ID_DIR 20u   /* + 2 * tile set */
 #define ID_BITS 21u  /* both tile sets' bitmaps */
 #define EXT_ALIGN 64u /* B64_MASK_BLOCK: no block spans the cart's bitmaps and a custom map's */
@@ -20,7 +21,7 @@ static uint32_t pad16(uint32_t n) { return (n+15u)&~15u; }
 void b64_masks_bind(uint32_t tileset)
 {
  masks_t *const mk=&masks_state;
- b64_file_t file; uint8_t *head; uint32_t bad,end;
+ b64_file_t file; uint8_t *head; uint32_t bad,end,tiles=tiles_state()->count;
  build_bind_texel(NULL);
  if(!b64_pack_has(ID_DIR+2u*tileset) || !b64_pack_has(ID_BITS))
   sys_error("masks: the pack has no texel masks for tile set %lu",(unsigned long)tileset);
@@ -33,8 +34,8 @@ void b64_masks_bind(uint32_t tileset)
  end=mk->ext.size ? mk->ext_base+mk->ext.size : mk->bits.size;
  mk->count=b64_be32(head+8);
  if(memcmp(head,"B64K",4) || b64_be32(head+4)!=VERSION || file.size!=pad16(B64_MASK_HEADER+4u*mk->count) ||
-    b64_be32(head+12)>end || mk->count!=(uint32_t)numtiles)
-  sys_error("masks: tile set %lu directory (%lu tiles, the set has %ld)",(unsigned long)tileset,(unsigned long)mk->count,(long)numtiles);
+    b64_be32(head+12)>end || mk->count!=tiles)
+  sys_error("masks: tile set %lu directory (%lu tiles, the set has %lu)",(unsigned long)tileset,(unsigned long)mk->count,(unsigned long)tiles);
  b64_swap32(head+B64_MASK_HEADER,mk->count);
  mk->dir=(const uint32_t *)(const void *)(head+B64_MASK_HEADER);
  bad=(uint32_t)b64_mask_check(mk->dir,mk->count,tilesiz,b64_be32(head+12));

@@ -23,6 +23,18 @@ static b64_io_req_t boot_read;
 static int boot_read_active;
 static uint32_t scene_ticks;
 static uint32_t scene_flags;
+/* A game scene's game ticks (its route's clock, docs/specs/sw-sim.md 1.2);
+ * paced: a real-time play scene, whose engine ticks run the game's rate
+ * schedule (b64_rate_step), with game_time when that rate is not the
+ * engine's (the route's pad events then come per game tick); last: this
+ * engine tick ran the scene's last tick; ended: it has run. */
+static uint32_t game_ticks;
+static int paced, last, ended;
+#if B64_SW
+static int game_time;
+#else
+#define game_time 0   /* frame.h: 30 Hz games only, the engine's rate */
+#endif
 static uint32_t clock_wrap_start;
 static int clock_wrap_active;
 static const b64_route_t *scene_route;
@@ -75,11 +87,30 @@ int b64_route_endless(const b64_route_t *r,int harness)
 static const b64_route_t *input_route;
 static const uint8_t *input_data;
 static uint32_t input_run[B64_ROUTE_PORTS],input_first[B64_ROUTE_PORTS];
+#if B64_SW
+/* A packet run's bytes fit game_input_t.packet and the run (b64/route.h). */
+typedef char route_packet_fits[B64_ROUTE_PACKET_BYTES<=GAME_PACKET_MAX && 5u+B64_ROUTE_PACKET_BYTES<=B64_ROUTE_RUN_BYTES ? 1 : -1];
+#endif
 void b64_route_game_input(const b64_route_t *r,uint32_t player,uint32_t tick,game_input_t *out)
 {
  uint32_t base,k;
+#if B64_SW
+ uint32_t packets;
+#endif
  memset(out,0,sizeof(*out));
  if(!r->game || !tick || player>=B64_ROUTE_PORTS)return;
+#if B64_SW
+ /* PACKETS (b64/route.h): the game's own packet, one per game tick; a game
+  * that declares another packet size (Blood: none) never sees one. A
+  * build without Shadow Warrior has no packet runs (as no game takes one). */
+ packets=b64_be32((const uint8_t *)r->game+20)&B64_ROUTE_GAME_PACKETS;
+ if(packets) {
+  if(b64_game_decl()->packet_bytes!=B64_ROUTE_PACKET_BYTES)
+   sys_error("route: packet runs of %lu bytes, the game declares %lu",(unsigned long)B64_ROUTE_PACKET_BYTES,
+             (unsigned long)b64_game_decl()->packet_bytes);
+  out->packet_bytes=(uint8_t)B64_ROUTE_PACKET_BYTES;
+ }
+#endif
  if(r!=input_route || r->data!=input_data) {
   input_route=r; input_data=r->data;
   for(k=0;k<B64_ROUTE_PORTS;++k) { input_run[k]=0; input_first[k]=1; }
@@ -90,6 +121,9 @@ void b64_route_game_input(const b64_route_t *r,uint32_t player,uint32_t tick,gam
   const uint8_t *e=route_at(r,1u+player,base+B64_ROUTE_RUN_BYTES*input_run[player]);
   uint32_t length=b64_be32(e);
   if(tick-input_first[player]<length) {
+#if B64_SW
+   if(packets) { memcpy(out->packet,e+5,B64_ROUTE_PACKET_BYTES); return; }
+#endif
    out->forward=(int16_t)(uint16_t)((uint16_t)e[4]<<8 | e[5]);
    out->strafe=(int16_t)(uint16_t)((uint16_t)e[6]<<8 | e[7]);
    out->turn=(int32_t)b64_be32(e+8); out->look=(int32_t)b64_be32(e+12);
@@ -107,7 +141,7 @@ void b64_route_pose(const b64_route_t *r,uint32_t index,b64_pose_t *out)
  out->ang_q16=(int32_t)b64_be32(e+16); out->horiz_q16=(int32_t)b64_be32(e+20);
  out->sect=(int32_t)(b64_be32(e+24)>>16); out->flags=b64_be32(e+24)&0xffffu;
 }
-b64_input_t b64_route_tick(b64_route_t *r,uint32_t tick)
+static void route_events(b64_route_t *r,uint32_t tick)
 {
  r->shot=0;
  while(r->next<r->count) {
@@ -120,6 +154,11 @@ b64_input_t b64_route_tick(b64_route_t *r,uint32_t tick)
   in->y=(int8_t)(p[7]<128 ? (int)p[7] : (int)p[7]-256);
   ++r->next;
  }
+}
+b64_input_t b64_route_tick(b64_route_t *r,uint32_t tick)
+{
+ /* A scene on game time reads its events before each game tick (b64_scene_tick). */
+ if(!(game_time && r==scene_route))route_events(r,tick);
  r->input=r->inputs[0];
  return r->input;
 }
@@ -183,7 +222,14 @@ void b64_scene_clock_report(void)
 }
 void b64_scene_begin(const b64_route_t *route)
 {
- clock_wrap_active=0;boot_read_active=0;scene_ticks=0;scene_route=route;
+ clock_wrap_active=0;boot_read_active=0;scene_ticks=0;scene_route=route;game_ticks=0;last=ended=0;
+ paced=route->game && route->play && !route->front && !route->every;
+#if B64_SW
+ game_time=0;
+#endif
+ b64_rate_restart();
+ /* Traces and every-tick scenes run one game tick per scene tick and draw after it. */
+ b64_rate_single(route->game && !route->front && !paced);
  if(!route->map) {
   uint32_t pages;
   (void)sys_code_find("test",&pages);
@@ -196,6 +242,9 @@ void b64_scene_begin(const b64_route_t *route)
   if(route->front)b64_front_begin(route);
   else b64_trace_begin(route);
   code_loading_end();
+#if B64_SW
+  game_time=paced && b64_game_decl()->tick_hz!=B64_TICK_HZ;
+#endif
  } else {
   if(!b64_scene_load)sys_error("scene map loader not linked: %s",route->map);
   code_loading_begin();code_set_frame_handler(NULL,NULL);
@@ -210,15 +259,29 @@ void b64_scene_begin(const b64_route_t *route)
 void b64_scene_tick(void)
 {
  ++scene_ticks;
+ last=0;
  boot_read_poll();
- /* A game scene runs one game tick per scene tick and draws in
-  * b64_scene_draw; a front-end scene runs the front end, which runs the
-  * game. */
+ /* A game scene runs its game ticks (one per scene tick, or the rate's
+  * schedule in a real-time play scene: a stop or a picture ends the
+  * engine tick) and draws in b64_scene_draw; a front-end scene runs the
+  * front end, which runs the game. */
  if(scene_route && scene_route->front)b64_front_tick(scene_route,scene_ticks);
- else if(scene_route && scene_route->game)b64_trace_tick(scene_route,scene_ticks);
+ else if(scene_route && scene_route->game) {
+  b64_route_t *r=(b64_route_t *)scene_route;
+  uint32_t k=paced ? b64_rate_step() : 1u;
+  while(k--) {
+   if(game_time)route_events(r,game_ticks);
+   ++game_ticks;
+   if(b64_trace_tick(r,game_ticks) || r->shot || game_ticks==r->ticks)break;
+ }
+  if(game_ticks==r->ticks)last=ended=1;
+  return;
+ }
  /* A map scene draws the world once per tick (engine/test/scene3d.c). */
  else if(scene_route && scene_route->map && b64_scene_frame)b64_scene_frame(scene_route,scene_ticks-1);
+ if(scene_route && scene_ticks==scene_route->ticks)last=ended=1;
 }
+int b64_scene_ended(void) { return ended; }
 /* Only a play scene runs ticks back to back, unless it renders every tick
  * (`render every-tick`: frame-time measurement); every other scene's tick
  * is its frame (a map scene's pose, the boot scene's unit steps). */
@@ -229,12 +292,12 @@ uint32_t b64_scene_after(void)
 {
  uint32_t flags=scene_flags;
  scene_flags=0;
- if(scene_route && scene_ticks==scene_route->ticks)flags|=B64_SCENE_DRAW;
+ if(last)flags|=B64_SCENE_DRAW;
  return flags;
 }
 void b64_scene_draw(void)
 {
  if(!scene_route || !scene_route->game || !scene_route->play || !scene_ticks)return;
  if(scene_route->front)b64_front_draw(scene_route,scene_ticks);
- else b64_trace_draw(scene_route,scene_ticks);
+ else b64_trace_draw(scene_route,game_ticks);
 }

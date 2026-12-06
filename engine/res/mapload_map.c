@@ -16,8 +16,12 @@
 #include "engine/core/log.h"
 #include "engine/res/mapload.h"
 #include "engine/res/tileint.h"
+/* Version 4 (Blood): a 144-byte header, horizon scale 65536. Version 5
+ * (Shadow Warrior): 160 bytes, the horizon scale at 144 (n64-map.md 1). */
 #define MAP_VERSION 4u
+#define MAP_VERSION_SCALE 5u
 #define MAP_HEADER 144u
+#define MAP_HEADER_SCALE 160u
 #define MAP_WIDE 1u          /* polygon entries are 16 bits */
 #define CLIP_SCRATCH 13824u  /* collision clip lines: 768 x 18 bytes (build_bind_clipscratch) */
 static uint32_t pad16(uint32_t n) { return (n+15u)&~15u; }
@@ -88,6 +92,7 @@ const b64_map_t *mapload_map(const char *name)
  b64_map_t *const m=map_state();
  b64_file_t file; b64_mem_stats_t pool; build_counts_t counts; uint8_t *base,*more,*side;
  b64_pack_stats_t read; uint32_t id,tileset,offset[8],i,core,sprite_bytes,link_at,links,t[7],core_crc;
+ uint32_t version,header;
  if(map_is_loaded())build_unbind_world();
  /* Reads still in flight (tile pieces, sound streams, a game's) land first;
   * then the tile cache starts empty for the new map. */
@@ -105,8 +110,12 @@ const b64_map_t *mapload_map(const char *name)
  b64_pack_load(id,base,core+(pool.budget-pool.used));
  t[1]=sys_time_us(); b64_pack_stats(&read,0); core_crc=read.raw_crc;
  if(memcmp(base,"B64M",4) || file.size<MAP_HEADER)sys_error("map: %s is not a map section",name);
- if(b64_be32(base+4)!=MAP_VERSION)
-  sys_error("map: %s has format version %lu, this engine reads %lu",name,(unsigned long)b64_be32(base+4),(unsigned long)MAP_VERSION);
+ version=b64_be32(base+4);
+ if(version!=MAP_VERSION && version!=MAP_VERSION_SCALE)
+  sys_error("map: %s has format version %lu, this engine reads %lu and %lu",name,(unsigned long)version,
+            (unsigned long)MAP_VERSION,(unsigned long)MAP_VERSION_SCALE);
+ header=version==MAP_VERSION ? MAP_HEADER : MAP_HEADER_SCALE;
+ if(file.size<header)sys_error("map: %s is not a map section",name);
  if(b64_be32(base+8)!=file.size)sys_error("map: %s section size",name);
  memset(m,0,sizeof(*m));
  m->flags=b64_be32(base+12);
@@ -121,12 +130,15 @@ const b64_map_t *mapload_map(const char *name)
  for(i=0;i<8;++i)offset[i]=b64_be32(base+68u+4u*i);
  for(i=0;i<16;++i)m->pskyoff[i]=(int16_t)((uint16_t)base[100u+2u*i]<<8|base[101u+2u*i]);
  link_at=b64_be32(base+132); links=b64_be32(base+136); m->polycount=b64_be32(base+140);
+ m->horizon_scale=header==MAP_HEADER ? 65536 : (int32_t)b64_be32(base+144);
+ m->flatstat=header==MAP_HEADER_SCALE;
  m->polyentries=offset[5]; m->tilecount=offset[7];
  m->polywide=m->flags&MAP_WIDE ? 1u : 0u;
  if(counts.numsectors<1 || counts.numwalls<1 || counts.numsprites<0 || counts.spritepool<counts.numsprites ||
     counts.numsectors>16384 || counts.numwalls>16384 || counts.spritepool>16384 || m->tileset!=tileset ||
     m->pskybits<0 || m->pskybits>4 ||
-    offset[0]!=MAP_HEADER || offset[1]!=offset[0]+pad16(40u*(uint32_t)counts.numsectors) ||
+    m->horizon_scale<=0 || m->horizon_scale>65536 ||
+    offset[0]!=header || offset[1]!=offset[0]+pad16(40u*(uint32_t)counts.numsectors) ||
     offset[3]!=offset[1]+pad16(32u*((uint32_t)counts.numwalls+1u)) ||
     offset[4]!=offset[3]+pad16(2u*((uint32_t)counts.numsectors+1u)) ||
     m->polyentries>65535u || offset[6]!=offset[4]+pad16((m->polywide ? 2u : 1u)*m->polyentries) ||
@@ -152,13 +164,15 @@ const b64_map_t *mapload_map(const char *name)
  m->polys=base+offset[4];
  m->tiles=(const uint16_t *)(const void *)(base+offset[6]);
  m->links=(const b64_link_t *)(const void *)(base+link_at); m->linkcount=links;
- /* Floors and ceilings link sector to sector; a mirror (surface 2) names
-  * its wall, which must be one of the sector's. */
+ /* Floors and ceilings link sector to sector; a mirror (surface 2) or a
+  * window (3) names its wall, which must be one of the sector's; a
+  * window's start sector (pad) must be a sector. */
  for(i=0;i<links;++i) {
   const b64_link_t *l=&m->links[i]; const sectortype *s=(const sectortype *)(const void *)(base+offset[0]);
-  if(l->sector<0 || l->sector>=counts.numsectors || l->target<0 || l->ceiling>B64_LINK_MIRROR ||
-     (l->ceiling==B64_LINK_MIRROR ? l->target<s[l->sector].wallptr || l->target>=s[l->sector].wallptr+s[l->sector].wallnum :
-      l->target>=counts.numsectors))
+  if(l->sector<0 || l->sector>=counts.numsectors || l->target<0 || l->ceiling>B64_LINK_WINDOW ||
+     (l->ceiling>=B64_LINK_MIRROR ? l->target<s[l->sector].wallptr || l->target>=s[l->sector].wallptr+s[l->sector].wallnum :
+      l->target>=counts.numsectors) ||
+     (l->ceiling==B64_LINK_WINDOW && l->pad>=(uint32_t)counts.numsectors))
    sys_error("map: %s link %lu",name,(unsigned long)i);
  }
  check_polygons(m,name,(const sectortype *)(const void *)(base+offset[0]),counts.numsectors,counts.numwalls);

@@ -2,6 +2,7 @@
 #ifndef B64_UI_MSG_H
 #define B64_UI_MSG_H
 #include <stdint.h>
+#include "engine/ui/front.h"   /* B64_UI_EXT */
 /* The on-screen message lines behind eng_msg (docs/specs/blood-view.md 5.7,
  * the default behaviour; engine/ui/msg.c, resident). The look (font,
  * position, line count, time, shades) is the cooked UI section's
@@ -27,6 +28,13 @@ void b64_msg_draw(int32_t clock, int32_t player, int32_t layout);
  * sets the look from the UI section in code unit `init`
  * (engine/ui/init_msg.c). */
 #define MSG_LINES_MAX 16u   /* the message-count option's range (5.7) */
-typedef struct { uint32_t next, seq; const uint8_t *font; int32_t x, y, lines, time, top, step, spread; } msg_queue_t;
+/* align (version 2, layout MSG_ALIGN): 1 each line is centred on x, else
+ * its left edge is at x. */
+typedef struct {
+ uint32_t next, seq; const uint8_t *font; int32_t x, y, lines, time, top, step, spread;
+#if B64_UI_EXT
+ int32_t align;
+#endif
+} msg_queue_t;
 msg_queue_t *msg_queue(void);
 #endif

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# M6 mirrors (docs/design/render.md 3): E2M4's two-sided mirror wall 3838
+# (`cstat` 0, sector 478 behind it), seen from sectors 486, 470 and 487. Blood's
+# flood does not stop at it (only Shadow Warrior maps close it, sw-view.md
+# 5.2): main and a branch must draw these pictures byte for byte alike.
+scene m6-mirror-e2m4
+start boot
+map e2m4
+ticks 60
+seed 1
+observe pools
+observe m1-poses
+observe m1-frame
+at 0 pose 20000 5280 -44032 100663296 6553600 486 shot mirror-a
+at 20 pose 19800 6200 -44032 98566144 6553600 470 shot mirror-b
+at 40 pose 20200 5600 -40000 102760448 7864320 487 shot mirror-c

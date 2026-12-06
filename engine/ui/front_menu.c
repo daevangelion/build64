@@ -35,15 +35,18 @@
 #include "b64/render.h"
 #include "b64/gpu.h"
 #include "b64/limits.h"
+#include "b64/snd.h"
 #include "engine/net/qw_client.h"
 #include "engine/core/sys.h"
 /* b64_ui.menu: the stack depth, the chosen episode, then per level the
  * menu id and its cursor; the server screen's field being edited (0 none,
  * 1 + its row). */
+/* Version 2 (n64-ui.md 6): the state bytes engine/ui/ext.c keeps after
+ * these (front.h FRONT_M_*). */
 enum { M_DEPTH, M_EPISODE, M_ID, M_CUR = M_ID + 8, M_EDIT = M_CUR + 8, M_END };
-typedef char front_menu_fits[M_END<=(int)sizeof(b64_ui.menu) ? 1 : -1];
+typedef char front_menu_fits[(int)M_END==(int)FRONT_M_SND && (int)FRONT_M_END<=(int)sizeof(b64_ui.menu) ? 1 : -1];
 enum { MN_TITLE, MN_MAIN, MN_EPISODE, MN_SKILL, MN_LOAD, MN_SAVE, MN_OPTIONS, MN_PAUSE, MN_STATS, MN_MP, MN_JOIN,
-       MN_MATCH_END, MN_SERVER, MN_NET_PAUSE, MN_LOADING, MN_BROWSER };
+       MN_MATCH_END, MN_SERVER, MN_NET_PAUSE, MN_LOADING, MN_BROWSER, MN_LEVEL };
 /* The server screen's rows (PC). */
 enum { SV_BROWSER, SV_ADDRESS, SV_NAME, SV_CONNECT, SV_COUNT };
 /* The server browser's lines: the step and the lines shown at once under
@@ -92,6 +95,32 @@ static const uint8_t table[T_END] = {
 static unsigned depth(void) { return b64_ui.menu[M_DEPTH]; }
 static unsigned top(void) { return b64_ui.menu[M_ID+depth()-1u]; }
 static unsigned cursor(void) { return b64_ui.menu[M_CUR+depth()-1u]; }
+/* ---- version 2: menu looks, sounds (n64-ui.md 6.2, 6.4; engine/ui/ext.c) ---- */
+typedef front_look_t look_t;
+/* A menu's look: the version 1 defaults (the caller's layout), the
+ * section's record over them. */
+static void look_of(unsigned id,look_t *l,int32_t x,int32_t y,int32_t step,int32_t value_x)
+{
+ l->header=l->cursor=-1; l->flags=0; l->item=ST_ITEM; l->select=ST_SELECT; l->off=ST_OFF; l->sub=ST_DETAIL;
+ l->x=x; l->y=y; l->step=step; l->value_x=value_x; l->sub_dy=0;
+#if B64_UI_EXT
+ front_look_apply(id,l);
+#else
+ (void)id;
+#endif
+}
+/* Sound kinds of the section's sound table (n64-ui.md 6.4). */
+enum { SND_MOVE, SND_CHOOSE, SND_BACK, SND_CLOSE, SND_SKILL };
+#if B64_UI_EXT
+#define sound front_sound
+#else
+#define sound(id,slot) (-1)
+#endif
+enum { SL_MOVE=FRONT_SL_MOVE, SL_CHOOSE=FRONT_SL_CHOOSE, SL_BACK=FRONT_SL_BACK, SL_CLOSE=FRONT_SL_CLOSE,
+       SL_VOICE=FRONT_SL_VOICE };
+#define MF_LEFT FRONT_MF_LEFT
+#define MF_VALUES_LEFT FRONT_MF_VALUES_LEFT
+#define MF_SUBTITLES FRONT_MF_SUBTITLES
 static void set_cursor(unsigned c) { b64_ui.menu[M_CUR+depth()-1u]=(uint8_t)c; }
 static void reset(unsigned id) { b64_ui.menu[M_DEPTH]=1; b64_ui.menu[M_ID]=(uint8_t)id; b64_ui.menu[M_CUR]=0; }
 static void push(unsigned id,unsigned c)
@@ -101,17 +130,23 @@ static void push(unsigned id,unsigned c)
  b64_ui.menu[M_ID+d]=(uint8_t)id; b64_ui.menu[M_CUR+d]=(uint8_t)c; b64_ui.menu[M_DEPTH]=(uint8_t)(d+1u);
 }
 /* The episode list's rows: the game's episodes but those absent from this
- * cart (b64_ui.absent), in the game's order. */
+ * cart (b64_ui.absent) and (version 2) those the section marks match-only
+ * (n64-ui.md 6.3), in the game's order. */
+#if B64_UI_EXT
+#define listed(e) front_listed(e)
+#else
+#define listed(e) (!((b64_ui.absent>>(e))&1u))
+#endif
 static unsigned episode_rows(void)
 {
  unsigned e,n=0;
- for(e=0;e<b64_ui.episodes;++e)n+=!((b64_ui.absent>>e)&1u);
+ for(e=0;e<b64_ui.episodes;++e)n+=listed(e)!=0;
  return n;
 }
 static unsigned episode_at(unsigned row)
 {
  unsigned e;
- for(e=0;e<b64_ui.episodes;++e)if(!((b64_ui.absent>>e)&1u) && !row--)return e;
+ for(e=0;e<b64_ui.episodes;++e)if(listed(e) && !row--)return e;
  return 0;
 }
 static unsigned items(unsigned id)
@@ -266,7 +301,7 @@ static void mp_fix(void)
  if(m->episode<b64_ui.episodes && m->level>=b64_ui.levels[m->episode])m->level=0;
  b64_ui.mp_level[0]=0;
  if(game_level_title && m->episode<b64_ui.episodes && b64_ui.levels[m->episode]) {
-  const char *t=game_level_title(m->episode,m->level); unsigned i=0;
+  const char *t=b64_ui_level_title(m->episode,m->level); unsigned i=0;
   for(;t && i<B64_UI_NAME-1u && t[i];++i)b64_ui.mp_level[i]=t[i];
   b64_ui.mp_level[i]=0;
  }
@@ -408,7 +443,11 @@ static void choose(unsigned id,unsigned c)
   b64_ui.menu[M_EPISODE]=(uint8_t)episode_at(c);
   push(MN_SKILL,b64_ui.skill_default<b64_ui.skills ? b64_ui.skill_default : 0u);
   break;
- case MN_SKILL: act(B64_UI_NEW_GAME,b64_ui.menu[M_EPISODE],c); break;
+ case MN_SKILL:
+  /* the skill's voice first, when the section has one: the game starts once it has ended (input) */
+  if(sound(SND_SKILL+c,SL_VOICE)>=0)b64_ui.menu[FRONT_M_WAIT]=(uint8_t)(c+1u);
+  else act(B64_UI_NEW_GAME,b64_ui.menu[M_EPISODE],c);
+  break;
  case MN_LOAD: if(loadable(c))act(B64_UI_LOAD,c,0); break;
  case MN_SAVE: if(b64_ui.has_medium)act(B64_UI_SAVE,c,0); break;
  case MN_OPTIONS: if(c==OPT_LAYOUT || c==OPT_TEXTURES)step_option(c,*option(c) ? -1 : 1); break;
@@ -438,6 +477,7 @@ static void choose(unsigned id,unsigned c)
 static void back(void)
 {
  if(depth()>1u) {
+  (void)sound(SND_BACK,SL_BACK);
   /* leaving the options: the record written when they changed */
   if(top()==MN_OPTIONS) {
    b64_ui_options_t kept;
@@ -448,10 +488,19 @@ static void back(void)
   b64_ui.menu[M_DEPTH]=(uint8_t)(depth()-1u);
   return;
  }
+ /* the root: the menus close */
+ (void)sound(SND_BACK,SL_BACK); (void)sound(SND_CLOSE,SL_CLOSE);
  if(top()==MN_MAIN)reset(MN_TITLE);
  else if(top()==MN_PAUSE || top()==MN_NET_PAUSE)act(B64_UI_RESUME,0,0);
  else if(top()==MN_BROWSER)act(B64_UI_DISCONNECT,0,0);
 }
+/* The end screen's first press starts the figure's move (n64-ui.md 6.6),
+ * which ends the screen when it has played; without one it continues. */
+#if B64_UI_EXT
+#define figure_start front_figure_start
+#else
+#define figure_start() 0
+#endif
 static void input(void)
 {
  uint16_t p=b64_ui.pressed; unsigned id,n,c;
@@ -459,6 +508,16 @@ static void input(void)
  /* A result line stays up until the next press, which only clears it. */
  if(b64_ui.busy!=B64_UI_IDLE) { if(p)b64_ui.busy=B64_UI_IDLE; return; }
  if(b64_ui.note[0]) { if(p)b64_ui.note[0]=0; return; }
+#if B64_UI_EXT
+ /* the chosen skill's voice: the game starts when it has ended */
+ if(b64_ui.menu[FRONT_M_WAIT]) {
+  if(!front_slot_playing(SL_VOICE)) {
+   act(B64_UI_NEW_GAME,b64_ui.menu[M_EPISODE],b64_ui.menu[FRONT_M_WAIT]-1u); b64_ui.menu[FRONT_M_WAIT]=0;
+  }
+  return;
+ }
+ if(depth() && top()==MN_STATS && b64_ui.menu[FRONT_M_MOVE]) { if(front_figure_step())act(B64_UI_CONTINUE,0,0); return; }
+#endif
 #if B64_PC
  /* A text field being edited takes the keyboard's characters, no buttons. */
  if(b64_ui.menu[M_EDIT]) { edit(); return; }
@@ -473,7 +532,7 @@ static void input(void)
  if(!p || !depth())return;
  id=top(); n=items(id); c=cursor();
  if(id==MN_TITLE) { if(p&(B64_PAD_START|B64_PAD_A))reset(MN_MAIN); return; }
- if(id==MN_STATS) { if(p&(B64_PAD_START|B64_PAD_A))act(B64_UI_CONTINUE,0,0); return; }
+ if(id==MN_STATS) { if((p&(B64_PAD_START|B64_PAD_A)) && !figure_start())act(B64_UI_CONTINUE,0,0); return; }
  if(id==MN_MATCH_END) {
   /* the same match again, or the title */
   const game_match_t *g=b64_play_current_match();
@@ -487,42 +546,72 @@ static void input(void)
   return;
  }
  /* START on the pause root resumes; elsewhere it is A. */
- if((p&B64_PAD_START) && (id==MN_PAUSE || id==MN_NET_PAUSE)) { act(B64_UI_RESUME,0,0); return; }
+ if((p&B64_PAD_START) && (id==MN_PAUSE || id==MN_NET_PAUSE)) {
+  (void)sound(SND_BACK,SL_BACK); (void)sound(SND_CLOSE,SL_CLOSE); act(B64_UI_RESUME,0,0); return;
+ }
  if(c>=n && n)c=n-1u;
  if(p&B64_PAD_B)back();
- else if(p&(B64_PAD_A|B64_PAD_START)) { if(n)choose(id,c); }
- else if(p&B64_PAD_UP) { if(n)set_cursor(next_row(id,c,-1)); }
- else if(p&B64_PAD_DOWN) { if(n)set_cursor(next_row(id,c,1)); }
- else if(id==MN_OPTIONS && (p&(B64_PAD_LEFT|B64_PAD_RIGHT)))step_option(c,p&B64_PAD_LEFT ? -1 : 1);
- else if(id==MN_MP && (p&(B64_PAD_LEFT|B64_PAD_RIGHT)))mp_step(c,p&B64_PAD_LEFT ? -1 : 1);
+ else if(p&(B64_PAD_A|B64_PAD_START)) { if(n && selectable(id,c)) { (void)sound(SND_CHOOSE,SL_CHOOSE); choose(id,c); } }
+ else if(p&(B64_PAD_UP|B64_PAD_DOWN)) {
+  if(n)set_cursor(next_row(id,c,p&B64_PAD_UP ? -1 : 1));
+  if(cursor()!=c)(void)sound(SND_MOVE,SL_MOVE);
+ }
+ else if((id==MN_OPTIONS || id==MN_MP) && (p&(B64_PAD_LEFT|B64_PAD_RIGHT))) {
+  (void)sound(SND_MOVE,SL_MOVE);
+  if(id==MN_OPTIONS)step_option(c,p&B64_PAD_LEFT ? -1 : 1); else mp_step(c,p&B64_PAD_LEFT ? -1 : 1);
+ }
 }
 /* ---- drawing ---- */
-static unsigned row_style(unsigned i,int enabled) { return !enabled ? ST_OFF : i==cursor() ? ST_SELECT : ST_ITEM; }
+/* A row's style in the top menu's look (n64-ui.md 6.2). */
+static unsigned row_style(unsigned i,int enabled)
+{
+ look_t l; look_of(top(),&l,0,0,0,0);
+ return !enabled ? l.off : i==cursor() ? l.select : l.item;
+}
 static void banner(const char *title)
 {
  front_picture(PIC_BANNER);
  front_text_fit(ST_BANNER,front_layout(L_ITEM_X),front_layout(L_BANNER_Y),title,FRONT_CENTRE,front_layout(L_BANNER_W));
 }
+/* A menu's title: its look's header picture, else the banner and the text. */
+static void heading(const look_t *l,const char *title)
+{
+ if(l->header>=0)front_picture((unsigned)l->header);
+ else banner(title);
+}
+/* The look's cursor picture beside the cursor's row, whose text's top-left
+ * is (x, y) (n64-ui.md 6.2). */
+static void cursor_at(const look_t *l,int32_t x,int32_t y)
+{ if(l->cursor>=0)front_picture_at((unsigned)l->cursor,-1,x,y); }
 /* A plain list under its title: the step shrinks to keep ITEM_ROWS rows' height
- * (on the 640x400 screen not below a row of text, b64_draw2d_rows). */
+ * (on the 640x400 screen not below a row of text, b64_draw2d_rows). Rows
+ * centred on x, or left-aligned at it; an episode's subtitle under its row. */
 static void list(unsigned id,unsigned title)
 {
- int32_t step=front_layout(L_ITEM_STEP),rows=front_layout(L_ITEM_ROWS),y=front_layout(L_ITEM_Y),x=front_layout(L_ITEM_X);
- unsigned i,n=items(id); int32_t h=front_height(ST_ITEM,0);
- banner(front_string(title));
+ look_t l; int32_t step,rows=front_layout(L_ITEM_ROWS),y,x,h,room;
+ unsigned i,n=items(id),left;
+ look_of(id,&l,front_layout(L_ITEM_X),front_layout(L_ITEM_Y),front_layout(L_ITEM_STEP),0);
+ step=l.step; y=l.y; x=l.x; h=front_height(l.item,0); left=(l.flags&MF_LEFT)!=0;
+ heading(&l,front_string(title));
  if((int32_t)n>rows)step=step*rows/(int32_t)n;
  if(b64_draw2d_rows(h)>h && step<b64_draw2d_rows(h))step=b64_draw2d_rows(h);
+ room=left ? B64_WIDTH-x-8 : 2*(x<160 ? x : 320-x)-16;
  for(i=0;i<n;++i) {
   const char *text=id==MN_MAIN ? front_string(i<MAIN_ITEMS ? table[T_MAIN+i] : S_JOIN_SERVER) :
                    id==MN_PAUSE ? front_string(table[T_PAUSE+i]) :
                    id==MN_NET_PAUSE ? front_string(i ? S_DISCONNECT : S_RESUME) :
                    id==MN_EPISODE ? b64_ui.episode[episode_at(i)] : b64_ui.skill[i];
-  front_text_fit(row_style(i,selectable(id,i)),x,y+(int32_t)i*step,text,FRONT_CENTRE,
-                 2*(x<160 ? x : 320-x)-16);
+  unsigned s=row_style(i,selectable(id,i)); int32_t ry=y+(int32_t)i*step;
+  front_text_fit(s,x,ry,text,left ? FRONT_LEFT : FRONT_CENTRE,room);
+  if(B64_UI_EXT && (l.flags&MF_SUBTITLES) && id==MN_EPISODE) {
+   const char *sub=b64_ui_name(FRONT_NAME_SUBTITLE,episode_at(i),NULL,NULL,NULL);
+   if(sub)front_text(l.sub,0,x,ry+l.sub_dy,sub,left ? FRONT_LEFT : FRONT_CENTRE);
+  }
+  if(i==cursor())cursor_at(&l,left ? x : x-(front_width(s,front_width(s,0,text)>room,text)>>1),ry);
  }
 }
-/* Text built here is bounded: section strings are at most 31 characters
- * (front_check), numbers at most 10 digits. */
+/* Text built here is bounded: section strings are at most 40 characters
+ * (front_check; version 1: 31), numbers at most 10 digits. */
 static char *mmss(char *p,uint32_t seconds)
 {
  p=front_number(p,seconds/60u,1); *p++=':'; return front_number(p,seconds%60u,2);
@@ -549,17 +638,21 @@ static void options(void)
   * has no strings for them (the 4 MiB carts' packs stay as they were);
   * 640x400 interlaced ships as a plain value, unlabelled (user, D27) */
  static const char res_text[][12]={"RESOLUTION","320X240","640X240","640X400"};
- int32_t y=front_layout(L_ITEM_Y),step=front_layout(L_ITEM_STEP); unsigned i,n=items(MN_OPTIONS);
+ look_t l; int32_t y,step,vx; unsigned i,n=items(MN_OPTIONS),va;
+ look_of(MN_OPTIONS,&l,front_layout(L_OPT_LABEL_X),front_layout(L_ITEM_Y),front_layout(L_ITEM_STEP),front_layout(L_OPT_VALUE_X));
+ y=l.y; step=l.step; vx=l.value_x; va=l.flags&MF_VALUES_LEFT ? FRONT_LEFT : FRONT_RIGHT;
+ heading(&l,front_string(S_OPTIONS));
  for(i=0;i<n;++i,y+=step) {
   unsigned s=row_style(i,1),v=*option(i); char num[12],label[40];
   const char *name=i==OPT_RESOLUTION ? res_text[0] : front_string(table[T_NAME+i]);
   /* SCREEN EDGE X and Y: the section's SCREEN EDGE and the axis */
   if(i==OPT_EDGE_X || i==OPT_EDGE_Y) { front_copy(front_copy(label,name),i==OPT_EDGE_X ? " X" : " Y"); name=label; }
-  front_text(s,0,front_layout(L_OPT_LABEL_X),y,name,FRONT_LEFT);
-  if(i==OPT_LAYOUT)front_text(s,0,front_layout(L_OPT_VALUE_X),y,front_string(v ? S_SWAPPED : S_STANDARD),FRONT_RIGHT);
-  else if(i==OPT_TEXTURES)front_text(s,0,front_layout(L_OPT_VALUE_X),y,front_string(v ? S_SHARP : S_SMOOTH),FRONT_RIGHT);
-  else if(i==OPT_RESOLUTION)front_text(s,0,front_layout(L_OPT_VALUE_X),y,res_text[1u+v],FRONT_RIGHT);
-  else { front_number(num,v,1); front_text(s,0,front_layout(L_OPT_VALUE_X),y,num,FRONT_RIGHT); }
+  front_text(s,0,l.x,y,name,FRONT_LEFT);
+  if(i==OPT_LAYOUT)front_text(s,0,vx,y,front_string(v ? S_SWAPPED : S_STANDARD),va);
+  else if(i==OPT_TEXTURES)front_text(s,0,vx,y,front_string(v ? S_SHARP : S_SMOOTH),va);
+  else if(i==OPT_RESOLUTION)front_text(s,0,vx,y,res_text[1u+v],va);
+  else { front_number(num,v,1); front_text(s,0,vx,y,num,va); }
+  if(i==cursor())cursor_at(&l,l.x,y);
  }
  if(cursor()==OPT_EDGE_X || cursor()==OPT_EDGE_Y)guide();
 }
@@ -644,11 +737,14 @@ static void browser(void)
 }
 static void slots(int saving)
 {
- int32_t y=front_layout(L_SLOT_Y),x=front_layout(L_SLOT_TEXT_X); unsigned i;
+ int32_t y=front_layout(L_SLOT_Y),x=front_layout(L_SLOT_TEXT_X); unsigned i; look_t l;
+ look_of(saving ? MN_SAVE : MN_LOAD,&l,0,0,0,0);
+ heading(&l,front_string(saving ? S_SAVE_GAME : S_LOAD_GAME));
  for(i=0;i<B64_SAVE_SLOTS;++i,y+=front_layout(L_SLOT_STEP)) {
   const b64_ui_slot_t *s=&b64_ui.slot[i];
   unsigned st=row_style(i,b64_ui.has_medium && (saving || (s->state==B64_SAVE_OK && !s->other)));
   char num[12],line[96],*p; const char *m;
+  if(i==cursor())cursor_at(&l,front_layout(L_SLOT_NUM_X),y);
   front_number(num,i+1u,1);
   front_text(st,0,front_layout(L_SLOT_NUM_X),y,num,FRONT_LEFT);
   if(s->state!=B64_SAVE_OK) {
@@ -674,9 +770,31 @@ static void fraction(char *p,int32_t a,int32_t b)
  p=front_copy(front_number(p,a<0 ? 0u : (uint32_t)a,1),front_string(S_OF));
  front_number(p,b<0 ? 0u : (uint32_t)b,1);
 }
+#if B64_UI_EXT
+/* ---- version 2: the loading and end screens' lines (n64-ui.md 6.5) ---- */
+enum { LINE_LOADING, LINE_STATS };
+/* Screen `screen`'s lines: each its label string then its field, in its
+ * style at (x, y), aligned (`draw` 0: only counted); the number of the
+ * screen's lines. */
+static unsigned lines(unsigned screen,int draw)
+{
+ uint32_t n,i; const uint8_t *r; char text[96];
+ (void)front_ext(FX_LINES,&n);
+ for(i=0;draw && i<n;++i)
+  if((r=front_line(i,screen,text))!=NULL)front_text(r[1],0,(int16_t)(r[4]<<8|r[5]),(int16_t)(r[6]<<8|r[7]),text,r[2]);
+ return front_line_count(screen);
+}
+#endif
 static void stats(void)
 {
  int32_t y=front_layout(L_STAT_Y),step=front_layout(L_STAT_STEP); char line[64];
+#if B64_UI_EXT
+ /* the figure under the lines (its frames are opaque pieces of the picture) */
+ if(lines(LINE_STATS,0)) {
+  if(front_has_picture(PX_FIGURE))front_picture_at(PX_FIGURE,front_figure_tile(),0,0);
+  (void)lines(LINE_STATS,1); return;
+ }
+#endif
  banner(b64_ui.level_title);
  fraction(line,b64_ui.kills,b64_ui.kills_total);
  stat_row(y,S_KILLS,line);
@@ -689,7 +807,7 @@ static void stats(void)
 /* ---- local multiplayer's screens ---- */
 /* The MULTIPLAYER rows' step: 15 rows in the small font. */
 #define MP_STEP 11
-/* A row's value as text (p: room for 40 characters). */
+/* A row's value as text (p: room for 51 characters). */
 static const char *mp_text(unsigned row,char *p)
 {
  const b64_ui_match_t *m=&b64_ui.mp; unsigned v=*mp_value(row);
@@ -716,7 +834,7 @@ static const char *mp_text(unsigned row,char *p)
 static void mp_settings(void)
 {
  int32_t y=front_layout(L_ITEM_Y)-12,lx=front_layout(L_OPT_LABEL_X)-24,vx=front_layout(L_OPT_VALUE_X)+24; unsigned i;
- char num[40];
+ char num[52];
  banner(front_string(S_MULTIPLAYER));
  for(i=0;i<MP_COUNT;++i,y+=MP_STEP) {
   unsigned s=row_style(i,mp_row_on(i));
@@ -729,7 +847,7 @@ static void mp_settings(void)
 static char *player_name(char *p,unsigned n) { return front_number(front_copy(p,front_string(S_PLAYER)),n+1u,1); }
 static void mp_join(void)
 {
- int32_t y=front_layout(L_STAT_Y),step=front_layout(L_STAT_STEP); unsigned i; char line[48];
+ int32_t y=front_layout(L_STAT_Y),step=front_layout(L_STAT_STEP); unsigned i; char line[56];
  banner(front_string(S_MULTIPLAYER));
  for(i=0;i<GAME_PLAYERS_MAX;++i,y+=step) {
   int here=(b64_ui.pads>>i)&1u;
@@ -745,7 +863,7 @@ static void match_end(void)
 {
  /* rows a line of text apart at least (b64_draw2d_rows: the 640x400 screen) */
  int32_t y=front_layout(L_STAT_Y),step=b64_draw2d_rows(front_layout(L_STAT_STEP)*3/4),h=front_height(ST_SELECT,0);
- int32_t prompt=front_layout(L_STAT_PROMPT_Y)+40; unsigned i; char line[48],*p;
+ int32_t prompt=front_layout(L_STAT_PROMPT_Y)+40; unsigned i; char line[56],*p;
  banner(front_string(S_MATCH_OVER));
  if(b64_ui.end_mode==GAME_MODE_TEAMS) {
   for(i=0;i<2u;++i,y+=step) {
@@ -795,6 +913,11 @@ static void draw(void)
 {
  unsigned id=top();
  if(id==MN_TITLE)front_picture(PIC_TITLE);
+#if B64_UI_EXT
+ /* version 2: the end screen's and the loading screen's own pictures */
+ else if(id==MN_STATS && front_has_picture(PX_STATS))front_picture(PX_STATS);
+ else if(id==MN_LEVEL)front_picture(PX_LOADING);
+#endif
  else front_picture(b64_ui.in_game ? PIC_DIM : PIC_MENU);
  switch(id) {
  case MN_TITLE:
@@ -822,18 +945,26 @@ static void draw(void)
 #endif
  case MN_EPISODE: list(id,S_EPISODE); break;
  case MN_SKILL: list(id,S_SKILL); break;
- case MN_LOAD: banner(front_string(S_LOAD_GAME)); slots(0); break;
- case MN_SAVE: banner(front_string(S_SAVE_GAME)); slots(1); break;
- case MN_OPTIONS: banner(front_string(S_OPTIONS)); options(); break;
+ case MN_LOAD: slots(0); break;
+ case MN_SAVE: slots(1); break;
+ case MN_OPTIONS: options(); break;
  case MN_STATS: stats(); break;
+#if B64_UI_EXT
+ case MN_LEVEL: (void)lines(LINE_LOADING,1); break;
+#endif
  case MN_MP: mp_settings(); break;
  case MN_JOIN: mp_join(); break;
  case MN_MATCH_END: match_end(); break;
  default: break;
  }
- if(b64_ui.busy!=B64_UI_IDLE && b64_ui.busy<T_END-T_BUSY)
+ if(b64_ui.busy!=B64_UI_IDLE && b64_ui.busy<T_END-T_BUSY) {
+#if B64_UI_EXT
+  /* a save or load under way: on the loading screen's picture (sw-ui.md 1.5) */
+  if(b64_ui.busy==B64_UI_SAVING || b64_ui.busy==B64_UI_LOADING)front_picture(PX_LOADING);
+#endif
   front_text(ST_BUSY,0,front_layout(L_ITEM_X),front_layout(L_BUSY_Y),
              front_string(b64_ui.busy==B64_UI_SAVE_TOO_LARGE ? S_SAVE_TOO_LARGE : table[T_BUSY+b64_ui.busy]),FRONT_CENTRE);
+ }
 }
 uint32_t b64_unit_front(uint32_t op)
 {
@@ -841,10 +972,13 @@ uint32_t b64_unit_front(uint32_t op)
  case B64_UI_OP_OPEN:
   front_check();
   b64_ui.menu[M_EPISODE]=0; b64_ui.menu[M_EDIT]=0;
+#if B64_UI_EXT
+  front_sounds_reset();
+#endif
   reset(b64_ui.screen==B64_UI_MAIN ? MN_MAIN : b64_ui.screen==B64_UI_PAUSE ? MN_PAUSE :
         b64_ui.screen==B64_UI_STATS ? MN_STATS : b64_ui.screen==B64_UI_MATCH_END ? MN_MATCH_END :
         b64_ui.screen==B64_UI_NET_PAUSE ? MN_NET_PAUSE : b64_ui.screen==B64_UI_JOINING ? MN_LOADING :
-        b64_ui.screen==B64_UI_BROWSER ? MN_BROWSER : MN_TITLE);
+        b64_ui.screen==B64_UI_BROWSER ? MN_BROWSER : b64_ui.screen==B64_UI_LEVEL ? MN_LEVEL : MN_TITLE);
   if(b64_ui.screen==B64_UI_MATCH_END)match_end_open();
   break;
  case B64_UI_OP_INPUT: input(); break;

@@ -22,9 +22,11 @@
 #define B64_UI_NAME 32u          /* text fields, NUL-terminated */
 #define B64_UI_MAP 17u           /* a map's name (at most 16 characters), NUL-terminated */
 /* Screens the driver opens (B64_UI_OP_OPEN); the front keeps its own
- * sub-menus below them. */
+ * sub-menus below them. LEVEL: the loading screen before a map loads
+ * (version 2 sections that have one, n64-ui.md 6.5; b64_ui.level_title
+ * names the level). */
 enum { B64_UI_TITLE, B64_UI_MAIN, B64_UI_PAUSE, B64_UI_STATS, B64_UI_MATCH_END, B64_UI_NET_PAUSE, B64_UI_JOINING,
-       B64_UI_BROWSER };
+       B64_UI_BROWSER, B64_UI_LEVEL };
 /* Actions the front asks for (b64_ui.action, cleared by the driver). */
 enum {
  B64_UI_NONE,
@@ -168,6 +170,15 @@ typedef struct {
  uint8_t menu[64];
 } b64_ui_t;
 extern b64_ui_t b64_ui;
+/* The level's title (episode e, level l of the game's table): the UI
+ * section's name for its map when it has one (n64-ui.md 6.3, version 2:
+ * Twin Dragon's), else the game's. */
+const char *b64_ui_level_title(int32_t e, int32_t l);
+/* The section's name of kind 0 (episode e's title), 1 (its subtitle) or 2
+ * (the level whose map is `map`, any case; e unused): its text, best and
+ * par times in seconds (-1: none; times may be NULL). NULL when the
+ * section names none (always in a version 1 section). */
+const char *b64_ui_name(unsigned kind, unsigned e, const char *map, int32_t *best, int32_t *par);
 /* Unit `front` (uint32_t b64_unit_front(uint32_t op)): OPEN starts
  * b64_ui.screen at its first item; INPUT reads b64_ui.pressed and may set
  * an action; DRAW draws the screen, only inside the 2D layer (over the

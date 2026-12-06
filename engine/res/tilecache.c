@@ -2,7 +2,8 @@
 /* Tile store reader and tile cache (docs/formats/n64-tiles.md,
  * docs/design/tile-cache.md). The `tiles` pool holds, in this order: the
  * lookup palettes, the bound tile set's directory and metadata, the Build
- * API's picsiz and gotpic arrays, the cache's own tables, and the arena.
+ * API's picsiz and gotpic arrays, the cache's own tables, and the arena
+ * (gotpic is the renderer's to set, engine/render/rintern.h r_got).
  * The arena is one address-ordered chain of blocks; a piece takes the first
  * free block that fits, after evicting least recently used pieces until one
  * does. A piece used in the current frame is never evicted (the RDP may
@@ -13,13 +14,14 @@
  * nothing until it is given back. The pack's voxel model section
  * (n64-models.md) is resident after the tables when the pack has one; its
  * pictures are cached and drawn as tile numbers B64_TILE_MODEL_BASE and
- * up, like tiles, with no gotpic bit. */
+ * up, like tiles. */
 #include <string.h>
 #include "b64/tiles.h"
 #include "b64/pack.h"
 #include "b64/io.h"
 #include "b64/mem.h"
 #include "b64/build.h"
+#include "b64/res.h"
 #include "b64/limits.h"
 #include "b64/gpu.h"
 #include "b64/code.h"
@@ -42,6 +44,20 @@
  * KEPT in both links, so eviction never finds them. */
 #define KEPT 0xfffeu
 #define KEEP_TILES 256u
+/* A piece's key in the cache: the tile number and the piece number, 255 for
+ * a second entry's one piece. Shadow Warrior builds: version 2, the 2D
+ * layer's full-resolution picture of a tile the bound half-resolution set
+ * halves (n64-tiles.md 6), is kept under the tile number + 0x8000; its
+ * small palettes as version 0 of that number. */
+#if B64_SW
+#define PKEY(version,piece) ((version)==1u ? SECOND_PIECE : (piece))
+#define TKEY(tile,version) ((version)==2u ? (int32_t)((uint32_t)(tile)|0x8000u) : (tile))
+#define VKEY(version) ((version)&1u)
+#else
+#define PKEY(version,piece) ((version) ? SECOND_PIECE : (piece))
+#define TKEY(tile,version) (tile)
+#define VKEY(version) (version)
+#endif
 enum { UNUSED, FREE, LOADING, READY };
 static tile_cache_t tc;
 /* Decoded directory entries of recently asked (tile, version): a frame asks
@@ -111,7 +127,7 @@ void b64_tiles_bind(uint32_t tileset)
 uint32_t b64_tiles_bound(void) { return tc.bound ? tc.tileset : UINT32_MAX; }
 /* A lookup's 256 TLUT entries under the active base palette. */
 static const uint8_t *palette(unsigned pal)
-{ return tc.tlut_base+512u*(pal<LOOKUPS ? pal : 0u); }
+{ return tc.tlut_base+512u*(pal<tc.lookups ? pal : 0u); }
 /* A tile's second entry: binary search of the table after the entries. */
 static const uint8_t *second_entry(int32_t tile)
 {
@@ -138,6 +154,31 @@ static void __attribute__((noinline)) absent(int32_t tile)
  if(tc.stats.absent++<8u)
   log_printf("res-miss: tile %ld of set %lu is not on this cart\n",(long)tile,(unsigned long)tc.tileset);
 }
+#if B64_SW
+/* The full set's entry of a tile for the 2D layer (version 2): its slot,
+ * else one read of 16 bytes of the cart's TDIR, behind at most the read in
+ * flight, outside the frame's read budget (as engine/res/masks.c fetch).
+ * Out of the hot code. */
+__attribute__((noinline,cold)) static const uint8_t *layer_entry(int32_t tile)
+{
+ uint8_t *slot=tc.layer+16u*((uint32_t)tile&(LAYER_SLOTS-1u)); uint32_t at=16u+8u*(uint32_t)tile; b64_io_req_t r;
+ if(be32(slot)==(uint32_t)tile+1u)return slot+8;
+ memset(&r,0,sizeof(r)); r.dst=slot; r.offset=b64_pack_rom(&tc.full_dir,at&~15u); r.size=16;
+ while(b64_io_submit_first(&r)==B64_IO_SUBMIT_BUSY)b64_io_pump();
+ if(r.state!=B64_IO_QUEUED)sys_error("tiles: full entry of tile %ld rejected",(long)tile);
+ while(r.state==B64_IO_QUEUED || r.state==B64_IO_ACTIVE) {
+  if(b64_io_frame_bytes()>=B64_IO_FRAME)b64_io_frame();
+  b64_io_pump();
+ }
+ if(r.state!=B64_IO_DONE)sys_error("tiles: full entry of tile %ld read failed",(long)tile);
+ /* the entry is at byte 0 or 8 of the 16 read; it is kept at byte 8 */
+ if(!(at&15u))memmove(slot+8,slot,8);
+ slot[0]=(uint8_t)(((uint32_t)tile+1u)>>24); slot[1]=(uint8_t)(((uint32_t)tile+1u)>>16);
+ slot[2]=(uint8_t)(((uint32_t)tile+1u)>>8); slot[3]=(uint8_t)((uint32_t)tile+1u);
+ ++tc.stats.layer_reads;
+ return slot+8;
+}
+#endif
 static const memo_t *lookup(int32_t tile,unsigned version)
 {
  memo_t *m; const uint8_t *e,*view=NULL; uint32_t word; int16_t x,y; b64_tile_t *d;
@@ -150,7 +191,11 @@ static const memo_t *lookup(int32_t tile,unsigned version)
  m=&memo[((uint32_t)tile*2u+version)&(MEMO-1u)];
  if(m->tile==tile && m->version==version && m->x==x && m->y==y)return m->ok ? m : NULL;
  m->tile=tile; m->version=(uint8_t)version; m->x=x; m->y=y; m->ok=0;
+#if B64_SW
+ e=view ? view : version==2u ? layer_entry(tile) : version ? second_entry(tile) : tc.dir+16u+8u*(uint32_t)tile;
+#else
  e=view ? view : version ? second_entry(tile) : tc.dir+16u+8u*(uint32_t)tile;
+#endif
  if(!e)return NULL;
  word=be32(e); d=&m->t;
  d->format=(uint8_t)(word>>28); d->flags=(uint8_t)((word>>24)&(B64_TILE_MASKED|B64_TILE_WRAPS|B64_TILE_POINT));
@@ -162,7 +207,7 @@ static const memo_t *lookup(int32_t tile,unsigned version)
  else if(d->format==B64_TILE_I4 || d->format==B64_TILE_IA4) {
   /* The ramp's ends are source indices; the stand-in is their mean under
    * lookup 0 of base palette 0 (as the CI tiles' averages). */
-  const uint8_t *p=tc.palettes+TLUT_AT; unsigned a,b;
+  const uint8_t *p=tc.palettes+TLUT_AT(tc.lookups); unsigned a,b;
   m->lo=e[4]; m->hi=e[5];
   a=(unsigned)p[2u*m->lo]<<8|p[2u*m->lo+1u]; b=(unsigned)p[2u*m->hi]<<8|p[2u*m->hi+1u];
   d->average=(uint16_t)(((((a>>11)&31u)+((b>>11)&31u))/2u)<<11|((((a>>6)&31u)+((b>>6)&31u))/2u)<<6|
@@ -173,7 +218,7 @@ static const memo_t *lookup(int32_t tile,unsigned version)
  }
  d->rows=(uint16_t)(tmem_of(d->format)/pitch_of(d->format,d->width));
  d->pieces=(uint16_t)((d->height+d->rows-1u)/d->rows);
- if(version && d->pieces!=1u)sys_error("tiles: second entry of tile %ld has %u pieces",(long)tile,d->pieces);
+ if(VKEY(version) && d->pieces!=1u)sys_error("tiles: second entry of tile %ld has %u pieces",(long)tile,d->pieces);
  m->offset=(word&0xffffffu)<<4; m->ok=1;
  return m;
 }
@@ -188,6 +233,9 @@ int b64_tile_model(int32_t model,unsigned view,b64_tile_model_t *out)
  v=r+16u+MODEL_VIEW*view;
  out->tile=m->t; out->number=number;
  out->anchor16=(int16_t)be16(v+10); out->middle16=(int16_t)be16(r+2); out->foot16=(int16_t)be16(r+4);
+#if B64_SW
+ out->width=(int32_t)be16(v+8); out->height=(int32_t)be16(r);
+#endif
  return 1;
 }
 int32_t b64_tiles_model_of(int32_t tile)
@@ -201,12 +249,30 @@ int32_t b64_tiles_model_of(int32_t tile)
  }
  return -1;
 }
+#if B64_SW
+/* The sky's version of a tile with a second entry: the first entry when
+ * the second entry's row sets SKY_FIRST (bits, the row's bytes 2-3, bit 0:
+ * n64-tiles.md 1, a large sky). Out of the hot code. */
+__attribute__((noinline,cold)) static unsigned sky_version(int32_t tile)
+{
+ const uint8_t *e=second_entry(tile);
+ return e && (e[-1]&1u) ? 0u : 1u;
+}
+#endif
 /* The version drawn: the second entry (the surface version) of a tile that
- * has both, when a surface asks. */
+ * has both, when a surface asks (B64_TILE_SKY: sky_version; a build without
+ * Shadow Warrior has no large skies). B64_TILE_2D: version 2, the full
+ * set's first entry, when the bound half-resolution set halves the tile. */
 static unsigned version_of(int32_t tile,int surface)
 {
  if(!surface || !tc.bound || tile<0 || (uint32_t)tile>=tc.count)return 0;
+#if B64_SW
+ if(surface==B64_TILE_2D)return tc.half_bits && (tc.half_bits[(uint32_t)tile>>3]>>(tile&7)&1u) ? 2u : 0u;
+ if(!(tc.dir[16u+8u*(uint32_t)tile]&FLAG_SECOND))return 0;
+ return surface==B64_TILE_SKY ? sky_version(tile) : 1u;
+#else
  return (tc.dir[16u+8u*(uint32_t)tile]&FLAG_SECOND) ? 1u : 0u;
+#endif
 }
 int b64_tile_info(int32_t tile,int surface,b64_tile_t *out)
 {
@@ -361,15 +427,15 @@ void b64_tiles_frame(uint32_t frame)
  }
 }
 const uint8_t *b64_tiles_fade(unsigned pal)
-{ return tc.palettes+FADE_AT+4u*(pal<LOOKUPS ? pal : 0u); }
+{ return tc.palettes+FADE_AT+4u*(pal<tc.lookups ? pal : 0u); }
 const uint8_t *b64_tiles_shade(unsigned pal)
-{ return tc.palettes+SHADE_AT+256u*(pal<LOOKUPS ? pal : 0u); }
+{ return tc.palettes+SHADE_AT(tc.lookups)+256u*(pal<tc.lookups ? pal : 0u); }
 const uint8_t *b64_tiles_base(unsigned palette)
 {
  unsigned id=palette<BASE_IDS ? palette : 0u;
  if(!tc.booted)sys_error("tiles: base palette before boot");
  tc.variant=tc.palettes[VARIANT_AT+id];
- tc.tlut_base=tc.palettes+TLUT_AT+512u*LOOKUPS*tc.variant;
+ tc.tlut_base=tc.palettes+TLUT_AT(tc.lookups)+512u*tc.lookups*tc.variant;
  return tc.palettes+RECT_AT+4u*id;
 }
 /* The colours of a CI4 tile (16, its index map), of a ramp's ends (2) or of
@@ -380,7 +446,8 @@ const uint8_t *b64_tiles_base(unsigned palette)
  * variant); a slot is reused only when no draw of this frame names it. */
 static const uint8_t *small_palette(int32_t tile,unsigned version,unsigned pal,const uint8_t *map,unsigned n,int clear)
 {
- uint32_t key=((((uint32_t)tile<<1|version)<<4|(pal&15u))<<4|tc.variant)+1u,slot=(key*2654435761u)>>24,probe;
+ unsigned lookup=pal<tc.lookups ? pal : 0u;   /* below LOOKUPS_MAX: 6 bits */
+ uint32_t key=((((uint32_t)tile<<1|version)<<6|lookup)<<4|tc.variant)+1u,slot=(key*2654435761u)>>24,probe;
  for(probe=0;probe<TLUTS;++probe,slot=(slot+1u)&(TLUTS-1u)) {
   uint8_t *out=tc.tluts+32u*slot;
   if(tc.tlut_key[slot]==key) { tc.tlut_frame[slot]=tc.frame; return out; }
@@ -402,18 +469,18 @@ static void fill(int32_t tile,const b64_tile_t *t,const memo_t *m,unsigned pal,c
  int rect=(t->flags&(B64_TILE_MASKED|B64_TILE_WRAPS))==B64_TILE_MASKED;
  switch(t->format) {
  case B64_TILE_CI4:
-  out->tlut=small_palette(tile,t->version,pal,data,16,masked); out->texels=data+head_of(t);
+  out->tlut=small_palette(TKEY(tile,t->version),VKEY(t->version),pal,data,16,masked); out->texels=data+head_of(t);
   if(rect)out->rect=data+16;
   break;
  case B64_TILE_CI8:
   out->tlut=palette(pal); out->texels=data;
-  if(masked) { out->edge=small_palette(tile,t->version,pal,data,1,1); out->texels=data+16; }
+  if(masked) { out->edge=small_palette(TKEY(tile,t->version),VKEY(t->version),pal,data,1,1); out->texels=data+16; }
   if(rect)out->rect=data+8;
   break;
  default: {
   uint8_t ends[2];
   if(!m)m=lookup(tile,t->version);
-  ends[0]=m->lo; ends[1]=m->hi; out->tlut=small_palette(tile,t->version,pal,ends,2,0); out->texels=data;
+  ends[0]=m->lo; ends[1]=m->hi; out->tlut=small_palette(TKEY(tile,t->version),VKEY(t->version),pal,ends,2,0); out->texels=data;
  }
  }
 }
@@ -455,10 +522,13 @@ static int request(const memo_t *m,int32_t tile,unsigned key,unsigned piece,int 
  * missing piece's read). */
 static int use(int32_t tile,const b64_tile_t *t,const memo_t *m,unsigned piece,unsigned pal,b64_tile_piece_t *out)
 {
- uint16_t i; unsigned key=t->version ? SECOND_PIECE : piece;
+ uint16_t i; unsigned key=PKEY(t->version,piece);
  if(piece>=t->pieces)return 0;
+#if !B64_SW
+ /* (Shadow Warrior builds: the renderer sets gotpic, rintern.h r_got) */
  if((uint32_t)tile<tc.count)gotpic[tile>>3]|=(uint8_t)(1u<<(tile&7));
- i=find(tile,key);
+#endif
+ i=find(TKEY(tile,t->version),key);
  if(i!=NIL) {
   block_t *b=&tc.blocks[i];
   if(b->last!=tc.frame) {
@@ -472,7 +542,7 @@ static int use(int32_t tile,const b64_tile_t *t,const memo_t *m,unsigned piece,u
   return 1;
  }
  ++tc.stats.misses; ++tc.stats.total_misses;
- if(m || (m=lookup(tile,t->version))!=NULL)(void)request(m,tile,key,piece,0);
+ if(m || (m=lookup(tile,t->version))!=NULL)(void)request(m,TKEY(tile,t->version),key,piece,0);
  return 0;
 }
 int b64_tile_use(int32_t tile,unsigned version,unsigned piece,unsigned pal,b64_tile_piece_t *out)
@@ -491,15 +561,15 @@ int b64_tile_use_info(int32_t tile,const b64_tile_t *t,unsigned piece,unsigned p
 }
 int b64_tile_use_now(int32_t tile,unsigned version,unsigned piece,unsigned pal,b64_tile_piece_t *out)
 {
- const memo_t *m; uint32_t part; unsigned key=version ? SECOND_PIECE : piece; int slot; b64_io_req_t *r;
+ const memo_t *m; uint32_t part; unsigned key=PKEY(version,piece); int slot; b64_io_req_t *r;
  /* Resident, loading, not drawable, or over what the frame may still read
   * from the cart: as b64_tile_use (a miss is requested for the next frame). */
- if(tc.borrowed || find(tile,key)!=NIL || !(m=lookup(tile,version)) || piece>=m->t.pieces ||
+ if(tc.borrowed || find(TKEY(tile,version),key)!=NIL || !(m=lookup(tile,version)) || piece>=m->t.pieces ||
     b64_io_frame_bytes()+piece_extent(&m->t,piece,&part)>B64_IO_FRAME)
   return b64_tile_use(tile,version,piece,pal,out);
  out->texels=out->tlut=out->edge=out->rect=NULL;
  ++tc.stats.misses; ++tc.stats.total_misses;
- if((slot=request(m,tile,key,piece,1))<0)return 0;
+ if((slot=request(m,TKEY(tile,version),key,piece,1))<0)return 0;
  /* Behind at most the read in flight. Should the frame's cart budget run
   * out first, it stays an ordinary request, published with the next frame. */
  r=&tc.req[slot];
@@ -518,8 +588,8 @@ void b64_tile_prefetch(int32_t tile,unsigned version)
  const memo_t *m; unsigned piece;
  if(tc.borrowed || !(m=lookup(tile,version)))return;
  for(piece=0;piece<m->t.pieces;++piece) {
-  unsigned key=version ? SECOND_PIECE : piece;
-  if(find(tile,key)==NIL && request(m,tile,key,piece,0)<0)return;
+  unsigned key=PKEY(version,piece);
+  if(find(TKEY(tile,version),key)==NIL && request(m,TKEY(tile,version),key,piece,0)<0)return;
  }
 }
 int b64_tile_resident(int32_t tile,unsigned version)
@@ -527,7 +597,7 @@ int b64_tile_resident(int32_t tile,unsigned version)
  const memo_t *m; unsigned piece; uint16_t i;
  if(tc.borrowed || !(m=lookup(tile,version)))return 0;
  for(piece=0;piece<m->t.pieces;++piece) {
-  i=find(tile,version ? SECOND_PIECE : piece);
+  i=find(TKEY(tile,version),PKEY(version,piece));
   if(i==NIL || tc.blocks[i].state!=READY)return 0;
  }
  return 1;
@@ -607,6 +677,20 @@ int b64_tile_keep(int32_t tile)
  return 1;
 }
 void b64_tiles_stats(b64_tile_stats_t *out) { *out=tc.stats; }
+#if B64_SW
+uint32_t b64_tiles_cooked_room(void) { return tc.bound ? (tc.meta_section+15u)&~15u : 0u; }
+int b64_tiles_anims_changed(void)
+{ return tc.bound && b64_crc32(0,(const uint8_t *)picanm,5u*(uint32_t)numtiles)!=tc.anim_crc; }
+const picanm_t *b64_tiles_cooked(uint8_t *scratch,uint32_t bytes,uint32_t *count)
+{
+ if(!tc.bound || bytes<tc.meta_section || ((uintptr_t)scratch&15u))return NULL;
+ b64_pack_load(B64_ID_TILEMETA+2u*tc.tileset,scratch,bytes);
+ if(memcmp(scratch,"B64I",4) || be32(scratch+4)!=TILE_VERSION || be32(scratch+8)!=tc.count)
+  sys_error("tiles: tile set %lu metadata read again",(unsigned long)tc.tileset);
+ *count=tc.count;
+ return (const picanm_t *)(const void *)(scratch+16u+((4u*tc.count+15u)&~15u));
+}
+#endif
 uint8_t *b64_tiles_borrow(uint32_t *bytes)
 {
  unsigned i;

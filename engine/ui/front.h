@@ -39,18 +39,85 @@ enum {
  /* the server browser (docs/specs/net-master.md 3) */
  S_BROWSER, S_REFRESH, S_SEARCHING, S_NO_SERVERS, S_NO_REPLY, S_OTHER_VERSION, S_PC_ONLY, S_MS, S_COUNT
 };
+/* Version 2 (docs/formats/n64-ui.md 6): the optional front-end features a
+ * game's section may use. B64_UI_EXT 0 compiles them out of a build whose
+ * game's sections use none (Blood: version 1), which then refuses a
+ * version 2 section (check 2). Ids appended to the version 1 tables,
+ * present when the table's count passes them (tools/cook/n64_ui.py EXT_*),
+ * and the extension tables' numbering. */
+#ifndef B64_UI_EXT
+#define B64_UI_EXT B64_SW
+#endif
+enum { PX_HEADER = PIC_COUNT, PX_CURSOR, PX_LOADING, PX_STATS, PX_FIGURE, PX_END };
+enum { SX_ALT_ITEM = ST_COUNT, SX_ALT_SELECT, SX_ALT_OFF, SX_SUBTITLE, SX_HEADLINE, SX_TEXT, SX_END };
+enum { LX_MSG_ALIGN = L_COUNT, LX_LOGO_CUT, LX_LOGO_TIME, LX_FIGURE_IDLE, LX_FIGURE_MOVES, LX_FIGURE_MOVE_COUNT,
+       LX_END };
+enum { SS_COMPLETED = S_COUNT, SS_BEST_TIME, SS_PAR_TIME, SS_ENTERING, SS_CONTINUE, SS_TIME_SEP, SS_END };
+/* Extension tables (header bytes 32..55: offset and count of each) and
+ * their record sizes. */
+enum { FX_MENUS, FX_NAMES, FX_SOUNDS, FX_LINES, FX_SEQUENCES, FX_FRAMES, FX_COUNT };
+enum { FRONT_NAME_EPISODE, FRONT_NAME_SUBTITLE, FRONT_NAME_LEVEL, FRONT_NAME_MATCH_ONLY };
+#define FRONT_NONE 0xffffu
+/* Version 2's resident helpers (engine/ui/ext.c, B64_UI_EXT builds): they
+ * keep code unit `front` within its pages. A menu's look (n64-ui.md 6.2):
+ * header and cursor pictures (-1 none), flags, the rows' styles, the first
+ * row's x and y, the step, the values' x, the subtitle's dy;
+ * front_look_apply overrides the version 1 defaults with the section's
+ * record. */
+enum { FRONT_MF_LEFT = 1, FRONT_MF_VALUES_LEFT = 2, FRONT_MF_SUBTITLES = 4, FRONT_MF_PLACED = 8 };
+typedef struct { int32_t header, cursor, x, y, step, value_x, sub_dy; unsigned flags, item, select, off, sub; } front_look_t;
+/* The front's state bytes in b64_ui.menu after its menu stack (19 bytes):
+ * the sound plays' handles by slot (4 bytes each), the pitch generator,
+ * the skill whose voice is awaited (1 + skill), the end screen's figure
+ * move (1 + move), its start clock (4 bytes), whether its cue sounded. */
+enum { FRONT_SL_MOVE, FRONT_SL_CHOOSE, FRONT_SL_BACK, FRONT_SL_CLOSE, FRONT_SL_VOICE, FRONT_SL_CUE, FRONT_SL_COUNT };
+enum { FRONT_M_SND = 19, FRONT_M_RNG = FRONT_M_SND + 4 * FRONT_SL_COUNT, FRONT_M_WAIT = FRONT_M_RNG + 4, FRONT_M_MOVE,
+       FRONT_M_MOVE_T, FRONT_M_CUED = FRONT_M_MOVE_T + 4, FRONT_M_END };
+uint32_t front_ext_check(uint32_t bytes);           /* checks 11..14 of a version 2 section, 0 when they pass */
+void front_look_apply(unsigned id, front_look_t *l);
+int32_t front_frame_count(const uint8_t *picture, int32_t tile);
+int32_t front_frame_of(const uint8_t *picture, int32_t tile);
+/* Sound id of the sound table in handle slot `slot` (not again while
+ * that slot's play goes on); the handle or -1. */
+int32_t front_sound(unsigned id, unsigned slot);
+void front_sounds_reset(void);   /* also no voice awaited, no figure move */
+int front_slot_playing(unsigned slot);
+/* The end screen's figure: start a move (0: the section has none), a
+ * move's tick (1: it has ended), the tile to draw (-1 none). */
+int front_figure_start(void);
+int front_figure_step(void);
+int32_t front_figure_tile(void);
+/* Line i of the line table when it is screen's and drawn: its record,
+ * its text (label and field) in text (96 bytes); NULL otherwise. */
+const uint8_t *front_line(uint32_t i, unsigned screen, char *text);
+unsigned front_line_count(unsigned screen);
+uint32_t front_preload_frames(void);   /* the sequences' frames preloaded; the tiles refused */
+/* Episode e in the single-player episode list: on this cart (b64_ui.absent)
+ * and before the first episode the name table marks match-only (kind 3,
+ * n64-ui.md 6.3); the MULTIPLAYER screen lists it all the same. */
+int front_listed(unsigned e);
 /* front_text's alignment. */
 enum { FRONT_LEFT, FRONT_CENTRE, FRONT_RIGHT };
 /* Fatal (sys_error) unless b64_ui.section is a whole B64U section of this
  * version holding every id above. Every other call assumes it passed. */
 void front_check(void);
 const char *front_string(unsigned id);
+/* Version 2: extension table `table` (FX_*) and its record count (0 and
+ * NULL in a version 1 section); a version 1 table's count (header field
+ * 10, 14, 18, 22, 26: fonts .. strings). */
+const uint8_t *front_ext(unsigned table, uint32_t *count);
+uint32_t front_count(unsigned header_field);
 /* b64_tile_preload of every picture tile and every glyph tile of the
  * fonts the styles name; returns the tiles the cache refused. */
 uint32_t front_preload(void);
 int32_t front_layout(unsigned id);
 /* A picture of the section's table (nothing when its tile is -1). */
 void front_picture(unsigned id);
+/* The same moved by (dx, dy) (a cursor beside its row), with tile `as`
+ * when it is not negative (a sequence's frame in the picture's place);
+ * front_has_picture: 1 when the section has the picture with a tile. */
+void front_picture_at(unsigned id, int32_t as, int32_t dx, int32_t dy);
+int front_has_picture(unsigned id);
 /* Width in pixels of s in a style's font, or in the small (ST_DETAIL)
  * font with `small` (blood-view.md 6). */
 int32_t front_width(unsigned style, int small, const char *s);

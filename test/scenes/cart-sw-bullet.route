@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# The Shadow Warrior cart started on $BULLET without the front end (until
+# the SW UI section exists, docs/specs/sw-ui.md), walked as cart-sw-start's
+# map part: 450 engine ticks are 600 game ticks at the game's 40 Hz
+# (docs/specs/sw-sim.md 1.2). Pictures along the walk.
+scene cart-sw-bullet
+start boot
+map $bullet
+ticks 450
+seed 0
+game sw play
+observe pools
+at 0 pad 0x0000 0 60
+at 90 pad 0x0000 80 0
+at 120 pad 0x2000 0 60
+at 180 pad 0x0002 0 0
+at 210 pad 0x0000 -80 0
+at 255 pad 0x0000 10 60
+at 330 pad 0x0000 0 0
+at 1 shot bullet-start
+at 130 shot bullet-t130
+at 230 shot bullet-t230
+at 330 shot bullet-t330
+at 445 shot bullet-end

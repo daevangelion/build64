@@ -5,6 +5,7 @@
 #include "b64/gpu.h"
 #include "b64/tiles.h"
 #include "b64/build.h"
+#include "b64/game.h"
 /* The world renderer (docs/design/render.md): every frame it floods from
  * the camera's sector through two-sided walls, builds the visible surfaces
  * from the live world tables and submits them to the back end. */
@@ -18,6 +19,12 @@ typedef struct {
  int32_t tilt;        /* roll of the 3D view about the screen centre, angle units (2048 a turn) */
  int32_t palette;     /* base palette (blood-view.md 4.2): 0 normal, 1 water, 2 beast, 3 goo, 4 = 0 */
  uint8_t tint_r, tint_g, tint_b, tint_a; /* blended over the whole frame, 2D included; a = 0 none */
+ /* The game's view of the frame: its overlap view, surface overrides and
+  * tile views (b64/game.h; NULL or zero fields: none). */
+ const game_view_t *game;
+ /* GAME_VIEW_* of the view being drawn, set by the renderer for the
+  * sprites hook (the caller's value is not read). */
+ int32_t pass;
 } b64_view_t;
 typedef struct {
  uint32_t sectors, walls, sprites; /* visited, visible, collected */

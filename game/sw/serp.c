@@ -691,7 +691,7 @@ ACTOR_ACTION_SET SerpActionSet =
   NULL
   };
 
-int
+UNIT_CODE(ai_serp) int
 SetupSerp(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -748,7 +748,7 @@ SetupSerp(short SpriteNum)
     return(0);
 }
 
-int NullSerp(short SpriteNum)
+UNIT_CODE(ai_serp) int NullSerp(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -761,7 +761,7 @@ int NullSerp(short SpriteNum)
     return(0);
 }
 
-int DoSerpMove(short SpriteNum)
+UNIT_CODE(ai_serp) int DoSerpMove(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -803,7 +803,7 @@ int DoSerpMove(short SpriteNum)
     return(0);
 }
 
-int DoDeathSpecial(short SpriteNum)
+UNIT_CODE(ai_serp) int DoDeathSpecial(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     static BOOL alreadydid = FALSE;
@@ -823,26 +823,18 @@ int DoDeathSpecial(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_serp_code[] = {
+static const saveable_code saveable_serp_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupSerp),
 	SAVE_CODE(NullSerp),
 	SAVE_CODE(DoSerpMove),
 	SAVE_CODE(DoDeathSpecial),
 };
 
-static saveable_data saveable_serp_data[] = {
-	SAVE_DATA(SerpBattle),
-	SAVE_DATA(SerpOffense),
-	SAVE_DATA(SerpBroadcast),
-	SAVE_DATA(SerpSurprised),
-	SAVE_DATA(SerpEvasive),
-	SAVE_DATA(SerpLostTarget),
-	SAVE_DATA(SerpCloseRange),
+static const saveable_data saveable_serp_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(SerpPersonality),
 
 	SAVE_DATA(SerpAttrib),
-	SAVE_DATA(SerpPissedAttrib),
 
 	SAVE_DATA(s_SerpRun),
 	SAVE_DATA(sg_SerpRun),
@@ -852,8 +844,6 @@ static saveable_data saveable_serp_data[] = {
 	SAVE_DATA(sg_SerpSkullSpell),
 	SAVE_DATA(s_SerpSpell),
 	SAVE_DATA(sg_SerpSpell),
-	SAVE_DATA(s_SerpMonstSpell),
-	SAVE_DATA(sg_SerpMonstSpell),
 	SAVE_DATA(s_SerpRapidSpell),
 	SAVE_DATA(sg_SerpRapidSpell),
 	SAVE_DATA(s_SerpStand),
@@ -866,7 +856,7 @@ static saveable_data saveable_serp_data[] = {
 	SAVE_DATA(SerpActionSet),
 };
 
-saveable_module saveable_serp = {
+const saveable_module saveable_serp SAVEABLE_RODATA = {
 	// code
 	saveable_serp_code,
 	SIZ(saveable_serp_code),

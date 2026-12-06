@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# Shadow Warrior: music tracks 2..14 through eng_snd_music_play (driver
+# engine/snd/scene-swmusic.c, linked by test/run/sw-snd.sh, a cooked SW
+# pack): loop, keep, pause and resume, restart, a track played once to its
+# end, a track the cart lacks.
+scene sw-music
+start boot
+ticks 420
+seed 1
+observe pools
+observe m4-pool
+observe m4-driver swmusic
+observe m4-expect
+observe m4-music underruns=0 track=0 playing=0 paused=0
+observe log '^snd-scene: swmusic flow=ok$'
+observe m4-out ai_underruns=0
+observe m4-io tick_peak<=24576
+observe m4-cost
+at 0 pad 0 0 0

@@ -165,6 +165,24 @@ static int32_t wrap_to(int32_t d,uint32_t period)
  if(m>=p/2)m-=p;
  return m;
 }
+#if B64_SW
+/* Whether today's tile t still fits a group's lists: the tile as baked, or
+ * (the half-resolution set, n64-tiles.md 6) its halved surface version,
+ * one wrapping piece each way, each side the baked one or half of it. The
+ * group's tile is the one last drawn and pad[0] its shifts (s in bits 0-3,
+ * t in 4-7, as b64_gpu_material_t.shift) against the baked size. The new
+ * shifts, or -1. */
+static int list_fit(const b64_tile_t *t,const bgroup_t *g)
+{
+ uint32_t w=(uint32_t)g->tile.width<<(g->pad[0]&15u),h=(uint32_t)g->tile.height<<(g->pad[0]>>4);
+ if(t->width==w && t->height==h)
+  return !g->pad[0] && (t->format!=g->tile.format || t->rows!=g->tile.rows || t->pieces!=g->tile.pieces ||
+                        ((t->flags^g->tile.flags)&B64_TILE_WRAPS)) ? -1 : 0;
+ if(!(t->flags&g->tile.flags&B64_TILE_WRAPS) || t->pieces!=1u || g->tile.pieces!=1u ||
+    (w!=t->width && w!=2u*t->width) || (h!=t->height && h!=2u*t->height))return -1;
+ return (w!=t->width ? 1 : 0)|(h!=t->height ? 16 : 0);
+}
+#endif
 /* The key's live values this frame: picture (animated), shade, palette and
  * the panning's texture offsets (texels x 32, a whole period off on a
  * wrapping axis; none possible on a clamped one or across piece rows); 0
@@ -173,17 +191,35 @@ static int key_live(rec_t *r,bkey_t *q)
 {
  const sectortype *sec=&sector[r->sect]; uint32_t live; int32_t base,dx,dy,du,dv,i; b64_tile_t t;
  bgroup_t *g=groups_of(r);
+#if B64_SW
+ int shift=0; b64_tile_t now;
+#endif
  if(q->off)return 0;
  if(q->rep>=0) { const walltype *w=&wall[q->rep]; live=live_wall(w); base=w->picnum; }
  else { live=live_flat(sec,q->ceiling); base=q->ceiling ? sec->ceilingpicnum : sec->floorpicnum; }
  if(base!=q->picnum) { q->off=1; return 0; }
+#if B64_SW
+ /* picanm read live (sw-sim.md 5.1): a game's write after the bake counts */
+ i=b64_render_animate(base,rf.view.clock);
+#else
  i=q->anim ? b64_render_animate(base,rf.view.clock) : base;
+#endif
  if(q->fresh && i==q->pic && live==q->seen)return 1;
  q->fresh=0;
  ++bk.f.live_slow;
  q->pic=(int16_t)i;
  q->shade=(int8_t)(live>>24); q->pal=(uint8_t)(live>>16);
  if(!b64_tile_info(q->pic,1,&t)) { q->off=1; return 0; }
+#if B64_SW
+ /* the shifts of the key's groups (all the same picture); the panning's
+  * offsets below are in the baked tile's texels, which the shifts address */
+ now=t;
+ for(i=0;i<r->ngroups;++i)if(&keys_of(r)[g[i].key]==q) {
+  if((shift=list_fit(&now,&g[i]))<0) { q->off=1; return 0; }
+  break;
+ }
+ t.width=(uint16_t)(t.width<<(shift&15)); t.height=(uint16_t)(t.height<<(shift>>4));
+#endif
  dx=(int32_t)((live>>8)&255u)-(int32_t)((q->live>>8)&255u); dy=(int32_t)(live&255u)-(int32_t)(q->live&255u);
  du=dv=0;
  if(dx || dy) {
@@ -209,9 +245,14 @@ static int key_live(rec_t *r,bkey_t *q)
  for(i=0;i<r->ngroups;++i) {
   bgroup_t *gi=&g[i]; int32_t so,to;
   if(&keys_of(r)[gi->key]!=q)continue;
+#if B64_SW
+  if(list_fit(&now,gi)!=shift) { q->off=1; return 0; }
+  gi->tile=now; gi->pad[0]=(uint8_t)shift;
+#else
   if(t.format!=gi->tile.format || t.width!=gi->tile.width || t.height!=gi->tile.height || t.rows!=gi->tile.rows ||
      t.pieces!=gi->tile.pieces || ((t.flags^gi->tile.flags)&B64_TILE_WRAPS)) { q->off=1; return 0; }
   gi->tile=t;
+#endif
   if((du && !gi->wrap_s) || (dv && !gi->wrap_t))return 0;
   so=du ? wrap_to(du>>3,(uint32_t)t.width*32u) : 0;
   to=dv ? wrap_to(dv>>3,(uint32_t)t.height*32u) : 0;
@@ -421,6 +462,7 @@ static int sector_entry(int32_t sect,unsigned near,int warming,uint32_t *surface
     e->draw&=~((uint64_t)1<<k); e->skip&=~((uint64_t)1<<k); ++bk.f.fallback_keys;
     continue;
    }
+   r_got(q[k].pic);
    n+=q[k].surfaces; pl+=q[k].polys; ++bk.f.drawn_keys;
   }
   LOG_ADD(check_ticks,tc);
@@ -539,6 +581,9 @@ uint32_t r_bake_until(uint32_t key)
   const entry_t *e=&bk.entries[bk.draws[i].entry]; rec_t *r=e->rec; const bgroup_t *gk=&groups_of(r)[bk.draws[i].group];
   const bkey_t *kq=&keys_of(r)[gk->key]; const uint16_t *cs=csize_of(r); const uint8_t *ch=chunks_of(r); uint32_t c,off;
   ds.tile=gk->tile; ds.picnum=kq->pic; ds.pal=kq->pal;
+#if B64_SW
+  ds.shift=gk->pad[0];   /* the lists' coordinates on a halved tile (list_fit) */
+#endif
   if(!r_bind(&ds,gk->piece))continue;
   /* a stand-in (the piece not resident): untextured triangles under its
    * flat colour (rsp_bakedraw.S tri_flat) */

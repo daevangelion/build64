@@ -159,6 +159,9 @@ __attribute__((cold)) void r_sprite_warm(const spritetype *spr)
 }
 static inline int tile_info(int32_t picnum,b64_tile_t *tile)
 {
+#if B64_TILE_VIEWS
+ if(r_ntargets && r_target_tile(picnum,tile))return 1;   /* a TV camera's picture (sw-view.md 5.4) */
+#endif
  if(picnum+1!=info.key) { info.ok=b64_tile_info(picnum,0,&info.tile); info.key=picnum+1; }
  *tile=info.tile;
  return info.ok;
@@ -221,14 +224,20 @@ static int model_surface(const spritetype *spr,rsurf_t *s)
 int r_sprite_surface(const spritetype *spr,rsurf_t *s,int listed)
 {
  int32_t picnum,kind=spr->cstat&CSTAT_SPRITE_ALIGNMENT,depth;
+#if B64_SW
+ int shown;
+#endif
  if((spr->cstat&CSTAT_SPRITE_INVISIBLE) || !spr->xrepeat || !spr->yrepeat || spr->sectnum<0 || spr->sectnum>=numsectors)return 0;
  if(kind==CSTAT_SPRITE_ALIGNMENT_SLAB) {
   if(!model_surface(spr,s))return 0;
+  r_got(b64_render_animate(spr->picnum,rf.view.clock));
   goto drawn;
  }
  picnum=b64_render_animate(spr->picnum,rf.view.clock);
  r_surf_clear(s);
+#if !B64_SW
  if(!tile_info(picnum,&s->tile))return 0;
+#endif
  depth=depth_of(spr->x,spr->y);
  if(kind==CSTAT_SPRITE_ALIGNMENT_FACING) {
   /* 6.1: not drawn when it is not in front of the viewer's plane. */
@@ -244,13 +253,23 @@ int r_sprite_surface(const spritetype *spr,rsurf_t *s,int listed)
   if((spr->cstat&CSTAT_SPRITE_ONE_SIDED) && (spr->cstat&CSTAT_SPRITE_YFLIP ? rf.view.z<=spr->z : rf.view.z>=spr->z))return 0;
   s->bias=1;
  } else return 0;
+#if B64_SW
+ /* in view (or listed): its gotpic bit, whatever its tile (a 0 x 0 one too) */
+ shown=listed || rf.special || may_show(spr,picnum,kind,depth);
+ if(shown)r_got(picnum);
+ if(!tile_info(picnum,&s->tile))return 0;
+ s->picnum=picnum; s->pal=spr->pal;
+ r_all_pieces(s);
+ if(!shown)return -1;
+#else
  s->picnum=picnum; s->pal=spr->pal;
  r_all_pieces(s);
  if(!listed && !rf.special && !may_show(spr,picnum,kind,depth))return -1;
+#endif
  s->shade=spr->shade; s->vis=r_sector_vis(spr->sectnum);
  s->pass=s->tile.flags&B64_TILE_MASKED ? PASS_CUTOUT : PASS_OPAQUE;
  if(spr->cstat&CSTAT_SPRITE_TRANSLUCENT) {
-  s->pass=PASS_BLEND; s->blend=spr->cstat&CSTAT_SPRITE_TRANSLUCENT_INVERT ? B64_GPU_BLEND66 : B64_GPU_BLEND33;
+  s->pass=PASS_BLEND; s->blend=r_blend(spr->cstat&CSTAT_SPRITE_TRANSLUCENT_INVERT);
  }
 drawn:
  /* animated by picanm: b64_render_animate's test of the entry's picnum (a model's views are not) */
@@ -316,8 +335,15 @@ static void model_draw(const spritetype *spr,const rsurf_t *s)
  if(!b64_tile_model(number>>3,(unsigned)number&7u,&md))return;
  mid16=spr->cstat&CSTAT_SPRITE_YCENTER ? md.middle16 : md.foot16;
  top=spr->z-spr->yoffset*t-(int32_t)(((int64_t)mid16*t)>>4);
+#if B64_SW
+ /* the picture's own size places it; the cooked size (halved in the
+  * half-resolution set) is the texture's */
+ bottom=top+md.height*t;
+ left=((md.anchor16-16*spr->xoffset)*spr->xrepeat)/5; width=(md.width*spr->xrepeat*16)/5;   /* map units * 16 */
+#else
  bottom=top+md.tile.height*t;
  left=((md.anchor16-16*spr->xoffset)*spr->xrepeat)/5; width=(md.tile.width*spr->xrepeat*16)/5;   /* map units * 16 */
+#endif
  x0=px-(int32_t)(((int64_t)rx*left)>>14); y0=py-(int32_t)(((int64_t)ry*left)>>14);
  x1=x0+(int32_t)(((int64_t)rx*width)>>14); y1=y0+(int32_t)(((int64_t)ry*width)>>14);
  corners(&v[0],&v[3],x0,y0,top,bottom,0,0,md.tile.height*256);

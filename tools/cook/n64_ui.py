@@ -6,6 +6,12 @@ numbers and the string table, read in place by code unit `front`
 here; the engine names none.
 
     python3 -m tools.cook.n64_ui --data EXTRACT -o FILE [--report JSON]
+
+A look that uses the front end's optional features (n64-ui.md 6: per-menu
+looks, cursor and header pictures, name overrides, menu sounds, the
+loading and statistics screens' lines, a logo) passes `ext` to build():
+the section is then version 2, with the extension tables after the
+version 1 header. Blood's looks pass none and stay version 1.
 """
 import argparse
 import json
@@ -17,15 +23,26 @@ from . import DATA
 from .blood.source import Extract
 
 VERSION = 1
+VERSION_EXT = 2
 SECTION_ID = 38
 LIMIT = 8192                      # the driver's resident buffer
 GLYPHS = 96                       # glyph tiles per font (blood-view.md 6)
 HEADER = struct.Struct(">4sHHHHHHHHHHHHI")
+EXT_HEADER = struct.Struct(">12H8x")   # version 2: menus, names, sounds, lines, sequences, frames (offset, count)
 FONT = struct.Struct(">HBBBBH")    # + GLYPHS width bytes
 PICTURE = struct.Struct(">hhhbBBBHI")
 STYLE = struct.Struct(">BbBBbBH")
+MENU = struct.Struct(">bbBBBBBxhhhhhH")
+NAME = struct.Struct(">BBHHHHH")
+SOUND = struct.Struct(">HhhBB")
+LINE = struct.Struct(">BBBBhhHH")
+SEQUENCE = struct.Struct(">HBBBxH")
+FRAME = struct.Struct(">HH")
 VIEW, HUD_TOP = 0, 1              # eng.h ENG_2D_VIEW, ENG_2D_HUD_TOP
 SHADOW, PULSE, BLINK = 1, 2, 4    # style flags
+ANIMATED = 1                      # picture flag (version 2): the tile's picanm animation by the UI clock
+SKIPS = 1                         # font flag (version 2): strings may hold characters the font lacks (skipped)
+NONE = 0xFFFF                     # an absent text, string or time in the version 2 tables
 
 # Ids: the order is the contract with engine/ui/front.h (PIC_*, ST_*, L_*, S_*).
 PICTURES = ("TITLE", "MENU", "BANNER", "DIM")
@@ -72,6 +89,24 @@ STRINGS = (
     ("PC_ONLY", "PC ONLY"), ("MS", " MS"),
 )
 STRING_MAX = 31
+STRING_MAX_EXT = 40               # version 2 (n64-ui.md 6; sw-ui.md G16)
+
+# Version 2: ids appended to the version 1 tables (the order is engine/ui/front.h's),
+# and the extension tables' numbering.
+EXT_PICTURES = ("HEADER", "CURSOR", "LOADING", "STATS", "FIGURE")
+EXT_STYLES = ("ALT_ITEM", "ALT_SELECT", "ALT_OFF", "SUBTITLE", "HEADLINE", "TEXT")
+EXT_LAYOUT = ("MSG_ALIGN", "LOGO_CUT", "LOGO_TIME", "FIGURE_IDLE", "FIGURE_MOVES", "FIGURE_MOVE_COUNT")
+EXT_STRINGS = ("COMPLETED", "BEST_TIME", "PAR_TIME", "ENTERING", "CONTINUE", "TIME_SEP")
+# Menu records are indexed by the front's screens (engine/ui/front_menu.c MN_*).
+MENUS = ("TITLE", "MAIN", "EPISODE", "SKILL", "LOAD", "SAVE", "OPTIONS", "PAUSE", "STATS", "MP", "JOIN",
+         "MATCH_END", "SERVER", "NET_PAUSE", "LOADING", "BROWSER", "LEVEL")
+MENU_LEFT, MENU_VALUES_LEFT, MENU_SUBTITLES, MENU_PLACED = 1, 2, 4, 8
+NAME_EPISODE, NAME_SUBTITLE, NAME_LEVEL, NAME_MATCH_ONLY = 0, 1, 2, 3
+SOUNDS = ("MOVE", "CHOOSE", "BACK", "CLOSE") + tuple(f"SKILL{k}" for k in range(8))
+LINE_LOADING, LINE_STATS = 0, 1
+FIELDS = ("NONE", "LEVEL", "TIME", "BEST", "PAR", "SECRETS", "KILLS")
+LEFT, CENTRE, RIGHT = 0, 1, 2
+EXT_TABLES = ("menus", "names", "sounds", "lines", "sequences", "frames")
 
 # Blood's look. Fonts: blood-view.md 6 (first tile, spacing [static];
 # widths and heights from the ART tiles [data]).
@@ -136,12 +171,13 @@ def _pad(data, n):
     return bytes(data) + bytes(-len(data) % n)
 
 
-def fonts(tilesets, specs=FONTS):
+def fonts(tilesets, specs=FONTS, flags=None):
     """Font records: first tile, glyph count, spacing, height, cell width and
     the advance width of every glyph (0 = no tile: skipped). Every tile set
     must give the same glyphs (a font is measured once for both). The height
     is the tallest glyph tile's (glyphs are drawn from their top-left corner;
-    the ART fonts have one height, the shareware's QFN-built ones several)."""
+    the ART fonts have one height, the shareware's QFN-built ones several).
+    flags: {font: flags} (version 2: SKIPS), default 0."""
     out, report = [], []
     for index, (first, spacing) in enumerate(specs):
         rows = []
@@ -159,7 +195,8 @@ def fonts(tilesets, specs=FONTS):
         if not heights or max(heights) > 255 or max(widths) > 255:
             raise ValueError(f"font {index}: glyph heights {sorted(heights)}, widest {max(widths)}")
         height = max(heights)
-        out.append(FONT.pack(first, GLYPHS, spacing, height, max(widths), 0) + bytes(widths))
+        out.append(FONT.pack(first, GLYPHS, spacing, height, max(widths), (flags or {}).get(index, 0) << 8)
+                   + bytes(widths))
         report.append({"first": first, "spacing": spacing, "height": height, "cell": max(widths),
                        "glyphs": sum(1 for w in widths if w)})
     return b"".join(out), report
@@ -173,61 +210,116 @@ def width(record, text):
     return sum(drawn) + spacing * (len(drawn) - 1) if drawn else 0
 
 
-def build(tilesets, pictures=None, styles=None, layout=None, strings=STRINGS, specs=FONTS, cart=0):
+def _checked(text, limit, name):
+    raw = text.encode("ascii")
+    if not raw or len(raw) > limit or any(not 32 <= b < 127 for b in raw):
+        raise ValueError(f"string {name}: {text!r}")
+    return raw
+
+
+def _picture(tilesets, name, tile, x, y, shade, pal, layer, stat, zoom, flags=0):
+    if tile >= 0:
+        sizes = {None if (t := tiles.get(tile)) is None else (t.width, t.height) for tiles in tilesets}
+        if None in sizes or len(sizes) != 1:
+            raise ValueError(f"picture {name}: tile {tile} missing or different between tile sets")
+    return PICTURE.pack(tile, x, y, shade, pal, layer, flags, stat, zoom)
+
+
+def build(tilesets, pictures=None, styles=None, layout=None, strings=STRINGS, specs=FONTS, cart=0, ext=None):
     """The section from tile sets ({num: tile with .width/.height} via .get)
     and a look; `cart` is the cart id of the header (0: the whole game or
-    the shareware); raises ValueError for anything the cart could not draw."""
+    the shareware); raises ValueError for anything the cart could not draw.
+
+    ext (not None: version 2, n64-ui.md 6), a dict of optional keys:
+    "pictures", "styles", "layout", "strings" ({EXT_* name: value}; a
+    picture is (tile, x, y, shade, pal, layer, stat, zoom, flags); absent
+    pictures tile -1, styles ITEM's, layout numbers -1, strings " "),
+    "font_flags" ({font: flags}), "menus" ({MENUS name: (header picture,
+    cursor picture, flags, item, select, off and subtitle styles, x, y,
+    step, value x, subtitle dy)}; absent menus get the version 1 look),
+    "names" ([(kind, episode, text or None, map or None, best seconds or
+    None, par seconds or None)]), "sounds" ({SOUNDS name: (sample name,
+    lowest and highest pitch in cents, level 0..255, priority)}), "lines"
+    ([(screen, style, align, field, x, y, string name or None)]),
+    "sequences" ([(cue frame or None, sound index or None, [(tile, clock
+    units)])])."""
     pictures = LOOK_PICTURES if pictures is None else pictures
     styles = LOOK_STYLES if styles is None else styles
     layout = LOOK_LAYOUT if layout is None else layout
     if sorted(pictures) != sorted(PICTURES) or sorted(styles) != sorted(STYLES) or sorted(layout) != sorted(LAYOUT):
         raise ValueError("the look does not name every picture, style and layout number")
-    font_bytes, font_report = fonts(tilesets, specs)
+    version, limit = (VERSION, STRING_MAX) if ext is None else (VERSION_EXT, STRING_MAX_EXT)
+    ext = ext or {}
+    unknown = set(ext) - {"pictures", "styles", "layout", "strings", "font_flags"} - set(EXT_TABLES) - {"sequences"}
+    if unknown:
+        raise ValueError(f"unknown extension keys {sorted(unknown)}")
+    font_flags = ext.get("font_flags", {})
+    font_bytes, font_report = fonts(tilesets, specs, font_flags)
     records = [font_bytes[i * (FONT.size + GLYPHS):(i + 1) * (FONT.size + GLYPHS)] for i in range(len(specs))]
     pics = b""
     for name in PICTURES:
-        tile, x, y, shade, pal, layer, stat, zoom = pictures[name]
-        if tile >= 0:
-            sizes = {None if (t := tiles.get(tile)) is None else (t.width, t.height) for tiles in tilesets}
-            if None in sizes or len(sizes) != 1:
-                raise ValueError(f"picture {name}: tile {tile} missing or different between tile sets")
-        pics += PICTURE.pack(tile, x, y, shade, pal, layer, 0, stat, zoom)
+        pics += _picture(tilesets, name, *pictures[name])
+    style_names, layout_names = STYLES, LAYOUT
+    if version == VERSION_EXT:
+        for key, names in (("pictures", EXT_PICTURES), ("styles", EXT_STYLES), ("layout", EXT_LAYOUT),
+                           ("strings", EXT_STRINGS)):
+            if set(ext.get(key, {})) - set(names):
+                raise ValueError(f"unknown {key} {sorted(set(ext[key]) - set(names))}")
+        extra = ext.get("pictures", {})
+        for name in EXT_PICTURES:
+            pics += _picture(tilesets, name, *extra.get(name, (-1, 0, 0, 0, 0, 0, 0, 65536, 0)))
+        styles = {**styles, **{name: ext.get("styles", {}).get(name, styles["ITEM"]) for name in EXT_STYLES}}
+        layout = {**layout, **{name: ext.get("layout", {}).get(name, -1) for name in EXT_LAYOUT}}
+        strings = tuple(strings) + tuple((name, ext.get("strings", {}).get(name, " ")) for name in EXT_STRINGS)
+        style_names, layout_names = STYLES + EXT_STYLES, LAYOUT + EXT_LAYOUT
     sty = b""
-    for name in STYLES:
+    for name in style_names:
         font, shade, pal, flags, amp, shift = styles[name]
         if not 0 <= font < len(specs):
             raise ValueError(f"style {name}: font {font}")
         sty += STYLE.pack(font, shade, pal, flags, amp, shift, 0)
-    lay = b"".join(struct.pack(">h", layout[name]) for name in LAYOUT)
-    item = records[styles["ITEM"][0]]
+    lay = b"".join(struct.pack(">h", layout[name]) for name in layout_names)
+    item_font = styles["ITEM"][0]
+    item, skips = records[item_font], font_flags.get(item_font, 0) & SKIPS
     texts = []
     for name, text in strings:
-        raw = text.encode("ascii")
-        if not raw or len(raw) > STRING_MAX or any(not 32 <= b < 127 for b in raw):
-            raise ValueError(f"string {name}: {text!r}")
-        missing = [ch for ch in text if ch != " " and not item[FONT.size + ((ord(ch) - 32) & 127)]]
+        raw = _checked(text, limit, name)
+        missing = [ch for ch in text if ch != " " and not item[FONT.size + ((ord(ch) - 32) & 127)] and not skips]
         if missing:
             raise ValueError(f"string {name}: {missing} have no glyph in the item font")
         texts.append(raw + b"\0")
-    at = HEADER.size
+    at = HEADER.size + (EXT_HEADER.size if version == VERSION_EXT else 0)
     offsets = {}
     for key, blob in (("fonts", font_bytes), ("pictures", pics), ("styles", sty), ("layout", lay)):
         offsets[key] = at
         at += len(_pad(blob, 4))
+    tables, text = [], None
+    if version == VERSION_EXT:
+        tables, text = _ext_tables(ext, strings, len(style_names), len(pics) // PICTURE.size)
+        for key, blob in tables:
+            offsets[key] = at
+            at += len(_pad(blob, 4))
     offsets["strings"] = at
     table, body = b"", b""
     base = at + 2 * len(texts)
     for raw in texts:
         table += struct.pack(">H", base + len(body))
         body += raw
+    if text is not None:
+        # the extension tables' texts follow the string table's: their offsets from its end
+        tables = [(key, _relocate(key, blob, base + len(body))) for key, blob in tables]
+        body += text.body
     total = at + len(table) + len(body)
     total += -total % 16
     if total > LIMIT:
         raise ValueError(f"UI section of {total} bytes, the driver holds {LIMIT}")
-    head = HEADER.pack(b"B64U", VERSION, total, offsets["fonts"], len(specs), offsets["pictures"], len(PICTURES),
-                       offsets["styles"], len(STYLES), offsets["layout"], len(LAYOUT), offsets["strings"],
-                       len(texts), cart)
-    data = head + b"".join(_pad(b, 4) for b in (font_bytes, pics, sty, lay)) + table + body
+    head = HEADER.pack(b"B64U", version, total, offsets["fonts"], len(specs), offsets["pictures"],
+                       len(pics) // PICTURE.size, offsets["styles"], len(style_names), offsets["layout"],
+                       len(layout_names), offsets["strings"], len(texts), cart)
+    if version == VERSION_EXT:
+        head += EXT_HEADER.pack(*[v for key, blob in tables for v in (offsets[key], len(blob) // _SIZES[key])])
+    data = head + b"".join(_pad(b, 4) for b in (font_bytes, pics, sty, lay))
+    data += b"".join(_pad(blob, 4) for _, blob in tables) + table + body
     data = _pad(data, 16)
     assert len(data) == total
     report = {"bytes": total, "fonts": font_report, "strings": len(texts),
@@ -235,6 +327,108 @@ def build(tilesets, pictures=None, styles=None, layout=None, strings=STRINGS, sp
                                 if name in ("MAIN", "EPISODE", "SKILL", "PAUSED", "LOAD_GAME", "SAVE_GAME",
                                             "OPTIONS")}}
     return data, report
+
+
+_SIZES = {"menus": MENU.size, "names": NAME.size, "sounds": SOUND.size, "lines": LINE.size,
+          "sequences": SEQUENCE.size, "frames": FRAME.size}
+
+
+class _Text:
+    """The version 2 tables' texts, after the string table's: each text once,
+    offsets from the first until _relocate."""
+
+    def __init__(self):
+        self.body, self.at = b"", {}
+
+    def offset(self, value, name):
+        if value is None:
+            return NONE
+        raw = _checked(value, STRING_MAX_EXT, name) + b"\0"
+        if raw not in self.at:
+            self.at[raw] = len(self.body)
+            self.body += raw
+        return self.at[raw]
+
+
+def _relocate(key, blob, shift):
+    """The text offset fields of the names and sounds records moved by `shift`."""
+    kind, fields = {"names": (NAME, (2, 3)), "sounds": (SOUND, (0,))}.get(key, (None, ()))
+    if kind is None:
+        return blob
+    out = b""
+    for at in range(0, len(blob), kind.size):
+        row = list(kind.unpack_from(blob, at))
+        for f in fields:
+            row[f] = row[f] if row[f] == NONE else row[f] + shift
+        out += kind.pack(*row)
+    return out
+
+
+def _ext_tables(ext, strings, nstyles, npictures):
+    """([(key, blob)] of the version 2 tables in EXT_TABLES order, their
+    texts)."""
+    text = _Text()
+    string_ids = {name: i for i, (name, _) in enumerate(strings)}
+
+    def style(s, where):
+        if not 0 <= s < nstyles:
+            raise ValueError(f"{where}: style {s}")
+        return s
+
+    def picture(p, where):
+        if not -1 <= p < npictures:
+            raise ValueError(f"{where}: picture {p}")
+        return p
+    menus = ext.get("menus", {})
+    if set(menus) - set(MENUS):
+        raise ValueError(f"unknown menus {sorted(set(menus) - set(MENUS))}")
+    menu_blob = b""
+    for name in MENUS[:max((MENUS.index(m) + 1 for m in menus), default=0)]:
+        # a menu the look does not name: the version 1 look (n64-ui.md 6.2)
+        head, cursor, flags, item, select, off, sub, x, y, step, value_x, sub_dy = menus.get(
+            name, (-1, -1, 0, 1, 2, 3, 4, 0, 0, 0, 0, 0))
+        menu_blob += MENU.pack(picture(head, name), picture(cursor, name), flags, style(item, name),
+                               style(select, name), style(off, name), style(sub, name), x, y, step, value_x, sub_dy, 0)
+    names = b""
+    for kind, episode, title, map_name, best, par in ext.get("names", ()):
+        if kind not in (NAME_EPISODE, NAME_SUBTITLE, NAME_LEVEL, NAME_MATCH_ONLY) \
+                or (kind == NAME_LEVEL) != (map_name is not None) \
+                or (kind == NAME_MATCH_ONLY and (title, best, par) != (None, None, None)):
+            raise ValueError(f"name {kind} {episode} {title!r} {map_name!r}")
+        if map_name is not None and len(map_name) > 16:
+            raise ValueError(f"name of map {map_name!r}: over 16 characters")
+        names += NAME.pack(kind, episode, text.offset(title, f"name {title}"), text.offset(map_name, "map"),
+                           NONE if best is None else best, NONE if par is None else par, 0)
+    # by SOUNDS name, or by index from len(SOUNDS) (the sequences' cues)
+    sounds = {SOUNDS.index(k) if k in SOUNDS else k: v for k, v in ext.get("sounds", {}).items()}
+    if any(not isinstance(k, int) or k < 0 for k in sounds):
+        raise ValueError(f"unknown sounds {sorted(map(str, sounds))}")
+    sound_blob = b""
+    for name in range(max(sounds, default=-1) + 1):
+        if name not in sounds:
+            sound_blob += SOUND.pack(NONE, 0, 0, 0, 0)
+            continue
+        sample, low, high, level, priority = sounds[name]
+        if low > high or not 0 <= level <= 255 or not 0 <= priority <= 255:
+            raise ValueError(f"sound {name}: {sounds[name]}")
+        sound_blob += SOUND.pack(text.offset(sample, f"sound {name}"), low, high, level, priority)
+    lines = b""
+    for screen, sty, align, field, x, y, label in ext.get("lines", ()):
+        if screen not in (LINE_LOADING, LINE_STATS) or align not in (LEFT, CENTRE, RIGHT):
+            raise ValueError(f"line {screen} {label}")
+        lines += LINE.pack(screen, style(sty, "line"), align, FIELDS.index(field), x, y,
+                           NONE if label is None else string_ids[label], 0)
+    sequences, frames, n = b"", b"", 0
+    for cue, sound, rows in ext.get("sequences", ()):
+        if not rows or len(rows) > 255 or (cue is not None and cue >= len(rows)):
+            raise ValueError(f"sequence of {len(rows)} frames, cue {cue}")
+        if sound is not None and not 0 <= sound < len(sound_blob) // SOUND.size:
+            raise ValueError(f"sequence sound {sound}")
+        sequences += SEQUENCE.pack(n, len(rows), 255 if cue is None else cue, 255 if sound is None else sound, 0)
+        frames += b"".join(FRAME.pack(tile, units) for tile, units in rows)
+        n += len(rows)
+    return [("menus", menu_blob), ("names", names), ("sounds", sound_blob), ("lines", lines),
+            ("sequences", sequences), ("frames", frames)], text
 
 
 def look_strings(look):

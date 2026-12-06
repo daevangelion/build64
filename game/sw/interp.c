@@ -33,9 +33,12 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 
 #define MAXINTERPOLATIONS 1024
 int numinterpolations = 0, startofdynamicinterpolations = 0;
-int oldipos[MAXINTERPOLATIONS];
-int bakipos[MAXINTERPOLATIONS];
-int *curipos[MAXINTERPOLATIONS];
+int *oldipos; // b64: [MAXINTERPOLATIONS] in the game state row (swmem.c)
+int *bakipos;
+int **curipos;
+// b64: the draw's backup is view state (b64view.c applies and restores the
+// interpolation around a drawn view), outside the game state row
+static int viewbak[MAXINTERPOLATIONS];
 
 void setinterpolation(int *posptr)
     {
@@ -65,7 +68,6 @@ void stopinterpolation(int *posptr)
             {
             numinterpolations--;
             oldipos[i] = oldipos[numinterpolations];
-            bakipos[i] = bakipos[numinterpolations];
             curipos[i] = curipos[numinterpolations];
             }
         }
@@ -90,7 +92,7 @@ void dointerpolations(int smoothratio)                      // Stick at beginnin
 
     for (i = numinterpolations - 1; i >= 0; i--)
         {
-        bakipos[i] = *curipos[i];
+        viewbak[i] = *curipos[i];
 
         odelta = ndelta;
         ndelta = (*curipos[i]) - oldipos[i];
@@ -107,5 +109,5 @@ void restoreinterpolations(void)                 // Stick at end of drawscreen
     int i;
 
     for (i = numinterpolations - 1; i >= 0; i--)
-        *curipos[i] = bakipos[i];
+        *curipos[i] = viewbak[i];
     }

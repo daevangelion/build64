@@ -32,6 +32,14 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "game.h"
 
 short f_c = 3;
+/* b64: the PC's palette lookups (makepalookup); the engine's come from the
+ * pack, cooked from the tables InitPalette builds: the host export make
+ * sw-derived (tool/derived.c, SW_DERIVED) runs it to write them. */
+#if defined(SW_PC_FRONTEND) || defined(SW_DERIVED)
+#ifdef SW_DERIVED
+extern uint8_t *palookup[256];
+extern int32_t numpalookups;
+#endif
 static unsigned char tempbuf[256];
 unsigned char DefaultPalette[256 * 32];
 #if 1
@@ -39,7 +47,6 @@ VOID
 MapColors(short num, COLOR_MAP cm, short create)
     {
     int i;
-    float inc;
 
     if (create)
         {
@@ -52,10 +59,13 @@ MapColors(short num, COLOR_MAP cm, short create)
         return;
         }
 
-    inc = cm.ToRange/((float)cm.FromRange);
-
+    // b64: the original's float step (inc = ToRange / (float)FromRange,
+    // the entry (i * inc) + ToColor truncated) in integers. From 16 or 32
+    // the float step is exact; from 31 (to 16 or 32), i * ToRange / 31 is
+    // an integer only at i 0 and elsewhere at least 1/31 from one, so the
+    // float's rounding never crosses it
     for (i = 0; i < cm.FromRange; i++)
-        tempbuf[i + cm.FromColor] = (i*inc) + cm.ToColor;
+        tempbuf[i + cm.FromColor] = i * cm.ToRange / cm.FromRange + cm.ToColor;
     }
 #else
 VOID
@@ -366,8 +376,9 @@ InitPalette(VOID)
     makepalookup(PALETTE_SLUDGE, tempbuf, 0, 0, 0, TRUE);
 
     }
+#endif
 
-
+#ifdef SW_PC_FRONTEND
 /*
 2. You must now use my function to set or get any palette
  registers.This means that the keywords "3c7", "3c8", and "3c9" should not even exist in your code.I really
@@ -461,3 +472,4 @@ VOID GetPaletteFromVESA(unsigned char *pal)
 	    memcpy(pal, palette, 768);
 	//    fprintf(stderr,"GetPaletteFromVESA() called\n");
     }
+#endif

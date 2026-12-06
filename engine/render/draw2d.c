@@ -152,7 +152,7 @@ static void prefetch(void)
  unsigned i,k;
  for(i=0;i<d2.ahead;++i)for(k=1;k<=2;++k) {
   int32_t t=d2.next[i]+(int32_t)k; b64_tile_t tile;
-  if(t<numtiles && b64_tile_info(t,0,&tile))b64_tile_prefetch(t,tile.version);
+  if(t<numtiles && b64_tile_info(t,B64_TILE_2D,&tile))b64_tile_prefetch(t,tile.version);
  }
 }
 void b64_draw2d_end(void)
@@ -352,9 +352,17 @@ static pmemo_t *memo_of(int32_t raw,unsigned pal)
  }
  if(!m)m=&d2.spare;
  m->raw=raw; m->pal=(uint16_t)pal; m->base=d2.base; m->state=2; m->texels=m->tlut=NULL;
+#if B64_SW
+ m->pic=pic=b64_render_animate(raw,d2.clock);
+ /* the full-resolution picture also when the half-resolution set is bound
+  * (n64-tiles.md 6) */
+ if(pic<0 || pic>=numtiles || !b64_tile_info(pic,B64_TILE_2D,&m->tile))return m;
+ m->w=tilesiz[pic].x; m->h=tilesiz[pic].y; m->xofs=picanm[pic].xofs; m->yofs=picanm[pic].yofs;
+#else
  pic=b64_render_animate(raw,d2.clock);
  if(pic<0 || pic>=numtiles || !b64_tile_info(pic,0,&m->tile))return m;
  m->pic=pic; m->w=tilesiz[pic].x; m->h=tilesiz[pic].y; m->xofs=picanm[pic].xofs; m->yofs=picanm[pic].yofs;
+#endif
  if(m->w>0 && m->h>0 && m->tile.height)m->state=1;
  return m;
 }
@@ -370,6 +378,7 @@ void eng_rotatesprite(int32_t layer,int32_t sx,int32_t sy,int32_t zoom,int32_t a
   * spacing through b64_draw2d_rows), the clip's rows likewise */
  if(placed && layer!=ENG_2D_VIEW) { sy=(sy>>16)*5/d2.ek*65536; cy1=cy1*5/d2.ek; cy2=(cy2+1)*5/d2.ek-1; }
  m=memo_of(picnum,(unsigned)pal&255u);
+ r_got(m->pic);
  if(m->state!=1u || !zoom)return;
  picnum=m->pic; p.w=m->w; p.h=m->h;
  /* x moves to the viewport (as screen_y does y) */

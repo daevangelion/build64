@@ -670,6 +670,95 @@ static void test_lenient(void)
  CHECK(clipmove(&x, &y, &z, &s, 100 << 14, 0, 64, 0, 0, CLIPMASK0) == 0 && x == 100 && build_clipline_overflows() == overflows + 2);
 }
 
+/* ---- the Shadow Warrior engine-call variant (sw-sim.md 3.3, 3.4 c) ----
+ * The rules no probe record decides, each checked against Blood's
+ * variant, which must give the other answer (the negative control). */
+static int32_t room_move(int variant, int32_t walls, int32_t target, int32_t *ox, int32_t *oy, int16_t *os)
+{
+ int32_t i, x = 0, y = 0, z = -1000, a, r;
+ int16_t s = 0;
+ tw_variant = variant;
+ tw_world_new(1, walls, 0, 8, 4, 4096);
+ tw_variant = BUILD_VARIANT_BLOOD;
+ sector[0].wallnum = (int16_t)walls; sector[0].ceilingz = -32768;
+ for (i = 0; i < walls; ++i) {
+  int32_t angle = i * 2048 / walls;
+  wall[i].x = (sintable[(angle + 512) & 2047] * 500) >> 14; wall[i].y = (sintable[angle] * 500) >> 14;
+  wall[i].point2 = (int16_t)((i + 1) % walls); wall[i].nextwall = wall[i].nextsector = -1;
+ }
+ build_walls_moved();
+ /* Toward the middle of wall `target`. */
+ a = (2 * target + 1) * 1024 / walls;
+ clipmoveboxtracenum = 1;
+ r = clipmove(&x, &y, &z, &s, ((sintable[(a + 512) & 2047] * 2000) >> 14) * 16384, ((sintable[a & 2047] * 2000) >> 14) * 16384,
+              64, 0, 0, CLIPMASK0);
+ clipmoveboxtracenum = 3;
+ *ox = x; *oy = y; *os = s;
+ return r;
+}
+
+static int32_t strip_scan(int variant, int32_t sectors, hitdata_t *hit)
+{
+ int32_t k;
+ vec3_t from;
+ tw_variant = variant;
+ tw_world_new(sectors, 4 * sectors, 0, 8, 4, TW_MINLINES);
+ tw_variant = BUILD_VARIANT_BLOOD;
+ /* A row of 64-unit squares, each open to the next. */
+ for (k = 0; k < sectors; ++k) {
+  walltype *w = &wall[4 * k];
+  int32_t x0 = 64 * k, x1 = x0 + 64, i;
+  sector[k].wallptr = (int16_t)(4 * k); sector[k].wallnum = 4; sector[k].ceilingz = -8192; sector[k].floorz = 8192;
+  w[0].x = x0; w[0].y = 0; w[1].x = x1; w[1].y = 0; w[2].x = x1; w[2].y = 64; w[3].x = x0; w[3].y = 64;
+  for (i = 0; i < 4; ++i) { w[i].point2 = (int16_t)(4 * k + (i + 1) % 4); w[i].nextwall = w[i].nextsector = -1; }
+  if (k + 1 < sectors) { w[1].nextsector = (int16_t)(k + 1); w[1].nextwall = (int16_t)(4 * (k + 1) + 3); }
+  if (k > 0) { w[3].nextsector = (int16_t)(k - 1); w[3].nextwall = (int16_t)(4 * (k - 1) + 1); }
+ }
+ build_walls_moved();
+ from.x = 32; from.y = 32; from.z = 0;
+ return hitscan(&from, 0, 16384, 0, 0, hit, CLIPMASK1);
+}
+
+static void test_sw_variant(void)
+{
+ uint32_t faults;
+ int32_t o[4], cz, ch, fz, fh, x, y, z, r;
+ int16_t s;
+ vec3_t from;
+ hitdata_t hit;
+ /* Alignment 48: no part in getzrange, hitscan, clipmove, and no fault. */
+ tw_variant = BUILD_VARIANT_SW; world_b(); tw_variant = BUILD_VARIANT_BLOOD;
+ getzrange(512, 2048, -20000, 0, &o[0], &o[1], &o[2], &o[3], 64, CLIPMASK0);
+ sprite[0].cstat = 0;
+ getzrange(512, 2048, -20000, 0, &cz, &ch, &fz, &fh, 64, CLIPMASK0);
+ sprite[0].cstat = (uint16_t)synth_sprites[0][3] | CSTAT_SPRITE_ALIGNMENT;
+ faults = build_domain_faults();
+ getzrange(512, 2048, -20000, 0, &o[0], &o[1], &o[2], &o[3], 64, CLIPMASK0);
+ CHECK(cz == o[0] && ch == o[1] && fz == o[2] && fh == o[3]);
+ from.x = 100; from.y = 2048; from.z = -1024;
+ CHECK(hitscan(&from, 0, 16384, 0, 0, &hit, CLIPMASK1) == 0 && hit.sprite != 0);
+ x = 100; y = 2048; z = -1024; s = 0;
+ (void)clipmove(&x, &y, &z, &s, 300 << 14, 0, 64, 0, 0, CLIPMASK0);
+ CHECK(x == 400 && y == 2048 && build_domain_faults() == faults);
+ /* Its clipmove codes are signed 16-bit: wall w gives w - 32768. */
+ x = 100; y = 2048; z = -1024; s = 0;
+ r = clipmove(&x, &y, &z, &s, -4000 * 16384, 0, 64, 0, 0, CLIPMASK0);
+ CHECK(r == 3 - 32768);
+ /* 1,024 clip lines: a round room of 300 walls asks for 1,500 (five per
+  * wall, walls 205 on beyond the first 1,024). Toward wall 250 the SW
+  * variant holds no line of the walls there and leaves the room; Blood's
+  * holds them and stops at one of them. */
+ r = room_move(BUILD_VARIANT_SW, 300, 250, &x, &y, &s);
+ CHECK(build_clipline_peak() >= 1024 && (int64_t)x * x + (int64_t)y * y > 1500 * 1500 && s == -1);
+ r = room_move(BUILD_VARIANT_BLOOD, 300, 250, &x, &y, &s);
+ CHECK(r >= 32768 + 205 && r < 32768 + 300 && (int64_t)x * x + (int64_t)y * y < 500 * 500 && s == 0);
+ /* No 512-sector cap: a row of 600 sectors open end to end. hitscan's
+  * flood reaches the far wall in the SW variant; Blood's list fills at
+  * 512 sectors and the ray meets nothing. */
+ CHECK(strip_scan(BUILD_VARIANT_SW, 600, &hit) == 0 && hit.sect == 599 && hit.wall == 4 * 599 + 1 && hit.x == 600 * 64);
+ CHECK(strip_scan(BUILD_VARIANT_BLOOD, 600, &hit) == 0 && hit.sect == -1 && hit.wall == -1);
+}
+
 /* ---- inside() from the grid's wall-free cells (cache.c) ---- */
 static void test_cells(void)
 {
@@ -846,6 +935,7 @@ int tw_unit_run(int32_t pool)
  test_misc();
  test_bind();
  if (!WORLD_STRICT) test_lenient();
+ if (!WORLD_STRICT) test_sw_variant();
  test_cells();
  test_passive();
  test_net();

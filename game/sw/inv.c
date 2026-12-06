@@ -422,7 +422,7 @@ UseInventoryCaltrops(PLAYERp pp)
 //
 //////////////////////////////////////////////////////////////////////
 
-VOID
+UNIT_CODE(sobj) VOID
 UseInventoryRepairKit(PLAYERp pp)
     {
     short inv = INVENTORY_REPAIR_KIT;
@@ -604,8 +604,6 @@ DoPlayerNightVisionPalette(PLAYERp pp)
 VOID
 DoPlayerNightVisionPalette(PLAYERp pp)
     {
-    extern char DefaultPalette[];
-
     if (pp != Player + screenpeek) return;
 
     if (pp->InventoryActive[INVENTORY_NIGHT_VISION])
@@ -620,7 +618,7 @@ DoPlayerNightVisionPalette(PLAYERp pp)
         if(pp->StartColor == 148)
             {
             memcpy(pp->temp_pal, palette_data, sizeof(palette_data));
-            memcpy(palookup[PALETTE_DEFAULT], DefaultPalette, 256 * 32);
+            // b64: the PC put its default palette lookup back (colormap.c)
             pp->FadeAmt = 0;
 #if USE_POLYMOST && USE_OPENGL
             if (getrendermode() >= 3)
@@ -1081,6 +1079,34 @@ PlayerUpdateInventory(PLAYERp pp, short InventoryNum)
         // Percent count/Item count
         PlayerUpdateInventoryPercent(pp);
         }
+    }
+
+/* b64: PlayerUpdateInventory's drawing part for the status bar drawn
+ * every frame (panel.c PlayerDrawPanelInfo, direct mode), without its
+ * changes to the player and the inventory bar's sprites. */
+VOID
+PlayerDrawInventory(PLAYERp pp)
+    {
+    PANEL_SPRITEp psp;
+
+    if (gs.BorderNum < BORDER_BAR)
+        return;
+
+    InventoryBoxX = INVENTORY_BOX_X;
+    InventoryBoxY = INVENTORY_BOX_Y;
+    InventoryXoff = 0;
+    InventoryYoff = 0;
+    InventoryDisplayString = DisplaySmString;
+
+    psp = pSpawnFullScreenSprite(pp, INVENTORY_BOX_ERASE, PRI_MID, INVENTORY_BOX_X, INVENTORY_BOX_Y);
+    SET(psp->flags, PANF_SCALE_BOTTOM);
+
+    if (pp->InventoryNum < 0 || pp->InventoryNum >= MAX_INVENTORY || !pp->InventoryAmount[pp->InventoryNum])
+        return;
+
+    PlayerUpdateInventoryPic(pp);
+    PlayerUpdateInventoryState(pp);
+    PlayerUpdateInventoryPercent(pp);
     }
 
 VOID

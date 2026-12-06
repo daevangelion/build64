@@ -33,6 +33,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "tags.h"
 #include "sector.h"
 #include "sprite.h"
+#include "light.h"
 
 // temp - should be moved
 #include "ninja.h"
@@ -690,7 +691,8 @@ DoActorActionDecide(short SpriteNum)
             }
 
 
-        pu = User[GetPlayerSpriteNum(SpriteNum)];
+        // b64: sprite 0 when the target is not a player, which may be a light (light.h)
+        pu = UserOrLight(GetPlayerSpriteNum(SpriteNum));
         // check for short range attack possibility
         if ((dist < CloseRangeDist(sp, u->tgt_sp) && ICanSee) ||
             (pu && pu->WeaponNum == WPN_FIST && u->ID != RIPPER2_RUN_R0 && u->ID != RIPPER_RUN_R0))
@@ -1506,7 +1508,8 @@ DoActorAttack(short SpriteNum)
 
     DISTANCE(sp->x, sp->y, u->tgt_sp->x, u->tgt_sp->y, dist, a, b, c);
 
-    pu = User[GetPlayerSpriteNum(SpriteNum)];
+    // b64: sprite 0 when the target is not a player, which may be a light (light.h)
+    pu = UserOrLight(GetPlayerSpriteNum(SpriteNum));
     if ((u->ActorActionSet->CloseAttack[0] && dist < CloseRangeDist(sp, u->tgt_sp)) ||
         (pu && pu->WeaponNum == WPN_FIST))	// JBF: added null check
         {
@@ -2150,8 +2153,7 @@ DoActorPause(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_ai_code[] = {
-	SAVE_CODE(DebugMoveHit),
+static const saveable_code saveable_ai_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(ActorMoveHitReact),
 	SAVE_CODE(ActorFlaming),
 	SAVE_CODE(DoActorSetSpeed),
@@ -2162,7 +2164,6 @@ static saveable_code saveable_ai_code[] = {
 	SAVE_CODE(CanHitPlayer),
 	SAVE_CODE(DoActorPickClosePlayer),
 	SAVE_CODE(GetPlayerSpriteNum),
-	SAVE_CODE(CloseRangeDist),
 	SAVE_CODE(DoActorOperate),
 	SAVE_CODE(DoActorActionDecide),
 	SAVE_CODE(InitActorDecide),
@@ -2201,11 +2202,10 @@ static saveable_code saveable_ai_code[] = {
 	SAVE_CODE(DoActorPause)
 };
 
-static saveable_data saveable_ai_data[] = {
-	SAVE_DATA(GenericFlaming)
+static const saveable_data saveable_ai_data[] SAVEABLE_RODATA = {
 };
 
-saveable_module saveable_ai = {
+const saveable_module saveable_ai SAVEABLE_RODATA = {
 	// code
 	saveable_ai_code,
 	SIZ(saveable_ai_code),

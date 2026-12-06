@@ -35,6 +35,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "ai.h"
 #include "player.h"
 #include "game.h"
+#include "swentry.h"
 
 VOID ScaleSectorObject(SECTOR_OBJECTp);
 
@@ -51,7 +52,7 @@ DoSectorObjectSetScale(short match)
         if (sop->match_event == match)
             {
             SET(sop->flags, SOBJ_DYNAMIC);
-            sop->PreMoveAnimator = ScaleSectorObject;
+            sop->PreMoveAnimator = SW_ENTRY(ScaleSectorObject);
 
             switch (sop->scale_active_type)
                 {
@@ -189,7 +190,7 @@ DoSOevent(short match, short state)
 // SCALING - PreAnimator
 //
 
-VOID ScaleSectorObject(SECTOR_OBJECTp sop)
+UNIT_CODE(sobj) VOID ScaleSectorObject(SECTOR_OBJECTp sop)
     {
     switch (sop->scale_type)
         {
@@ -259,7 +260,7 @@ VOID ScaleSectorObject(SECTOR_OBJECTp sop)
         }
     }
 
-VOID ScaleRandomPoint(SECTOR_OBJECTp sop, short k, short ang, int x, int y, int *dx, int *dy)
+UNIT_CODE(sobj) VOID ScaleRandomPoint(SECTOR_OBJECTp sop, short k, short ang, int x, int y, int *dx, int *dy)
     {
     int xmul,ymul;
 
@@ -301,7 +302,7 @@ VOID ScaleRandomPoint(SECTOR_OBJECTp sop, short k, short ang, int x, int y, int 
 // Morph point - move point around
 //
 
-VOID
+UNIT_CODE(sobj) VOID
 MorphTornado(SECTOR_OBJECTp sop)
     {
     int mx, my;
@@ -384,7 +385,7 @@ MorphTornado(SECTOR_OBJECTp sop)
     }
 
 // moves center point around and aligns slope
-VOID
+UNIT_CODE(sobj) VOID
 MorphFloor(SECTOR_OBJECTp sop)
     {
     int mx, my;
@@ -572,7 +573,7 @@ SpikeFloor(SECTOR_OBJECTp sop)
 
 #include "saveable.h"
 
-static saveable_code saveable_morph_code[] = {
+static const saveable_code saveable_morph_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(DoSectorObjectSetScale),
 	SAVE_CODE(DoSOevent),
 	SAVE_CODE(ScaleSectorObject),
@@ -581,11 +582,9 @@ static saveable_code saveable_morph_code[] = {
 	SAVE_CODE(MorphFloor),
 	SAVE_CODE(SOBJ_AlignFloorToPoint),
 	SAVE_CODE(SOBJ_AlignCeilingToPoint),
-	SAVE_CODE(SOBJ_AlignFloorCeilingToPoint),
-	SAVE_CODE(SpikeFloor),
 };
 
-saveable_module saveable_morph = {
+const saveable_module saveable_morph SAVEABLE_RODATA = {
 	// code
 	saveable_morph_code,
 	SIZ(saveable_morph_code),

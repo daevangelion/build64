@@ -16,4 +16,7 @@ extern int sys_display_pak;
  * presentation, plat/n64/sys.c, keeps them on the VI). */
 extern vi_borders_t sys_display_borders;
 void sys_display_boot(void);
+/* A Pak-only pool table's PAK rows (include/b64/mem.h B64_PAK_BYTES),
+ * carved in the Pak's RDRAM the display leaves; without a Pak, the stop. */
+void sys_memory_boot_pak(void);
 #endif

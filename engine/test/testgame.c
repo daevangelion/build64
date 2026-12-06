@@ -71,6 +71,14 @@ static void words(uint32_t *w)
  w[6]=(uint32_t)st->x; w[7]=(uint32_t)st->y; w[8]=(uint32_t)st->z; w[9]=(uint32_t)st->ang_q16;
  w[10]=(uint32_t)st->look_q16; w[11]=(uint32_t)st->sect; w[12]=(uint32_t)Numsprites;
 }
+#ifdef B64_TEST_RATE
+/* make B64_TEST_RATE=40: the test game declares that rate, so a scene shows
+ * the engine's rate schedule (docs/specs/sw-sim.md 1.2) on the same path. */
+void game_declare(game_decl_t *out)
+{
+ out->tick_hz=B64_TEST_RATE; out->pad_layout=GAME_PAD_BLOOD; out->packet_bytes=0; out->tile_numbers=0;
+}
+#endif
 void game_init(void)
 {
  const uint8_t *cosine,*surface,*seq,*qav; uint32_t n_cos,n_surf,n_seq,n_qav,absent; uint64_t h=FNV_BASIS;
@@ -252,7 +260,9 @@ void game_stop_info(game_stop_t *out)
 {
  memset(out,0,sizeof(*out));
  out->reason=(int32_t)stop;
- if(stop==GAME_STOP_EXIT_NORMAL) { out->next_episode=0; out->next_level=1; memcpy(out->next_map,"E1M2",5); }
+ /* The exit names cutscene 1: a front-end scene's level-end fade and
+  * cutscene (engine/ui/scene-frontcut.c); a trace scene ignores it. */
+ if(stop==GAME_STOP_EXIT_NORMAL) { out->next_episode=0; out->next_level=1; memcpy(out->next_map,"E1M2",5); out->cutscene=1; }
 }
 /* The view: the walker's position at eye level, level horizon. Nothing here
  * changes the game state. */

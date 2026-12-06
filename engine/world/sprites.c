@@ -255,6 +255,12 @@ void world_lists_load(int32_t numsprites)
 int32_t insertsprite(int16_t sectnum, int16_t statnum)
 {
  int16_t x = headspritestat[MAXSTATUS];
+ /* The SW variant's pool (3,072) is smaller than the original's 4,096, whose
+  * game never meets a full pool at these counts: a full pool is fatal there,
+  * naming the pool (Main, 2026-12-06). Blood's gets -1. */
+ if (x < 0 && (world_sw & WORLD_SW_POOLFULL))
+  sys_error("world: sprite pool full: insertsprite with all %ld slots live (%ld sprites)", (long)build_spritepool,
+            (long)Numsprites);
  if (tail_lists) {
   if (outside(!world_sector_ok(sectnum) || statnum < 0 || statnum > MAXSTATUS, "insertsprite")) return -1;
   if (x < 0) return -1;
@@ -359,6 +365,20 @@ int32_t setsprite(int16_t spritenum, const vec3_t *newpos)
  if (newpos != &p->xyz) p->xyz = *newpos;
  s = p->sectnum;
  updatesector(newpos->x, newpos->y, &s);
+ if (s < 0) return -1;
+ if (s != p->sectnum) changespritesect(spritenum, s);
+ return 0;
+}
+
+int32_t setspritez(int16_t spritenum, int32_t x, int32_t y, int32_t z)
+{
+ spritetype *p;
+ int16_t s;
+ if (outside(!sprite_ok(spritenum), "setspritez")) return -1;
+ p = &sprite[spritenum];
+ p->x = x; p->y = y; p->z = z;
+ s = p->sectnum;
+ updatesectorz(x, y, z, &s);
  if (s < 0) return -1;
  if (s != p->sectnum) changespritesect(spritenum, s);
  return 0;

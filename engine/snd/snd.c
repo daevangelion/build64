@@ -22,6 +22,20 @@
 #include "engine/snd/sndint.h"
 static snd_state_t G;
 snd_state_t *snd_state(void) { return &G; }
+/* Host builds with B64_SND_VOICELOG set: the events of eng_snd_voice_* and
+ * the music, each with its output frame (test/run/sw-snd-wav.py rebuilds
+ * the output from them sample for sample). */
+#ifdef B64_HOST
+static int voicelog(void)
+{
+ static int on=-1;
+ if(on<0) { const char *e=getenv("B64_SND_VOICELOG"); on=e && *e && *e!='0'; }
+ return on;
+}
+#define VLOG(...) do { if(voicelog())log_printf(__VA_ARGS__); } while(0)
+#else
+#define VLOG(...) do { } while(0)
+#endif
 static const int16_t quarter[257]={
  0,101,201,302,402,503,603,704,804,904,1005,1105,1205,1306,1406,1506,1606,1706,1806,1906,2006,2105,2205,2305,
  2404,2503,2603,2702,2801,2900,2999,3098,3196,3295,3393,3492,3590,3688,3786,3883,3981,4078,4176,4273,4370,4467,
@@ -209,6 +223,13 @@ static void prefetch_to(stream_t *s,uint32_t depth)
  if(depth>=count)s->plan=0;
 }
 static void prefetch(stream_t *s) { prefetch_to(s,SLOTS); }
+/* The step (source samples per output frame, 16.16) of a playback rate in
+ * Hz, below STEP_MAX (the gather run's bound). */
+static void set_rate(stream_t *s,uint32_t rate)
+{
+ if(rate>=STEP_MAX*G.rate)rate=STEP_MAX*G.rate-1u;
+ s->step=(uint32_t)(((uint64_t)rate<<16)/G.rate);
+}
 static void stream_start(stream_t *s,const uint8_t *resident,uint32_t rom,uint32_t samples,
                          uint32_t bits,uint32_t piece_bytes,uint32_t rate)
 {
@@ -219,9 +240,7 @@ static void stream_start(stream_t *s,const uint8_t *resident,uint32_t rom,uint32
  ++s->gen; s->spos=0; s->dec_frame=NONE; s->frac=0; s->loop=NONE; s->npend=0;
  s->sethist=1; s->set_h1=s->set_h2=0;
  s->started=0; s->on=1; s->plan=1;
- /* Steps below STEP_MAX (the gather run's bound). */
- if(rate>=STEP_MAX*G.rate)rate=STEP_MAX*G.rate-1u;
- s->step=(uint32_t)(((uint64_t)rate<<16)/G.rate);
+ set_rate(s,rate);
  G.need=1;
 }
 /* Add count output frames of src, sampled at frac + c*step (16.16), times g
@@ -434,6 +453,7 @@ static void voice_gains(voice_t *v)
 {
  int32_t vol,pan=0;
  if(v->flags&F_AMBIENT)return;
+ if(v->flags&F_NAMED) { v->gl=v->lvl_l*16*G.fx/255; v->gr=v->lvl_r*16*G.fx/255; return; }
  if(v->flags&F_RAW)vol=v->relvol;
  else if(v->flags&F_3D) {
   const int32_t *l=nearest(v->x,v->y,v->z);
@@ -480,6 +500,7 @@ static voice_t *take_voice(uint32_t prio)
   if(!best || v->prio<best->prio || (v->prio==best->prio && v->age<best->age))best=v;
  }
  if(best->prio>prio) { ++G.refused; return NULL; }
+ if(best->flags&F_NAMED)VLOG("snd-vend: handle=%ld frame=%llu\n",(long)best->handle,(unsigned long long)G.mix_frames);
  ++G.stolen; voice_free(best);
  return best;
 }
@@ -521,6 +542,55 @@ static int start(int32_t id,uint32_t owner,int32_t x,int32_t y,int32_t z,int32_t
  ++G.plays;
  prefetch(&v->s);
  return (int)(v-G.voice);
+}
+
+/* ---- Shadow Warrior's voices: SNDN samples, the game's levels, pitch and
+ * priority (docs/specs/sw-audio.md 8.2). An SNDN sample entry: u32 offset
+ * in SFXB, u32 stored samples, u16 source rate, u8 shift, u8 0, u32 source
+ * samples. ---- */
+static int32_t level(int32_t l) { return l<0 ? 0 : l>255 ? 255 : l; }
+/* The playback rate: the source rate times the 16.16 pitch, over the
+ * sample's storage shift. */
+static uint32_t named_rate(uint32_t sample,int32_t pitch)
+{
+ const uint8_t *s=G.samples+16u*sample;
+ uint32_t rate=(uint32_t)(((uint64_t)be16(s+8)*(uint32_t)(pitch>0 ? pitch : 65536))>>(16u+s[10]));
+ return rate ? rate : 1u;
+}
+/* The voice of a live handle, else NULL. */
+static voice_t *voice_of(int32_t handle)
+{
+ voice_t *v;
+ if(handle<0)return NULL;
+ v=G.voice+(uint32_t)handle%VOICES;
+ return v->s.on && (v->flags&F_NAMED) && v->handle==handle ? v : NULL;
+}
+static int32_t start_named(int32_t sample,int32_t left,int32_t right,int32_t pitch,int32_t prio,uint32_t flags)
+{
+ const uint8_t *s; voice_t *v; uint32_t i;
+ if(!G.on || !G.names)return -1;
+ if(sample<0 || (uint32_t)sample>=G.sample_count) { ++G.unknown; return -1; }
+ v=take_voice((uint32_t)(prio<0 ? 0 : prio>255 ? 255 : prio));
+ if(!v)return -1;
+ s=G.samples+16u*(uint32_t)sample;
+ stream_start(&v->s,NULL,G.sfxb_rom+be32(s),be32(s+4),G.bits,PIECE,named_rate((uint32_t)sample,pitch));
+ if(flags&ENG_SND_VOICE_LOOP) { v->s.loop=0; v->s.loop_h1=v->s.loop_h2=0; }
+ i=(uint32_t)(v-G.voice);
+ if(++G.serial>=0x7fffffffu/VOICES)G.serial=1;
+ v->handle=(int32_t)(G.serial*VOICES+i);
+ v->owner=0; v->relvol=0; v->x=v->y=v->z=0; v->flags=F_NAMED; v->ambient=-1;
+ v->lvl_l=(uint8_t)level(left); v->lvl_r=(uint8_t)level(right); voice_gains(v);
+ v->prio=(uint32_t)(prio<0 ? 0 : prio>255 ? 255 : prio); v->age=++G.age;
+ v->sfx=(uint16_t)sample; v->played_at=(uint32_t)G.mix_frames;
+ ++G.plays;
+ prefetch(&v->s);
+ return v->handle;
+}
+static int32_t voices_used(void)
+{
+ uint32_t i; int32_t n=0;
+ for(i=0;i<VOICES;++i)n+=G.voice[i].s.on!=0;
+ return n;
 }
 
 /* ---- the game's interface (include/b64/snd.h); the public wrappers at the
@@ -565,7 +635,10 @@ static void end_loop(uint32_t owner)
 static void stop_all(void)
 {
  uint32_t i;
- for(i=0;i<VOICES;++i)if(G.voice[i].s.on) { voice_free(G.voice+i); ++G.stopped; }
+ for(i=0;i<VOICES;++i)if(G.voice[i].s.on) {
+  if(G.voice[i].flags&F_NAMED)VLOG("snd-vend: handle=%ld frame=%llu\n",(long)G.voice[i].handle,(unsigned long long)G.mix_frames);
+  voice_free(G.voice+i); ++G.stopped;
+ }
 }
 static int playing(uint32_t owner)
 {
@@ -615,12 +688,13 @@ static const uint8_t *track_of(int32_t track)
  for(i=0;i<G.track_count;++i)if((int32_t)be32(G.musd+32u+16u*i)==track)return G.musd+32u+16u*i;
  return NULL;
 }
-static void music(int32_t track,int32_t loop)
+static void music(int32_t track,int32_t loop,int restart)
 {
  const uint8_t *t;
  if(!G.on)return;
- if(track>0 && track==G.music_track && G.music.on) { G.music.loop=loop ? 0u : NONE; return; }
- G.music.on=0; G.music_track=0;
+ if(track>0 && track==G.music_track && G.music.on && !restart) { G.music.loop=loop ? 0u : NONE; return; }
+ if(G.music.on)VLOG("snd-mstop: frame=%llu\n",(unsigned long long)G.mix_frames);
+ G.music.on=0; G.music_track=0; G.music_paused=0;
  if(track<=0)return;
  if(!(t=track_of(track))) {
   /* A pack with music that lacks the track: the cook left it off this cart
@@ -689,10 +763,12 @@ void b64_snd_test_music_seek(uint32_t sample)
  G.music.spos=sample&~15u; G.music.dec_frame=NONE; G.music.sethist=1; G.music.set_h1=G.music.set_h2=0;
  G.music.frac=0; G.music.npend=0;
  G.music.plan=1;
+ VLOG("snd-mseek: sample=%lu frame=%llu\n",(unsigned long)G.music.spos,(unsigned long long)G.mix_frames);
  prefetch(&G.music);
  sys_snd_unlock();
 }
 uint32_t b64_snd_test_music_samples(void) { return G.music.on ? G.music.samples : 0u; }
+uint64_t b64_snd_test_frames(void) { return G.mix_frames; }
 /* The boot runs in code unit `init` (engine/snd/init_snd.c). */
 void b64_snd_boot(void)
 { (void)code_run("init",INIT_OP_SND_BOOT); }
@@ -731,7 +807,10 @@ void b64_snd_tick(uint32_t tick)
   G.credit_frames+=grow*G.rate/(30u*(G.read_cap ? G.read_cap : 1u));
   G.credit=grow>=most-G.credit ? most : G.credit+(uint32_t)grow;
  }
- if(b64_snd_scene)b64_snd_scene(tick);
+ /* The scene driver outside the lock: its calls take the lock themselves,
+  * and a cutscene driver's reads and pictures (engine/cut) must not hold
+  * the mixer off. */
+ if(b64_snd_scene) { sys_snd_unlock(); b64_snd_scene(tick); sys_snd_lock(); }
  {
   /* The tick's own work (gains, ambient sources, planning) counts too. */
   uint32_t t=sys_profile_ticks();
@@ -776,9 +855,17 @@ static void voices(uint32_t n,b64_snd_job_t *job)
  ++G.p_mixes;
  for(i=0;G.on && i<VOICES;++i) {
   voice_t *v=G.voice+i; int result;
+#ifdef B64_HOST
+  int was=v->s.started;
+#endif
   if(!v->s.on)continue;
   ++active;
   result=mix_stream(&v->s,n,v->gl,v->gr,job);
+#ifdef B64_HOST
+  if(!was && v->s.started && (v->flags&F_NAMED))
+   VLOG("snd-vstart: handle=%ld sample=%u frame=%llu gl=%ld gr=%ld step=%lu loop=%d\n",(long)v->handle,v->sfx,
+        (unsigned long long)G.mix_frames,(long)v->gl,(long)v->gr,(unsigned long)v->s.step,v->s.loop!=NONE);
+#endif
   if(result==0) { voice_free(v); ++G.ended; }
   else if(result==2) {
    if(v->s.started)++G.underruns; else ++G.waits;
@@ -789,10 +876,18 @@ static void voices(uint32_t n,b64_snd_job_t *job)
    v->played_at=NONE;
   }
  }
- if(G.on && G.music.on) {
+ /* A paused track holds its place (eng_snd_music_pause). */
+ if(G.on && G.music.on && !G.music_paused) {
   int result;
+#ifdef B64_HOST
+  int was=G.music.started;
+#endif
   ++G.p_music;
   result=mix_stream(&G.music,n,G.music_gain,G.music_gain,job);
+#ifdef B64_HOST
+  if(!was && G.music.started)
+   VLOG("snd-mstart: track=%ld frame=%llu gain=%ld\n",(long)G.music_track,(unsigned long long)G.mix_frames,(long)G.music_gain);
+#endif
   if(result==0)G.music.on=0;
   else if(result==2 && G.music.started)++G.music_underruns;
   else if(result==2)G.music_latency+=n;
@@ -872,9 +967,9 @@ void b64_snd_report(void)
   (unsigned long)G.dangling,(unsigned long)G.stolen,(unsigned long)G.refused,(unsigned long)G.ended,
   (unsigned long)G.stopped,(unsigned long)G.peak,(unsigned long)G.underruns,(unsigned long)G.waits,
   (unsigned long)G.latency_max,(unsigned long)G.loops_taken,(unsigned long)G.ambient_starts,(unsigned long)G.ambient_stops);
- log_printf("snd-music: starts=%lu changes=%lu loops=%lu underruns=%lu missing=%lu latency_max_frames=%lu track=%ld playing=%u\n",
+ log_printf("snd-music: starts=%lu changes=%lu loops=%lu underruns=%lu missing=%lu latency_max_frames=%lu track=%ld playing=%u paused=%ld\n",
   (unsigned long)G.music_starts,(unsigned long)G.music_changes,(unsigned long)G.music_loops,(unsigned long)G.music_underruns,
-  (unsigned long)G.music_missing,(unsigned long)G.music_latency_max,(long)G.music_track,G.music.on);
+  (unsigned long)G.music_missing,(unsigned long)G.music_latency_max,(long)G.music_track,G.music.on,(long)G.music_paused);
  log_printf("snd-io: reads=%lu bytes=%llu tick_peak=%lu cap=%lu deferred=%lu busy=%lu read_us_mean=%lu read_us_max=%lu\n",
   (unsigned long)G.reads,
   (unsigned long long)G.read_bytes,(unsigned long)G.tick_peak,(unsigned long)G.read_cap,(unsigned long)G.deferred,
@@ -1004,7 +1099,7 @@ void eng_snd_ambient_clear(void)
 void eng_snd_music(int32_t track,int32_t loop)
 {
  CAPTURE(snd_music(track,loop));
- sys_snd_lock(); music(track,loop); sys_snd_unlock();
+ sys_snd_lock(); music(track,loop,0); sys_snd_unlock();
 }
 /* The online server's audibility rule needs an effect's relVol
  * (engine/net/qws_event.c, host only); -1 for an unknown id. */
@@ -1017,3 +1112,98 @@ int32_t b64_snd_relvol(int32_t id)
 }
 #endif
 void eng_snd_volume(int32_t fx,int32_t mus) { sys_snd_lock(); volume(fx,mus); sys_snd_unlock(); }
+
+/* ---- Shadow Warrior (include/b64/snd.h). The directory is read-only after
+ * boot: the lookups take no lock. ---- */
+int32_t eng_snd_sample(const char *name)
+{
+ uint8_t key[12]; uint32_t i,lo=0,hi;
+ if(!G.on || !G.names || !name)return -1;
+ for(i=0;i<12u && name[i];++i)key[i]=(uint8_t)(name[i]>='a' && name[i]<='z' ? name[i]-32 : name[i]);
+ if(!i || name[i])return -1;
+ for(;i<12u;++i)key[i]=0;
+ hi=G.name_count;
+ while(lo<hi) {
+  uint32_t mid=lo+(hi-lo)/2u; const uint8_t *n=G.names+16u*mid; int c=memcmp(n,key,12);
+  if(c<0)lo=mid+1u; else if(c>0)hi=mid; else return (int32_t)be16(n+12);
+ }
+ return -1;
+}
+int32_t eng_snd_sample_length(int32_t sample,int32_t *rate)
+{
+ const uint8_t *s;
+ if(!G.on || !G.names || sample<0 || (uint32_t)sample>=G.sample_count)return -1;
+ s=G.samples+16u*(uint32_t)sample;
+ if(rate)*rate=(int32_t)be16(s+8);
+ return (int32_t)be32(s+12);
+}
+int32_t eng_snd_voice_play(int32_t sample,int32_t left,int32_t right,int32_t pitch,int32_t prio,uint32_t flags)
+{
+ int32_t handle;
+ sys_snd_lock(); handle=start_named(sample,left,right,pitch,prio,flags); sys_snd_unlock();
+ return handle;
+}
+void eng_snd_voice_levels(int32_t handle,int32_t left,int32_t right)
+{
+ voice_t *v;
+ sys_snd_lock();
+ if((v=voice_of(handle))) {
+  v->lvl_l=(uint8_t)level(left); v->lvl_r=(uint8_t)level(right); voice_gains(v);
+  VLOG("snd-vset: handle=%ld frame=%llu gl=%ld gr=%ld step=%lu\n",(long)handle,(unsigned long long)G.mix_frames,
+       (long)v->gl,(long)v->gr,(unsigned long)v->s.step);
+ }
+ sys_snd_unlock();
+}
+void eng_snd_voice_pitch(int32_t handle,int32_t pitch)
+{
+ voice_t *v;
+ sys_snd_lock();
+ if((v=voice_of(handle))) {
+  set_rate(&v->s,named_rate(v->sfx,pitch));
+  VLOG("snd-vset: handle=%ld frame=%llu gl=%ld gr=%ld step=%lu\n",(long)handle,(unsigned long long)G.mix_frames,
+       (long)v->gl,(long)v->gr,(unsigned long)v->s.step);
+ }
+ sys_snd_unlock();
+}
+void eng_snd_voice_stop(int32_t handle)
+{
+ voice_t *v;
+ sys_snd_lock();
+ if((v=voice_of(handle))) {
+  VLOG("snd-vend: handle=%ld frame=%llu\n",(long)handle,(unsigned long long)G.mix_frames);
+  voice_free(v); ++G.stopped;
+ }
+ sys_snd_unlock();
+}
+int32_t eng_snd_voice_playing(int32_t handle)
+{
+ int32_t on;
+ sys_snd_lock(); on=voice_of(handle)!=NULL; sys_snd_unlock();
+ return on;
+}
+int32_t eng_snd_voices_used(void)
+{
+ int32_t n;
+ sys_snd_lock(); n=G.on ? voices_used() : 0; sys_snd_unlock();
+ return n;
+}
+int32_t eng_snd_voice_count(void) { return G.on ? (int32_t)VOICES : 0; }
+void eng_snd_music_play(int32_t track,uint32_t flags)
+{
+ sys_snd_lock(); music(track,(flags&ENG_SND_MUSIC_LOOP)!=0,(flags&ENG_SND_MUSIC_RESTART)!=0); sys_snd_unlock();
+}
+void eng_snd_music_pause(int32_t paused)
+{
+ sys_snd_lock();
+ if(G.music.on && G.music_paused!=(paused!=0)) {
+  G.music_paused=paused!=0;
+  VLOG("snd-mpause: paused=%ld frame=%llu\n",(long)G.music_paused,(unsigned long long)G.mix_frames);
+ }
+ sys_snd_unlock();
+}
+int32_t eng_snd_music_playing(void)
+{
+ int32_t track;
+ sys_snd_lock(); track=G.on && G.music.on ? G.music_track : 0; sys_snd_unlock();
+ return track;
+}

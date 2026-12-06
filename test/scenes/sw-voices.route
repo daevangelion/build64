@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# Shadow Warrior: name-keyed samples through eng_snd_voice_* (driver
+# engine/snd/scene-swvoices.c, linked by test/run/sw-snd.sh, a cooked SW
+# pack): names and taunts, levels, pitch, loop, stop, the voice rule by
+# priority; the host's WAV is rebuilt from the voice log by
+# test/run/sw-snd-wav.py.
+scene sw-voices
+start boot
+ticks 480
+seed 1
+observe pools
+observe m4-pool
+observe m4-driver swvoices
+observe m4-expect
+observe m4-voices underruns=0 dangling=0
+observe log '^snd-scene: swvoices rule=ok$'
+observe m4-out ai_underruns=0
+observe m4-io tick_peak<=24576
+observe m4-cost
+at 0 pad 0 0 0

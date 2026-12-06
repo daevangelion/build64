@@ -46,7 +46,7 @@ ascending track: u32 CD track (2-9, the INI `Track`), u32 offset in MUSB
 (multiple of 16), u32 samples, u32 0. MUSB: each track's frames, 16-aligned,
 padded to 16. 160 B + 12,069,280 B.
 
-## 3. Transport (`eng_snd_music(track, loop)`)
+## 3. Transport (`eng_snd_music(track, loop)`, `eng_snd_music_play`)
 
 - Streamed like an effect (three 4,032-byte slots, reads at the head of the
   `engine/io` queue within audio's 8 KiB per tick; the music needs about
@@ -56,7 +56,14 @@ padded to 16. 160 B + 12,069,280 B.
   frames of start latency measured on ares, two ticks on the host's I/O
   model).
 - The same track while it plays is not restarted (its loop flag is
-  updated).
+  updated); `eng_snd_music_play` with `ENG_SND_MUSIC_RESTART` starts it
+  again from its first sample (a change). Shadow Warrior's tracks are 2-14
+  (`docs/specs/sw-audio.md` 6).
+- `eng_snd_music_pause(1)`: the track holds its place and is not mixed (its
+  read pieces stay); `eng_snd_music_pause(0)` goes on from that sample. A
+  start or a stop ends a pause.
+- `eng_snd_music_playing()`: the track playing, paused included; 0 once a
+  track played once has ended, after a stop or a missing track.
 - At the end a looping track continues at sample 0 with the decoder history
   reset, exactly as the cook encoded it: the seam is the source's own.
 - `track <= 0` stops; a track without data counts `missing` and plays

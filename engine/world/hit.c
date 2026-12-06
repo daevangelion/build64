@@ -96,7 +96,8 @@ static void scan_sprite(const scan_t *scan, int32_t s, int32_t i)
   return;
  }
  default:
-  build_domain_fault("hitscan"); /* alignment 48 is not specified: never hit */
+  /* Alignment 48: never hit; outside the domain except in the SW variant (sw-sim.md 3.3). */
+  if (!(world_sw & WORLD_SW_ALIGN48)) build_domain_fault("hitscan");
  }
 }
 
@@ -243,6 +244,85 @@ int32_t cansee(int32_t x1, int32_t y1, int32_t z1, int16_t sect1,
 static inline int tagged(int32_t lotag, int32_t hitag, uint8_t tagsearch)
 { return ((tagsearch & 1) && lotag) || ((tagsearch & 2) && hitag); }
 
+/* lintersect half-open on both segments (sw-sim.md 3.5 item 3): with den
+ * > 0 a point only for 0 <= nt < den and 0 <= nu < den, with den < 0 only
+ * for den < nt <= 0 and den < nu <= 0; the point is lintersect's. */
+static int sw_intersect(int32_t x1, int32_t y1, int32_t z1, int32_t x2, int32_t y2, int32_t z2,
+ int32_t x3, int32_t y3, int32_t x4, int32_t y4, int32_t *intx, int32_t *inty, int32_t *intz)
+{
+ int32_t rx = w_sub(x2, x1), ry = w_sub(y2, y1), lx = w_sub(x4, x3), ly = w_sub(y4, y3);
+ int32_t qx = w_sub(x3, x1), qy = w_sub(y3, y1);
+ int32_t den = w_sub(w_mul(rx, ly), w_mul(ry, lx)), nu, nt, t;
+ if (den == 0) return 0;
+ nu = w_sub(w_mul(qx, ry), w_mul(qy, rx));
+ nt = w_sub(w_mul(qx, ly), w_mul(qy, lx));
+ if (den > 0 ? nt < 0 || nt >= den || nu < 0 || nu >= den : nt <= den || nt > 0 || nu <= den || nu > 0) return 0;
+ t = divscale24(nt, den);
+ *intx = w_add(x1, mulscale24(rx, t));
+ *inty = w_add(y1, mulscale24(ry, t));
+ *intz = w_add(z1, mulscale24(w_sub(z2, z1), t));
+ return 1;
+}
+
+/* neartag of the Shadow Warrior variant (sw-sim.md 3.5): tagsearch 1..3
+ * only, wrapped facing products, half-open intersection, and the sprite
+ * test of item 4 in place of the face test. Outputs already at their start. */
+static void neartag_sw(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int16_t ange,
+ int16_t *neartagsector, int16_t *neartagwall, int16_t *neartagsprite, int32_t *neartaghitdist,
+ int32_t neartagrange, uint8_t tagsearch, int32_t (*skip_sprite)(int32_t spritenum))
+{
+ world_sectlist_t list;
+ int32_t c = sintable[(ange + 512) & 2047], s = sintable[ange & 2047];
+ int32_t vx = mulscale14(c, neartagrange), vy = mulscale14(s, neartagrange);
+ int32_t ex = w_add(xs, vx), ey = w_add(ys, vy), ez = 0, b = w_add(w_mul(vx, vx), w_mul(vy, vy)), at;
+ if (sectnum < 0 || tagsearch < 1 || tagsearch > 3) return;
+ if (!world_sector_ok(sectnum)) { build_domain_fault("neartag"); return; }
+ world_sectlist_start(&list, sectnum);
+ for (at = 0; at < list.count; ++at) {
+  int32_t sect = list.at[at], i;
+  const walltype *w = &wall[sector[sect].wallptr], *end = w + sector[sect].wallnum;
+  for (; w < end; ++w) {
+   const walltype *p2 = &wall[w->point2];
+   int32_t n = w->nextsector, ix, iy, iz;
+   int gs = n >= 0 && tagged(sector[n].lotag, sector[n].hitag, tagsearch);
+   int gw = tagged(w->lotag, w->hitag, tagsearch);
+   if (!gs && !gw && n < 0) continue;
+   if (w_mul(w_sub(w->x, xs), w_sub(p2->y, ys)) < w_mul(w_sub(p2->x, xs), w_sub(w->y, ys))) continue;
+   if (!sw_intersect(xs, ys, zs, ex, ey, ez, w->x, w->y, p2->x, p2->y, &ix, &iy, &iz)) continue;
+   if (gs || gw) {
+    if (gs) *neartagsector = (int16_t)n;
+    if (gw) *neartagwall = (int16_t)(w - wall);
+    *neartaghitdist = dmulscale14(w_sub(ix, xs), c, w_sub(iy, ys), s);
+    ex = ix; ey = iy; ez = iz;
+   }
+   if (n >= 0) world_sectlist_add(&list, (int16_t)n);
+  }
+  for (i = headspritesect[sect]; i >= 0; i = nextspritesect[i]) {
+   const spritetype *p = &sprite[i];
+   int32_t dx, dy, t, u, h, zb, wd, ox, oy, nx, ny;
+   if (!tagged(p->lotag, p->hitag, tagsearch)) continue;
+   if (skip_sprite && skip_sprite(i)) continue;
+   dx = w_sub(p->x, xs); dy = w_sub(p->y, ys);
+   t = w_add(w_mul(vx, dx), w_mul(vy, dy));
+   if (t <= 0 || b == 0) continue;
+   h = (uint32_t)p->picnum < (uint32_t)numtiles ? w_mul(tilesiz[p->picnum].y, p->yrepeat) : 0;
+   zb = p->z;
+   if (p->cstat & CSTAT_SPRITE_YCENTER) zb = w_add(zb, w_shl(h, 1));
+   if ((uint32_t)p->picnum < (uint32_t)numtiles) zb = w_sub(zb, w_mul(w_mul(picanm[p->picnum].yofs, p->yrepeat), 4));
+   if (zs < w_sub(zb, w_shl(h, 2)) || zs > zb) continue;
+   u = w_sub(w_mul(vx, dy), w_mul(vy, dx));
+   ox = scale(vx, u, b); oy = scale(vy, u, b);
+   wd = (uint32_t)p->picnum < (uint32_t)numtiles ? w_mul(tilesiz[p->picnum].x, p->xrepeat) : 0;
+   if (w_add(w_mul(ox, ox), w_mul(oy, oy)) > (w_mul(wd, wd) >> 7)) continue;
+   nx = w_add(xs, scale(vx, t, b)); ny = w_add(ys, scale(vy, t, b));
+   if (w_add(w_abs(w_sub(nx, xs)), w_abs(w_sub(ny, ys))) >= w_add(w_abs(w_sub(ex, xs)), w_abs(w_sub(ey, ys)))) continue;
+   *neartagsprite = (int16_t)i;
+   *neartaghitdist = dmulscale14(w_sub(nx, xs), c, w_sub(ny, ys), s);
+   ex = nx; ey = ny;
+  }
+ }
+}
+
 void neartag(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int16_t ange,
  int16_t *neartagsector, int16_t *neartagwall, int16_t *neartagsprite, int32_t *neartaghitdist,
  int32_t neartagrange, uint8_t tagsearch, int32_t (*skip_sprite)(int32_t spritenum))
@@ -253,6 +333,11 @@ void neartag(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int16_t ange,
  int32_t ex = w_add(xs, vx), ey = w_add(ys, vy), ez = 0, at;
  *neartagsector = *neartagwall = *neartagsprite = -1;
  *neartaghitdist = 0;
+ if (world_sw & WORLD_SW_NEARTAG) {
+  neartag_sw(xs, ys, zs, sectnum, ange, neartagsector, neartagwall, neartagsprite, neartaghitdist, neartagrange, tagsearch,
+             skip_sprite);
+  return;
+ }
  if (sectnum < 0 || !(tagsearch & 3)) return;
  if (!world_sector_ok(sectnum)) { build_domain_fault("neartag"); return; }
  world_sectlist_start(&list, sectnum);

@@ -125,6 +125,26 @@ class SectionTest(unittest.TestCase):
             self.assertEqual((view["word"] >> 24) & 15, cooked.flags)
             self.assertEqual(view["average"], cooked.average)
 
+    def test_half_section_halves_views_over_32(self):
+        """n64-tiles.md 6: a view wider or higher than 32 texels is stored
+        halved with its size codes; the width field and rows stay the view's."""
+        tile_map = np.full(64, -1, np.int16)
+        tile_map[5] = 0
+        tall = np.full((6, 6, 40), 40, np.int16)
+        tall[0, :, :] = 10
+        store = n64_tiles.Store(LOOKS)
+        data, _, half = n64_models.section({0: model(tall)}, tile_map, store, half=LOOKS[0])
+        self.assertEqual(len(half), len(data))
+        _, _, full_records = n64_models.parse(data)
+        _, _, half_records = n64_models.parse(half)
+        self.assertEqual(full_records[0]["rows"], half_records[0]["rows"])
+        for f, h in zip(full_records[0]["views"], half_records[0]["views"]):
+            self.assertEqual(f["width"], h["width"])
+            self.assertNotEqual(f["word"], h["word"])
+        view = half[16 + 16 + n64_models.MODEL.size:]              # model 0's view 0: 6 wide, 40 rows
+        self.assertEqual(view[6:8], bytes([n64_tiles.size_code(3, 6), n64_tiles.size_code(20, 40)]))
+        self.assertEqual(data[16 + 16 + n64_models.MODEL.size + 6:][:2], bytes(2))
+
     def test_refusals(self):
         tile_map = np.full(4096, -1, np.int16)
         tile_map[5] = 3

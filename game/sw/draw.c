@@ -56,7 +56,6 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "interp.h"
 #include "sector.h"
 
-static int OverlapDraw = FALSE;
 extern BOOL QuitFlag, LocationInfo, ConPanel, SpriteInfo, PauseKeySet;
 extern BOOL Voxel;
 extern char tempbuf[];
@@ -67,7 +66,6 @@ extern short f_c;
 extern BOOL HelpInputMode;
 extern short HelpPage;
 extern short HelpPagePic[];
-extern ParentalStruct aVoxelArray[MAXTILES];
 extern BOOL RedrawScreen;
 BOOL RedrawCompass=FALSE;
 BOOL ScreenDidCapture = FALSE;
@@ -380,6 +378,9 @@ DoShadows(SPRITEp tsp, int viewz)
     short yrepeat;
     short sectnum;
 
+    if (spritesortcnt >= tsprite_capacity) // b64: the engine's list is full
+        return;
+
     sectnum = tsp->sectnum;
     // make sure its the correct sector
     // DoShadowFindGroundPoint calls FAFgetzrangepoint and this is sensitive
@@ -537,6 +538,8 @@ DoMotionBlur(SPRITEp tsp)
 
     for (i = 0; i < tu->motion_blur_num; i++)
         {
+        if (spritesortcnt >= tsprite_capacity) // b64: the engine's list is full
+            break;
         new = &tsprite[spritesortcnt];
         memcpy(new, tsp, sizeof(SPRITE));
         SET(new->cstat, CSTAT_SPRITE_TRANSLUCENT|CSTAT_SPRITE_TRANS_FLIP);
@@ -601,6 +604,8 @@ VOID WarpCopySprite(VOID)
                     if (sprite[spnum].picnum == ST1)
                         continue;
 
+                    if (spritesortcnt >= tsprite_capacity) // b64: the engine's list is full
+                        return;
                     new = &tsprite[spritesortcnt];
                     memcpy(new, &sprite[spnum], sizeof(SPRITE));
                     spritesortcnt++;
@@ -625,6 +630,8 @@ VOID WarpCopySprite(VOID)
                     if (sprite[spnum].picnum == ST1)
                         continue;
 
+                    if (spritesortcnt >= tsprite_capacity) // b64: the engine's list is full
+                        return;
                     new = &tsprite[spritesortcnt];
                     memcpy(new, &sprite[spnum], sizeof(SPRITE));
                     spritesortcnt++;
@@ -677,7 +684,7 @@ analyzesprites(int viewx, int viewy, int viewz, BOOL mirror)
     SPRITEp tsp;
     USERp tu;
     static int ang = 0;
-    PLAYERp pp = Player + screenpeek;
+    PLAYERp pp = Player + sw_view_player; // b64: the drawn view's player
     short newshade=0;
 
 
@@ -719,15 +726,17 @@ analyzesprites(int viewx, int viewy, int viewz, BOOL mirror)
         // Diss any parentally locked sprites
         if(gs.ParentalLock || Global_PLock)
         {
-        if(aVoxelArray[tsp->picnum].Parental == 6145)
+        int32_t lock = sw_plock(tsp->picnum); // b64: the cook's table (sw-cook.md 8)
+
+        if(lock == 6145)
             {
             tsp->owner = -1;
             tu = NULL;
             } else
-        if(aVoxelArray[tsp->picnum].Parental > 0)
+        if(lock > 0)
             {
-            ASSERT(aVoxelArray[tsp->picnum].Parental >= 0 && aVoxelArray[tsp->picnum].Parental < 6145);
-            tsp->picnum=aVoxelArray[tsp->picnum].Parental; // Change the pic
+            ASSERT(lock >= 0 && lock < 6145);
+            tsp->picnum=lock; // Change the pic
             }
         }
 
@@ -836,8 +845,8 @@ analyzesprites(int viewx, int viewy, int viewz, BOOL mirror)
             if(tsp->hitag == 9997)
                 {
                 tsp->pal = PALETTE_RED_LIGHTING;
-                // Turn it off, it gets reset by PrintSpriteInfo
-                sprite[tu->SpriteNum].hitag = 0;
+                // b64: the original turns it off in the sprite table here;
+                // the view writes no world state (sw-view.md 8)
                 }
             }
 
@@ -864,9 +873,9 @@ analyzesprites(int viewx, int viewy, int viewz, BOOL mirror)
 
             // sw if its your playersprite
             //if ((Player + screenpeek)->PlayerSprite == SpriteNum)
-            if ((Player + screenpeek)->PlayerSprite == tu->SpriteNum)
+            if ((Player + sw_view_player)->PlayerSprite == tu->SpriteNum)
                 {
-                PLAYERp pp = Player + screenpeek;
+                PLAYERp pp = Player + sw_view_player;
                 if (mirror || TEST(pp->Flags, PF_VIEW_FROM_OUTSIDE|PF_VIEW_FROM_CAMERA))
                     {
                     if (TEST(pp->Flags, PF_VIEW_FROM_OUTSIDE))
@@ -876,17 +885,17 @@ analyzesprites(int viewx, int viewy, int viewz, BOOL mirror)
                         {
                         // move sprite forward some so he looks like he's
                         // climbing
-                        tsp->x = pp->six + MOVEx(128 + 80, tsp->ang);
-                        tsp->y = pp->siy + MOVEy(128 + 80, tsp->ang);
+                        tsp->x = sw_view_six + MOVEx(128 + 80, tsp->ang);
+                        tsp->y = sw_view_siy + MOVEy(128 + 80, tsp->ang);
                         }
                     else
                         {
-                        tsp->x = pp->six;
-                        tsp->y = pp->siy;
+                        tsp->x = sw_view_six;
+                        tsp->y = sw_view_siy;
                         }
 
-                    tsp->z = tsp->z + pp->siz;
-                    tsp->ang = pp->siang;
+                    tsp->z = tsp->z + sw_view_siz;
+                    tsp->ang = sw_view_siang;
                     //continue;
                     }
                 else
@@ -898,9 +907,9 @@ analyzesprites(int viewx, int viewy, int viewz, BOOL mirror)
                 }
             }
 
-        if (OverlapDraw && FAF_ConnectArea(tsp->sectnum) && tsp->owner >= 0)
+        if (sw_view_overlap_pass && FAF_ConnectArea(tsp->sectnum) && tsp->owner >= 0)
             {
-            ConnectCopySprite(tsp);
+            sw_view_copy_across(tsp); // b64: a list entry of the frame's own view (sw-view.md 3.5)
             }
 
         //
@@ -958,7 +967,7 @@ analyzesprites(int viewx, int viewy, int viewz, BOOL mirror)
             {
             if (TEST(tu->Flags2, SPR2_VIS_SHADING))
                 {
-                if ((Player + screenpeek)->PlayerSprite != tu->SpriteNum)
+                if ((Player + sw_view_player)->PlayerSprite != tu->SpriteNum)
                     {
                     if (!TEST(tu->PlayerP->Flags, PF_VIEW_FROM_OUTSIDE))
                         {
@@ -1155,7 +1164,9 @@ BackView(int *nx, int *ny, int *nz, short *vsect, short *nang, short horiz)
     SPRITEp sp;
     int i, vx, vy, vz, hx, hy, hitx, hity, hitz;
     short bakcstat, hitsect, hitwall, hitsprite, daang;
-    PLAYERp pp = &Player[screenpeek];
+    PLAYERp pp = &Player[sw_view_player]; // b64: the drawn view's player
+    // b64: the third-person distance is view state, not the player record's
+    int32_t *camera_dist = &sw_view_camera_dist[sw_view_player];
     short ang;
 
     ASSERT(*vsect >= 0 && *vsect < MAXSECTORS);
@@ -1246,19 +1257,19 @@ BackView(int *nx, int *ny, int *nz, short *vsect, short *nang, short horiz)
         else
             i = (hy << 16) / vy;
 
-        if (i < pp->camera_dist)
-            pp->camera_dist = i;
+        if (i < *camera_dist)
+            *camera_dist = i;
         }
 
     // Actually move you!  (Camerdist is 65536 if nothing is in the way)
-    *nx = (*nx) + mulscale16(vx, pp->camera_dist);
-    *ny = (*ny) + mulscale16(vy, pp->camera_dist);
-    *nz = (*nz) + mulscale16(vz, pp->camera_dist);
+    *nx = (*nx) + mulscale16(vx, *camera_dist);
+    *ny = (*ny) + mulscale16(vy, *camera_dist);
+    *nz = (*nz) + mulscale16(vz, *camera_dist);
 
     // Slowly increase pp->camera_dist until it reaches 65536
     // Synctics is a timer variable so it increases the same rate
     // on all speed computers
-    pp->camera_dist = min(pp->camera_dist + (3 << 10), 65536);
+    *camera_dist = min(*camera_dist + (3 << 10), 65536);
     //pp->camera_dist = min(pp->camera_dist + (synctics << 10), 65536);
 
     // Make sure vsect is correct
@@ -1267,6 +1278,7 @@ BackView(int *nx, int *ny, int *nz, short *vsect, short *nang, short horiz)
     *nang = ang;
     }
 
+#ifdef SW_PC_FRONTEND /* b64: the demo camera (CameraView); game_view draws no demos */
 void
 CircleCamera(int *nx, int *ny, int *nz, short *vsect, short *nang, short horiz)
     {
@@ -1374,6 +1386,7 @@ CircleCamera(int *nx, int *ny, int *nz, short *vsect, short *nang, short horiz)
 
     *nang = ang;
     }
+#endif
 
 VOID PrintLocationInfo(PLAYERp pp)
   {
@@ -1512,6 +1525,7 @@ VOID PrintSpriteInfo(PLAYERp pp)
     }
 
 
+#ifdef SW_PC_FRONTEND /* b64: the 2D map's sprite list */
 VOID SpriteSortList2D(int tx, int ty)
     {
     SPRITEp sp;
@@ -1539,6 +1553,7 @@ VOID SpriteSortList2D(int tx, int ty)
             }
         }
     }
+#endif
 
 int COVERsetgamemode(int mode, int xdim, int ydim, int bpp)
     {
@@ -1886,8 +1901,8 @@ VOID DrawCrosshair(PLAYERp pp)
 
             if(pp->CurWpn == pp->Wpn[WPN_RAIL])
             {
-                if(!FX_SoundActive(handle))
-                    handle = PlaySound(DIGI_RAILLOCKED, &pp->posx, &pp->posy, &pp->posz, v3df_follow|v3df_dontpan);
+                // b64: the tone is the sound layer's (sw-audio.md 1.4)
+                PlaySoundGate(&handle, DIGI_RAILLOCKED, &pp->posx, &pp->posy, &pp->posz, v3df_follow|v3df_dontpan);
             }
         }
         else
@@ -1895,8 +1910,7 @@ VOID DrawCrosshair(PLAYERp pp)
             // It didn't target anything.
             if(pp->CurWpn == pp->Wpn[WPN_RAIL])
             {
-                if(FX_SoundActive(handle))
-                    FX_StopSound(handle);
+                StopSoundGate(&handle);
             }
             goto NORMALXHAIR;
         }
@@ -1918,6 +1932,8 @@ VOID DrawCrosshair(PLAYERp pp)
 
     }
 
+#ifdef SW_PC_FRONTEND /* b64: the PC frame (drawscreen and its helpers); game_view, game_view_sprites and
+                         game_draw_2d (b64view.c) take its place without writing the world (sw-view.md 8) */
 void CameraView(PLAYERp pp, int *tx, int *ty, int *tz, short *tsectnum, short *tang, int *thoriz)
     {
     int i,nexti;
@@ -2593,6 +2609,7 @@ drawscreen(PLAYERp pp)
     PostDraw();
     DrawScreen = FALSE;
     }
+#endif
 
 VOID
 DrawCompass(PLAYERp pp)
@@ -2621,7 +2638,7 @@ DrawCompass(PLAYERp pp)
 #define NORM_CANG(ang) (((ang) + 32) & 31)
 
     short start_ang,ang;
-    short x_size = tilesizx[COMPASS_NORTH];
+    short x_size = tilesiz[COMPASS_NORTH].x;
     short x;
     short i;
     PANEL_SPRITEp psp;
@@ -2672,7 +2689,8 @@ DrawCompass(PLAYERp pp)
 
     start_ang = NORM_CANG(start_ang - 4);
 
-    if (!RedrawCompass && LastCompassAngle == start_ang)
+    // b64: drawn every frame (game_draw_2d), not kept on the screen
+    if (!sw_panel_direct && !RedrawCompass && LastCompassAngle == start_ang)
         return;
     LastCompassAngle = start_ang;
     RedrawCompass = FALSE;
@@ -2686,7 +2704,7 @@ DrawCompass(PLAYERp pp)
         }
     }
 
-
+#ifdef SW_PC_FRONTEND /* b64: the PC save-game picture */
 VOID ScreenTileLock(void)
     {
     walock[SAVE_SCREEN_TILE] = CACHE_LOCK_MAX;
@@ -2709,8 +2727,8 @@ ScreenLoadSaveSetup(PLAYERp pp)
     if (!waloff[SAVE_SCREEN_TILE])
         allocache((void **)&waloff[SAVE_SCREEN_TILE], SAVE_SCREEN_XSIZE * SAVE_SCREEN_YSIZE, &walock[SAVE_SCREEN_TILE]);
 
-    tilesizx[SAVE_SCREEN_TILE] = SAVE_SCREEN_XSIZE;
-    tilesizx[SAVE_SCREEN_TILE] = SAVE_SCREEN_YSIZE;
+    tilesiz[SAVE_SCREEN_TILE].x = SAVE_SCREEN_XSIZE;
+    tilesiz[SAVE_SCREEN_TILE].x = SAVE_SCREEN_YSIZE;
 
     return(SAVE_SCREEN_TILE);
     }
@@ -2732,6 +2750,7 @@ ScreenSaveSetup(PLAYERp pp)
 
     return(SAVE_SCREEN_TILE);
     }
+#endif
 
 
 

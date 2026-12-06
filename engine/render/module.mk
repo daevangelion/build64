@@ -25,7 +25,8 @@ $(BUILD_DIR)/cart/engine/render/flatcut.o $(BUILD_DIR)/cart/engine/render/flatli
 # (with or without it) logs every frame from frame BAKE_LOG_FROM
 # (bakeframe: lines). BAKE_COOK=1 (with B64_BAKE=1; tools/cook/n64_lists.py
 # only): the host binary bakes the lists of the maps of BAKE_MAPS at their
-# load (B64_BAKE_DUMP=FILE). No effect on any other build.
+# load (B64_BAKE_DUMP=FILE); BAKE_SW=sw|td|wt in place of BAKE_MAPS: every
+# map of that Shadow Warrior cart, by rule S. No effect on any other build.
 B64_BAKE ?= 1
 ifneq ($(filter 1,$(B64_BAKE) $(B64_BAKE_LOG)),)
 B64_SOURCES += engine/render/bake.c
@@ -40,7 +41,7 @@ ifeq ($(BAKE_COOK),1)
 COMMON += -DB64_BAKE_COOK=1
 B64_GENERATED_HEADERS += $(GEN)/bake_ruleb.h
 $(GEN)/bake_ruleb.h: tools/cook/n64_lists.py FORCE
-	@$(PYTHON) -m tools.cook.n64_lists --ruleb-header $@ $(BAKE_MAPS)
+	@$(PYTHON) -m tools.cook.n64_lists --ruleb-header $@ $(if $(BAKE_SW),--sw $(BAKE_SW),$(BAKE_MAPS))
 endif
 endif
 ifeq ($(B64_BAKE_LOG),1)

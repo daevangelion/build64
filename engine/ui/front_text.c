@@ -8,10 +8,7 @@
 #include "b64/render.h"
 #include "b64/limits.h"
 #include "engine/ui/front.h"
-#define VERSION 1u
-#define HEADER 32u
 #define FONT 104u       /* 8 bytes and 96 glyph widths */
-#define GLYPHS 96u
 #define PICTURE 16u
 #define STYLE 8u
 #define TEXT_STAT 26    /* 16 + 8 + 2: corner origin (blood-view.md 5.1) */
@@ -22,55 +19,27 @@ static uint32_t be32(const uint8_t *p) { return be16(p)<<16|be16(p+2); }
 static const uint8_t *at(uint32_t header_field) { return b64_ui.section+be16(b64_ui.section+header_field); }
 static const uint8_t *font(unsigned f) { return at(8)+FONT*f; }
 static const uint8_t *style(unsigned s) { return at(16)+STYLE*s; }
-/* Per header table (fonts, pictures, styles, layout, strings): entry size
- * and the entries the unit's ids need. */
-static const uint16_t tables[10] = { FONT, 1, PICTURE, PIC_COUNT, STYLE, ST_COUNT, 2, L_COUNT, 2, S_COUNT };
-/* The failed check's number is in the message (docs/formats/n64-ui.md 2). */
-void front_check(void)
-{
- const uint8_t *s=b64_ui.section; uint32_t bytes=0,i,fonts=0,why=0;
- if(!s || b64_ui.section_bytes<HEADER || be32(s)!=0x42363455u)why=1;
- else if(be16(s+4)!=VERSION || (bytes=be16(s+6))>b64_ui.section_bytes)why=2;
- for(i=0;!why && i<5u;++i) {
-  uint32_t off=be16(s+8+4*i),count=be16(s+10+4*i);
-  if(count<tables[2*i+1] || off<HEADER || off+tables[2*i]*count>bytes)why=3+i;
- }
- if(!why)fonts=be16(s+10);
- for(i=0;!why && i<fonts;++i)if(font(i)[2]>GLYPHS)why=8;
- for(i=0;!why && i<ST_COUNT;++i)if(style(i)[0]>=fonts)why=9;
- for(i=0;!why && i<S_COUNT;++i) {
-  uint32_t o=be16(at(24)+2u*i),start=o;
-  while(o<bytes && s[o])++o;
-  if(o>=bytes || o-start>31u)why=10;
- }
- if(why)sys_error("front: bad UI section (check %lu)",(unsigned long)why);
-}
+uint32_t front_count(unsigned field) { return be16(b64_ui.section+field); }
+#if !B64_UI_EXT
+/* the section's check and preload in this unit (engine/ui/check.h) */
+#include "engine/ui/check.h"
+const uint8_t *front_ext(unsigned table,uint32_t *count) { (void)table; *count=0; return NULL; }
+#define front_frame_of(p,tile) (tile)
+#endif
 const char *front_string(unsigned id) { return (const char *)b64_ui.section+be16(at(24)+2u*id); }
-uint32_t front_preload(void)
-{
- uint32_t refused=0; unsigned i,g;
- for(i=0;i<PIC_COUNT;++i) {
-  int32_t tile=(int16_t)be16(at(12)+PICTURE*i);
-  if(tile>=0 && !b64_tile_preload(tile))++refused;
- }
- /* Font by style: a font named twice is already resident the second time. */
- for(i=0;i<ST_COUNT;++i) {
-  const uint8_t *f=font(style(i)[0]);
-  for(g=0;g<f[2];++g)if(f[8+g] && !b64_tile_preload((int32_t)be16(f)+(int32_t)g))++refused;
- }
- return refused;
-}
 int32_t front_layout(unsigned id) { return (int16_t)be16(at(20)+2u*id); }
-void front_picture(unsigned id)
+void front_picture_at(unsigned id,int32_t as,int32_t dx,int32_t dy)
 {
  const uint8_t *p=at(12)+PICTURE*id; int32_t tile=(int16_t)be16(p),layer=p[8];
+ int32_t y=(int16_t)be16(p+4)+dy;
  if(tile<0)return;
  /* full-screen pictures (the view layer) on the virtual screen; a HUD
   * picture in the 320x240 layout */
  if(layer!=ENG_2D_VIEW)layer|=B64_DRAW2D_PLACED;
- eng_rotatesprite(layer,(int32_t)(int16_t)be16(p+2)<<16,(int32_t)(int16_t)be16(p+4)<<16,(int32_t)be32(p+12),0,tile,
+ eng_rotatesprite(layer,((int32_t)(int16_t)be16(p+2)+dx)<<16,y<<16,(int32_t)be32(p+12),0,as>=0 ? as : front_frame_of(p,tile),
                   (int8_t)p[6],p[7],(int32_t)be16(p+10),0,0,319,layer==ENG_2D_VIEW ? 199 : 239);
 }
+void front_picture(unsigned id) { front_picture_at(id,-1,0,0); }
 static const uint8_t *font_of(unsigned s,int small) { return font(style(small ? ST_DETAIL : s)[0]); }
 int32_t front_height(unsigned s,int small) { return font_of(s,small)[4]; }
 /* The glyph index of c, or -1 when it draws nothing (no tile: skipped). */

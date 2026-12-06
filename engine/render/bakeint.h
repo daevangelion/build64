@@ -48,7 +48,10 @@ typedef struct {
  uint16_t surfaces, polys;
  int16_t soff, toff;      /* this frame: the panning's texture offsets */
  int16_t pic, shade;      /* this frame: the animated picture, the shade */
- uint8_t pal, anim, off, pad1;  /* anim: its picture is animated (picanm); off: its lists no longer fit (today's path) */
+ /* anim: the cook's note that its picture was animated at the bake (the
+  * draw reads picanm live, sw-sim.md 5.1); off: its lists no longer fit
+  * (today's path) */
+ uint8_t pal, anim, off, pad1;
  uint32_t seen;
 } bkey_t;
 /* A sub-list: a key's chunks of one piece. */

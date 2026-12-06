@@ -115,7 +115,11 @@ the entry; both keep shift 0). 941 entries, 787 samples (267 at shift 1),
 A game whose effect table is its own code (Shadow Warrior,
 `docs/specs/sw-data.md` 5) gets, in place of SFXT (same id 5, same SFXB id
 6), a directory of samples by file name. Writer: `n64_snd.named`
-(`tools/cook/shadow/cart.py`); no engine reader yet.
+(`tools/cook/shadow/cart.py`); reader `engine/snd/init_snd.c` (boot checks:
+header, names sorted and unique, each naming a sample, sample spans inside
+SFXB, shift at most 1, a rate, reserved zeros; fatal naming the entry) and
+`engine/snd/snd.c` (`eng_snd_sample`: binary search of the names, any
+letter case; section 5.1). Nothing is resident: every sample streams.
 
 Header, 32 B: `"SNDN"`, version 1, codec 2, bits (4), sample count S, name
 count N, 8 B zero. Then:
@@ -202,6 +206,23 @@ record's loopStart, only with an owner (the original's rule);
 Ambient sources (`eng_snd_ambient`): up to 32; per tick, full volume within
 `near`, linear to 0 at `far` (Build units, z scaled by 1/16); an audible
 source without a voice starts one, an inaudible one gives its voice back.
+
+### 5.1 Shadow Warrior's voices (SNDN; `docs/specs/sw-audio.md` 8.2)
+
+The game computes distance, pan, pitch and priority itself
+(`include/b64/snd.h` `eng_snd_voice_*`). A play names an SNDN sample, left
+and right levels 0..255 (gains Q12: level x 16 x effects volume / 255; 255
+is a full-scale sample at -6 dB, as Blood's loudest), a pitch as a 16.16
+multiplier of the source rate (rate = source rate x pitch >> (16 + shift),
+step capped below 6), the game's priority 0..255 and loop (the whole
+sample from 0, history 0). The voice rule is section 5's with the game's
+priority in place of loudness: a free voice; else the lowest priority
+(oldest of equals) if not above the new one, taken (`stolen`); else refused.
+A handle is serial x 8 + voice, so it names one play: once the voice ended,
+was stopped or taken, levels, pitch and stop ignore it and "still playing"
+answers 0. Levels and pitch change from the next mixed frame; a pitch change
+keeps the position (the step changes, the fraction stays). With SNDN the
+effect-id calls find no effect (`eng_snd_play` -1, counted `unknown`).
 
 ## 6. Mixer and output
 
@@ -407,6 +428,36 @@ Scenes drive the service through drivers linked with
 Every scene: AI underruns 0 (cart), audio reads <= 24 KiB per tick, audio
 pool peak within the row. Host runs write their output to WAV in the
 evidence directory.
+
+### 8.1 Shadow Warrior (`test/run/sw-snd.sh [--ares]`)
+
+With a cooked SW cart pack (`tools.cook.shadow.cart --cart sw`), drivers
+`engine/snd/scene-swvoices.c`, `scene-swmusic.c` and
+`engine/cut/scene-swcut.c`; each fails on any deviation it sees:
+
+| scene | what |
+|---|---|
+| sw-voices | names in any letter case, absent names, the taunts `RTS01`..`RTS10`; a 1-2 s sample left only; the same at pitch x2, panned; a short sample looped, its levels then its pitch changed while it plays, stopped; a taunt centred; the rule on 8 voices (equal priority takes the oldest, higher takes the lowest, lower refused), stale handles, the counts |
+| sw-music | track 2 looped; the same request (keep); pause and resume; restart; track 14 once from 1 s before its end, then not playing; track 3; a missing track (stops, counted) |
+| sw-cut | the B64V cutscene player (`include/b64/snd.h` `eng_cut_*`): the intro played whole with its three cues, the serpent's skipped by B, the sumo's not skipped by START, with its four cues; every frame decoded in the first tick whose clock reaches t_k; no frame late; pictures by CRC per tick |
+
+The host's WAV of each scene is rebuilt by `test/run/sw-snd-wav.py` from
+the voice and music events (`B64_SND_VOICELOG`) and the samples and tracks
+decoded from the pack, and must equal it frame for frame (the mixer's
+arithmetic: position sum of steps, sample x gain >> 13 per channel). On
+ares the cutscene's per-tick picture CRCs must equal the host's.
+
+Measured (SwEngAudio, 2026-12-06, SW cart pack of main d445657): host WAVs
+equal to the model in all three scenes (176,400, 154,350 and 205,800
+frames). Ares at 4 MiB: sw-voices passes with mix and decode 0.07 ms per
+1/30 s of output (worst tick 0.16 ms), no underrun; sw-cut passes with the
+137 per-tick pictures equal to the host's, no frame late, no AI underrun.
+The cutscene's CPU cost per frame on the cart (worst): decode 9.5 ms (a
+whole picture), palette conversion of 64,000 pixels 15.8 ms, the copy to
+the display (`sys_present`) 5.9 ms; 115 audio buffers were mixed late by
+the AI interrupt (none missed). The pacer dropped 2 of 560 ticks, both at
+an animation's start (its palette, offsets and first frame are read
+synchronously).
 
 Measured on ares at 4 MiB (`m4.sh --ares`, branch m4-audio-fix): mixer and
 decode per 1/30 s of output (mean) and per tick (worst); `late` = buffers

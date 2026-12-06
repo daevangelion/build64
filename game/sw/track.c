@@ -35,6 +35,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "ai.h"
 #include "player.h"
 #include "game.h"
+#include "swentry.h"
 #include "net.h"
 #include "sprite.h"
 #include "track.h"
@@ -300,7 +301,7 @@ NextActorTrackPoint(short SpriteNum)
         u->point = Track[u->track].NumPoints - 1;
     }
 
-VOID
+UNIT_CODE(gspawn) VOID
 TrackAddPoint(TRACKp t, TRACK_POINTp tp, short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -321,7 +322,7 @@ TrackAddPoint(TRACKp t, TRACK_POINTp tp, short SpriteNum)
     KillSprite(SpriteNum);
     }
 
-int
+UNIT_CODE(gspawn) int
 TrackClonePoint(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum], np;
@@ -344,7 +345,7 @@ TrackClonePoint(short SpriteNum)
     return (new);
     }
 
-void QuickJumpSetup(short stat, short lotag, short type)
+UNIT_CODE(gspawn) void QuickJumpSetup(short stat, short lotag, short type)
     {
     short SpriteNum = 0, NextSprite, ndx;
     TRACK_POINTp tp;
@@ -409,7 +410,7 @@ void QuickJumpSetup(short stat, short lotag, short type)
     }
 
 
-void QuickScanSetup(short stat, short lotag, short type)
+UNIT_CODE(gspawn) void QuickScanSetup(short stat, short lotag, short type)
     {
     short SpriteNum = 0, NextSprite, ndx;
     TRACK_POINTp tp;
@@ -470,7 +471,7 @@ void QuickScanSetup(short stat, short lotag, short type)
         }
     }
 
-void QuickExitSetup(short stat, short type)
+UNIT_CODE(gspawn) void QuickExitSetup(short stat, short type)
     {
     short SpriteNum = 0, NextSprite, ndx;
     TRACK_POINTp tp;
@@ -525,7 +526,7 @@ void QuickExitSetup(short stat, short type)
         }
     }
 
-void QuickLadderSetup(short stat, short lotag, short type)
+UNIT_CODE(gspawn) void QuickLadderSetup(short stat, short lotag, short type)
     {
     short SpriteNum = 0, NextSprite, ndx;
     TRACK_POINTp tp;
@@ -586,7 +587,7 @@ void QuickLadderSetup(short stat, short lotag, short type)
     }
 
 
-VOID
+UNIT_CODE(gspawn) VOID
 TrackSetup(VOID)
     {
     short SpriteNum = 0, NextSprite, ndx;
@@ -696,7 +697,7 @@ TrackSetup(VOID)
 
     }
 
-SPRITEp
+UNIT_CODE(gspawn) SPRITEp
 FindBoundSprite(short tag)
     {
     short sn, next_sn;
@@ -713,7 +714,7 @@ FindBoundSprite(short tag)
     }
 
 
-VOID
+UNIT_CODE(gspawn) VOID
 SectorObjectSetupBounds(SECTOR_OBJECTp sop)
     {
     int xlow, ylow, xhigh, yhigh;
@@ -1021,7 +1022,7 @@ SectorObjectSetupBounds(SECTOR_OBJECTp sop)
     }
 
 
-VOID
+UNIT_CODE(gspawn) VOID
 SetupSectorObject(short sectnum, short tag)
     {
     SPRITEp sp;
@@ -1189,7 +1190,7 @@ SetupSectorObject(short sectnum, short tag)
                         break;
 
                     case SO_AUTO_TURRET:
-                        sop->Animator = DoAutoTurretObject;
+                        sop->Animator = SW_ENTRY(DoAutoTurretObject);
                         KillSprite(SpriteNum);
                         break;
 
@@ -1202,9 +1203,9 @@ SetupSectorObject(short sectnum, short tag)
                         sop->spin_speed = 16;
                         sop->last_ang = sop->ang;
                         // animators
-                        sop->Animator = DoTornadoObject;
-                        sop->PreMoveAnimator = ScaleSectorObject;
-                        sop->PostMoveAnimator = MorphTornado;
+                        sop->Animator = SW_ENTRY(DoTornadoObject);
+                        sop->PreMoveAnimator = SW_ENTRY(ScaleSectorObject);
+                        sop->PostMoveAnimator = SW_ENTRY(MorphTornado);
                         // clip
                         sop->clipdist = 2500;
                         // morph point
@@ -1221,7 +1222,7 @@ SetupSectorObject(short sectnum, short tag)
                         sop->scale_type = SO_SCALE_NONE;
                         sop->morph_speed = 120;
                         sop->morph_z_speed = 7;
-                        sop->PostMoveAnimator = MorphFloor;
+                        sop->PostMoveAnimator = SW_ENTRY(MorphFloor);
                         sop->morph_dist_max = 4000;
                         sop->morph_rand_freq = 8;
                         KillSprite(SpriteNum);
@@ -1231,7 +1232,7 @@ SetupSectorObject(short sectnum, short tag)
                         SET(sop->flags, SOBJ_DYNAMIC);
                         //sop->scale_type = SO_SCALE_CYCLE;
                         sop->scale_type = SO_SCALE_RANDOM_POINT;
-                        sop->PreMoveAnimator = ScaleSectorObject;
+                        sop->PreMoveAnimator = SW_ENTRY(ScaleSectorObject);
 
                         memset(sop->scale_point_dist,0,sizeof(sop->scale_point_dist));;
                         sop->scale_point_base_speed = SCALE_POINT_SPEED;
@@ -1400,7 +1401,7 @@ SetupSectorObject(short sectnum, short tag)
         sector[sectnum].hitag = 0;
 
         if (sop->max_damage <= 0)
-            VehicleSetSmoke(sop, SpawnVehicleSmoke);
+            SW_ENTRY(VehicleSetSmoke)(sop, SW_ENTRY(SpawnVehicleSmoke));
 
         // find radius
         //u->Radius = sop->
@@ -1410,7 +1411,7 @@ SetupSectorObject(short sectnum, short tag)
 
     }
 
-VOID
+UNIT_CODE(gspawn) VOID
 PostSetupSectorObject(VOID)
     {
     SECTOR_OBJECTp sop;
@@ -1424,7 +1425,7 @@ PostSetupSectorObject(VOID)
     }
 
 
-SECTOR_OBJECTp
+UNIT_CODE(sobj) SECTOR_OBJECTp
 PlayerOnObject(short sectnum_match)
     {
     short i, j;
@@ -1452,7 +1453,7 @@ PlayerOnObject(short sectnum_match)
     }
 
 
-VOID
+UNIT_CODE(gspawn) VOID
 PlaceSectorObjectsOnTracks(VOID)
     {
     short i, j, k, startwall, endwall;
@@ -1529,7 +1530,7 @@ PlaceSectorObjectsOnTracks(VOID)
     }
 
 
-VOID
+UNIT_CODE(gspawn) VOID
 PlaceActorsOnTracks(VOID)
     {
     short i, nexti, j, tag;
@@ -1589,7 +1590,7 @@ PlaceActorsOnTracks(VOID)
     }
 
 
-VOID
+UNIT_CODE(sobj) VOID
 MovePlayer(PLAYERp pp, SECTOR_OBJECTp sop, int nx, int ny)
     {
     VOID DoPlayerZrange(PLAYERp pp);
@@ -1666,7 +1667,7 @@ MovePlayer(PLAYERp pp, SECTOR_OBJECTp sop, int nx, int ny)
     UpdatePlayerSprite(pp);
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 MovePoints(SECTOR_OBJECTp sop, short delta_ang, int nx, int ny)
     {
     int j, k, rx, ry;
@@ -1924,7 +1925,7 @@ MovePoints(SECTOR_OBJECTp sop, short delta_ang, int nx, int ny)
         }
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 RefreshPoints(SECTOR_OBJECTp sop, int nx, int ny, BOOL dynamic)
     {
     short wallcount = 0, j, k, startwall, endwall, delta_ang_from_orig;
@@ -2014,7 +2015,7 @@ RefreshPoints(SECTOR_OBJECTp sop, int nx, int ny, BOOL dynamic)
         (*sop->PostMoveAnimator)(sop);
     }
 
-VOID KillSectorObjectSprites(SECTOR_OBJECTp sop)
+UNIT_CODE(sobj) VOID KillSectorObjectSprites(SECTOR_OBJECTp sop)
     {
     SPRITEp sp;
     USERp u;
@@ -2051,7 +2052,7 @@ VOID UpdateSectorObjectSprites(SECTOR_OBJECTp sop)
         }
     }
 
-SECTOR_OBJECTp
+UNIT_CODE(sobj) SECTOR_OBJECTp
 DetectSectorObject(SECTORp sectph)
     {
     short j;
@@ -2076,7 +2077,7 @@ DetectSectorObject(SECTORp sectph)
     return(NULL);
     }
 
-SECTOR_OBJECTp
+UNIT_CODE(sobj) SECTOR_OBJECTp
 DetectSectorObjectByWall(WALLp wph)
     {
     short j, k, startwall, endwall;
@@ -2118,7 +2119,7 @@ DetectSectorObjectByWall(WALLp wph)
     }
 
 
-VOID
+UNIT_CODE(sobj) VOID
 CollapseSectorObject(SECTOR_OBJECTp sop, int nx, int ny)
     {
     short j, k, startwall, endwall;
@@ -2156,7 +2157,7 @@ CollapseSectorObject(SECTOR_OBJECTp sop, int nx, int ny)
     }
 
 
-VOID
+UNIT_CODE(sobj) VOID
 MoveZ(SECTOR_OBJECTp sop)
     {
     short i;
@@ -2210,7 +2211,7 @@ MoveZ(SECTOR_OBJECTp sop)
         }
     }
 
-void CallbackSOsink(ANIMp ap, void *data)
+UNIT_CODE(sobj) void CallbackSOsink(ANIMp ap, void *data)
     {
     SECTOR_OBJECTp sop;
     SPRITEp sp;
@@ -2322,7 +2323,7 @@ void CallbackSOsink(ANIMp ap, void *data)
     }
 
 
-VOID
+UNIT_CODE(sobj) VOID
 MoveSectorObjects(SECTOR_OBJECTp sop, short locktics)
     {
     int nx, ny;
@@ -2402,7 +2403,7 @@ MoveSectorObjects(SECTOR_OBJECTp sop, short locktics)
         }
     }
 
-VOID DoTrack(SECTOR_OBJECTp sop, short locktics, int *nx, int *ny)
+UNIT_CODE(sobj) VOID DoTrack(SECTOR_OBJECTp sop, short locktics, int *nx, int *ny)
     {
     TRACK_POINTp tpoint;
     int dx, dy, dz;
@@ -2749,7 +2750,7 @@ VOID DoTrack(SECTOR_OBJECTp sop, short locktics, int *nx, int *ny)
     }
 
 
-VOID
+UNIT_CODE(sobj) VOID
 OperateSectorObject(SECTOR_OBJECTp sop, short newang, int newx, int newy)
     {
     int i;
@@ -2791,10 +2792,10 @@ VOID
 PlaceSectorObject(SECTOR_OBJECTp sop, short newang, int newx, int newy)
     {
     (void)newang;
-    RefreshPoints(sop, newx - sop->xmid, newy - sop->ymid, FALSE);
+    SW_ENTRY(RefreshPoints)(sop, newx - sop->xmid, newy - sop->ymid, FALSE);
     }
 
-VOID VehicleSetSmoke(SECTOR_OBJECTp sop, ANIMATORp animator)
+UNIT_CODE(sobj) VOID VehicleSetSmoke(SECTOR_OBJECTp sop, ANIMATORp animator)
     {
     short SpriteNum, NextSprite;
     SECTORp *sectp;
@@ -2857,7 +2858,7 @@ KillSectorObject(SECTOR_OBJECTp sop)
     }
 
 
-VOID TornadoSpin(SECTOR_OBJECTp sop)
+UNIT_CODE(sobj) VOID TornadoSpin(SECTOR_OBJECTp sop)
     {
     short delta_ang, speed;
     short locktics = synctics;
@@ -2889,7 +2890,7 @@ VOID TornadoSpin(SECTOR_OBJECTp sop)
         }
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoTornadoObject(SECTOR_OBJECTp sop)
     {
     int xvect,yvect;
@@ -2922,7 +2923,7 @@ DoTornadoObject(SECTOR_OBJECTp sop)
     RefreshPoints(sop, x - sop->xmid, y - sop->ymid, TRUE);
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoAutoTurretObject(SECTOR_OBJECTp sop)
     {
     short SpriteNum = sop->sp_child - sprite;
@@ -3831,7 +3832,7 @@ ActorFollowTrack(short SpriteNum, short locktics)
 
 #include "saveable.h"
 
-static saveable_code saveable_track_code[] = {
+static const saveable_code saveable_track_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(DoTrack),
 	SAVE_CODE(DoTornadoObject),
 	SAVE_CODE(DoAutoTurretObject),
@@ -3839,7 +3840,7 @@ static saveable_code saveable_track_code[] = {
 	SAVE_CODE(CallbackSOsink),
 };
 
-saveable_module saveable_track = {
+const saveable_module saveable_track SAVEABLE_RODATA = {
 	// code
 	saveable_track_code,
 	SIZ(saveable_track_code),

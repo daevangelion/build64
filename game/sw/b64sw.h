@@ -19,6 +19,12 @@
 #include "b64/build.h"
 #include "b64/eng.h"
 #include "b64/game.h"
+#include "swunit.h"
+
+/* The original's exit() calls (a map it cannot run, a bad sound or player
+ * number) end the run with the engine's fatal (PORT.md 4): the C library's
+ * exit is not linked on the cart. */
+#define exit(code) sys_error("sw: exit(%d), %s line %d", (int)(code), __FILE__, __LINE__)
 
 /* ---- compile-time maxima the game's own tables are dimensioned with ---- */
 #define MAXSECTORS 1024
@@ -34,11 +40,9 @@
 #define BMAX_PATH 256
 
 /* ---- tile metadata under the older names ---- */
-/* Mirrors of tilesiz[].x and .y, filled from the bound tile tables by
- * sw_tiles_bound() (b64sw.c). */
-extern int16_t sw_tilesizx[MAXTILES], sw_tilesizy[MAXTILES];
-#define tilesizx sw_tilesizx
-#define tilesizy sw_tilesizy
+/* The game reads and writes the engine's tilesiz[] directly (PORT.md 4);
+ * sw_tiles_bound() (b64sw.c) checks at game_init that the bound tables
+ * cover every tile number the game uses, 0..MAXTILES-1. */
 void sw_tiles_bound(void);
 /* picanm as the game reads it: frame count, animation type, offsets. */
 #define SW_PICANM_NUM(t) (picanm[(t)].num)
@@ -60,28 +64,23 @@ void sw_dragpoint(int16_t wallnum, int32_t x, int32_t y);
 #define dragpoint sw_dragpoint
 int32_t sw_setsprite(int16_t spritenum, int32_t x, int32_t y, int32_t z);
 #define setsprite sw_setsprite
-int32_t setspritez(int16_t spritenum, int32_t x, int32_t y, int32_t z);
 int32_t FindDistance2D(int32_t x, int32_t y);
 int32_t FindDistance3D(int32_t x, int32_t y, int32_t z);
 
 /* ---- view and video state the game writes (stubs.c) ---- */
-extern int32_t xdim, ydim, xdimen, ydimen, bpp, fullscreen, vidoption, numpages;
+extern int32_t xdim, ydim, numpages;
 extern int32_t windowx1, windowy1, windowx2, windowy2;
-extern intptr_t frameplace;
-extern int16_t pskyoff[MAXPSKYTILES], pskybits;
-extern int32_t parallaxyoffs, parallaxyscale, visibility, parallaxvisibility;
+extern int32_t parallaxyoffs, parallaxyscale, visibility;
 extern uint8_t parallaxtype;
 #define MAXXDIM 1600
 extern int16_t startumost[MAXXDIM], startdmost[MAXXDIM];
 extern int32_t widescreen, pixelaspect;
-extern spritetype tsprite[MAXSPRITESONSCREEN];
-extern int32_t spritesortcnt;
+/* The sprite pass's list: the engine's copies during game_view_sprites
+ * (b64view.c), spritesortcnt of them, room for tsprite_capacity. */
+extern spritetype *tsprite;
+extern int32_t spritesortcnt, tsprite_capacity;
 extern int16_t mirrorsector, mirrorwall;
-extern uint8_t palette[768];
-extern uint8_t *palookup[256];
-extern int16_t numpalookups;
 extern intptr_t waloff[MAXTILES];
-extern uint8_t walock[MAXTILES];
 extern int32_t qsetmode;
 extern ClockTicks ototalclock_engine;
 extern int32_t numframes;
@@ -93,16 +92,41 @@ void VideoRestart(void);
  * position and globals of the map the engine bound. */
 void SwLoadLevel(void);
 void debugprintf(const char *fmt, ...);
-extern int syncstate;
+
+/* ---- the view (b64view.c, docs/specs/sw-view.md) ---- */
+/* The drawn view's player, its eye before the third-person move (the
+ * original's pp->six/siy/siz/siang, kept out of the player record) and
+ * whether the overlap view is being served (OverlapDraw). */
+extern int16_t sw_view_player;
+extern int32_t sw_view_six, sw_view_siy, sw_view_siz;
+extern int16_t sw_view_siang;
+extern int sw_view_overlap_pass;
+/* The third-person camera's distance per player (BackView; the original
+ * keeps it in the player record). */
+extern int32_t sw_view_camera_dist[];
+/* A copy of list entry tsp into the sector across an opening (the
+ * original's ConnectCopySprite, sw-view.md 3.5), kept for the frame's own
+ * view. */
+void sw_view_copy_across(const spritetype *tsp);
+/* The parental-lock replacement of a tile (the cook's ENG_RES_PLOCK,
+ * sw-cook.md 8), -1 for none. */
+int32_t sw_plock(int32_t tile);
+/* 2D layer of the view (game_draw_2d): rotatesprite reaches
+ * eng_rotatesprite only while it runs, on layer sw_2d_layer. */
+extern int sw_2d_active;
+extern int32_t sw_2d_layer;
+/* Panel sprites drawn at once instead of spawned (panel.c, game_draw_2d). */
+extern int sw_panel_direct;
+void sw_panel_flush(void);
+/* The world tables back to the simulation's after a drawn frame's
+ * interpolation (b64view.c); idempotent. Before every game tick. */
+void sw_view_end(void);
 
 void drawrooms(int32_t x, int32_t y, int32_t z, int16_t ang, int32_t horiz, int16_t sectnum);
 void drawmasks(void);
 void drawmapview(int32_t x, int32_t y, int32_t zoom, int16_t ang);
 void rotatesprite(int32_t sx, int32_t sy, int32_t z, int16_t a, int16_t picnum, int8_t dashade,
     uint8_t dapalnum, uint8_t dastat, int32_t cx1, int32_t cy1, int32_t cx2, int32_t cy2);
-void nextpage(void);
-void flushperms(void);
-void clearview(int32_t col);
 void clearallviews(int32_t col);
 void setview(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 void setviewtotile(int16_t tilenume, int32_t xsiz, int32_t ysiz);

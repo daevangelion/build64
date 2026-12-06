@@ -55,6 +55,11 @@ const void *eng_res(uint32_t type,int32_t id,uint32_t *bytes)
  if(bytes)*bytes=e ? b64_be32(e+8) : 0;
  return e ? sections[type]+b64_be32(e+4) : NULL;
 }
+int32_t eng_edition(void)
+{
+ uint32_t n; const uint8_t *p=eng_res(ENG_RES_EDITION,0,&n);
+ return p && n>=4u ? (int32_t)b64_be32(p) : 0;
+}
 /* One cart read of `bytes` (a multiple of 16, at most BOUNCE) at a section
  * offset (a multiple of 16) into the bounce buffer, ahead of queued reads.
  * Like a loading-state read it may run past the frame's read budget. */

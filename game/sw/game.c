@@ -53,6 +53,7 @@ Things required to make savegames work:
 #include "names2.h"
 #include "panel.h"
 #include "game.h"
+#include "swmem.h"
 #include "tags.h"
 #include "sector.h"
 #include "sprite.h"
@@ -606,56 +607,40 @@ ValidPtr(VOID * ptr)
     return (TRUE);
     }
 
-// b64: the game's run-time allocations, counted (live, peak, calls) for the
-// RAM budget (PORT.md section 5). An 8-byte header keeps each block's size.
-// Host bring-up only: the cart has no heap after boot (S-question S16).
-unsigned sw_heap_live, sw_heap_peak, sw_heap_calls;
-
-static VOID *
-HeapCount(BYTEp p, int size)
-    {
-    if (!p)
-        return NULL;
-    *(int *)p = size;
-    sw_heap_live += size;
-    sw_heap_calls++;
-    if (sw_heap_live > sw_heap_peak)
-        sw_heap_peak = sw_heap_live;
-    return p + 8;
-    }
+// b64: the game's run-time allocations live in the game state row's dynamic
+// region (swmem.c, sw-sim.md 6.2): freed and reused, fatal when it is full.
+#ifdef SW_MEM_PROFILE
+extern void *sw_mem_site;
+#define SW_MEM_SITE() (sw_mem_site = __builtin_return_address(0))
+#else
+#define SW_MEM_SITE() ((void)0)
+#endif
 
 VOID *
 AllocMem(int size)
     {
-    return (HeapCount(malloc(size + 8), size));
+    SW_MEM_SITE();
+    return (sw_mem_alloc((uint32_t)size));
     }
 
 VOID *
 CallocMem(int size, int num)
     {
-    return (HeapCount(calloc(size * num + 8, 1), size * num));
+    SW_MEM_SITE();
+    return (sw_mem_calloc((uint32_t)size * (uint32_t)num));
     }
 
 VOID *
 ReAllocMem(VOID * ptr, int size)
     {
-    BYTEp p = ptr ? (BYTEp)ptr - 8 : NULL;
-
-    if (p)
-        sw_heap_live -= *(int *)p;
-    return (HeapCount(realloc(p, size + 8), size));
+    SW_MEM_SITE();
+    return (sw_mem_realloc(ptr, (uint32_t)size));
     }
 
 VOID
 FreeMem(VOID * ptr)
     {
-    BYTEp p;
-
-    if (!ptr)
-        return;
-    p = (BYTEp)ptr - 8;
-    sw_heap_live -= *(int *)p;
-    free(p);
+    sw_mem_free(ptr);
     }
 
 #endif
@@ -1009,8 +994,6 @@ InitGame(VOID)
     //parallaxyoffs = 40;
     parallaxyoffs = 0;
     parallaxtype = 1;
-    pskyoff[0] = 0;
-    pskybits = PlaxBits;
     // Default scale value for parallax skies
     parallaxyscale = 8192;
 
@@ -1166,14 +1149,14 @@ char SkillNames[4][MAX_SKILL_NAME_LEN+2] = {
     "^No Pain, No Gain"
 };
 
-VOID InitNewGame(VOID)
+UNIT_CODE(gstart) VOID InitNewGame(VOID)
     {
     int i, ready_bak;
     int ver_bak;
 
         //waitforeverybody();           // since ready flag resets after this point, need to carefully sync
 
-    for (i = 0; i < MAX_SW_PLAYERS; i++)
+    for (i = 0; i < SW_PLAYER_SLOTS; i++)
         {
         // don't jack with the playerreadyflag
         ready_bak = Player[i].playerreadyflag;
@@ -1208,7 +1191,7 @@ void FindLevelInfo(char *map_name, short *level)
     }
 
 int ChopTics;
-VOID InitLevelGlobals(VOID)
+UNIT_CODE(gstart) VOID InitLevelGlobals(VOID)
     {
     extern char PlayerGravity;
     extern short wait_active_check_offset;
@@ -1230,8 +1213,6 @@ VOID InitLevelGlobals(VOID)
     PlayerGravity = 24;
     wait_active_check_offset = 0;
     PlaxCeilGlobZadjust = PlaxFloorGlobZadjust = Z(500);
-    pskyoff[0] = 0;
-    pskybits = PlaxBits;
     FinishedLevel = FALSE;
     AnimCnt = 0;
     left_foot = FALSE;
@@ -1245,7 +1226,7 @@ VOID InitLevelGlobals(VOID)
     memset(BossSpriteNum,-1,sizeof(BossSpriteNum));
     }
 
-VOID InitLevelGlobals2(VOID)
+UNIT_CODE(gstart) VOID InitLevelGlobals2(VOID)
     {
     extern short Bunny_Count;
     // GLOBAL RESETS NOT DONE for LOAD GAME
@@ -1255,8 +1236,21 @@ VOID InitLevelGlobals2(VOID)
     Bunny_Count = 0;
     }
 
+// b64: InitLevel runs as two transient code units (swunit.h): gstart to
+// the players' sprites, ending with the map's closure computed from the
+// raw map sprites; the closure's units loaded (eng_code_units); gspawn from
+// SpriteSetup on, which runs the families' Setup functions.
 VOID
 InitLevel(VOID)
+    {
+    if (!eng_code_run("gstart", SW_GSTART_LEVEL))
+        return;
+    SwUnitsMapStart();
+    (void)eng_code_run("gspawn", SW_GSPAWN_LEVEL);
+    }
+
+UNIT_CODE(gstart) BOOL
+InitLevelStart(VOID)
     {
     static int DemoNumber = 0;
 
@@ -1272,7 +1266,7 @@ InitLevel(VOID)
     if (LoadGameOutsideMoveLoop)
         {
           MONO_PRINT("Returning from InitLevel");
-          return;
+          return FALSE;
         }
 
     InitLevelGlobals2();
@@ -1394,6 +1388,7 @@ InitLevel(VOID)
         }
     #endif
 
+#ifdef SW_PC_FRONTEND /* b64: the PC program's command-line bots */
     // Put in the BOTS if called for
     if (FakeMultiNumPlayers && BotMode)
         {
@@ -1408,6 +1403,7 @@ InitLevel(VOID)
             screenpeek = 0;
             }
         }
+#endif
 
     QueueReset();
     PreMapCombineFloors();
@@ -1420,7 +1416,12 @@ InitLevel(VOID)
 
     // Set levels up
     InitTimingVars();
+    return TRUE;
+    }
 
+UNIT_CODE(gspawn) VOID
+InitLevelSpawn(VOID)
+    {
     SpriteSetup();
     SpriteSetupPost(); // post processing - already gone once through the loop
     InitLighting();
@@ -1440,6 +1441,7 @@ InitLevel(VOID)
     SetupMirrorTiles();
     initlava();
 
+#ifdef SW_PC_FRONTEND /* b64: the PC program's command-line cheat option */
     if (ArgCheat)
         {
         BOOL bak = gs.Messages;
@@ -1448,6 +1450,7 @@ InitLevel(VOID)
         gs.Messages = bak;
         GodMode = TRUE;
         }
+#endif
 
     // reset NewGame
     NewGame = FALSE;
@@ -1539,7 +1542,7 @@ TerminateLevel(VOID)
         }
 
     //memset(&User[0], 0, sizeof(User));
-    memset(&SectUser[0], 0, sizeof(SectUser));
+    memset(&SectUser[0], 0, MAXSECTORS * sizeof(SectUser[0]));
 
     TRAVERSE_CONNECT(pnum)
         {
@@ -4105,7 +4108,7 @@ ManualPlayerInsert(PLAYERp pp)
     {
     PLAYERp npp = Player + numplayers;
 
-    if (numplayers < MAX_SW_PLAYERS)
+    if (numplayers < SW_PLAYER_SLOTS)
         {
         connectpoint2[numplayers - 1] = numplayers;
         connectpoint2[numplayers] = -1;
@@ -4137,7 +4140,7 @@ BotPlayerInsert(PLAYERp pp)
     {
     PLAYERp npp = Player + numplayers;
 
-    if (numplayers < MAX_SW_PLAYERS)
+    if (numplayers < SW_PLAYER_SLOTS)
         {
         connectpoint2[numplayers - 1] = numplayers;
         connectpoint2[numplayers] = -1;
@@ -5707,7 +5710,7 @@ void drawoverheadmap(int cposx, int cposy, int czoom, short cang)
                     l = spr->xrepeat;
                     dax = sintable[k & 2047] * l;
                     day = sintable[(k + 1536) & 2047] * l;
-                    l = tilesizx[tilenum];
+                    l = tilesiz[tilenum].x;
                     k = (l >> 1) + xoff;
                     x1 -= mulscale(dax, k, 16);
                     x2 = x1 + mulscale(dax, l, 16);
@@ -5742,9 +5745,9 @@ void drawoverheadmap(int cposx, int cposy, int czoom, short cang)
                         k = spr->ang;
                         cosang = sintable[(k + 512) & 2047];
                         sinang = sintable[k];
-                        xspan = tilesizx[tilenum];
+                        xspan = tilesiz[tilenum].x;
                         xrepeat = spr->xrepeat;
-                        yspan = tilesizy[tilenum];
+                        yspan = tilesiz[tilenum].y;
                         yrepeat = spr->yrepeat;
 
                         dax = ((xspan >> 1) + xoff) * xrepeat;
@@ -5813,9 +5816,9 @@ void drawoverheadmap(int cposx, int cposy, int czoom, short cang)
             if ((show2dwall[j >> 3] & (1 << (j & 7))) == 0)
                 continue;
 
-            if (tilesizx[wal->picnum] == 0)
+            if (tilesiz[wal->picnum].x == 0)
                 continue;
-            if (tilesizy[wal->picnum] == 0)
+            if (tilesiz[wal->picnum].y == 0)
                 continue;
 
             ox = wal->x - cposx;
@@ -5983,13 +5986,10 @@ NextScreenPeek(void)
 
 #include "saveable.h"
 
-static saveable_data saveable_build_data[] = {
-    SAVE_DATA(sector),
-    SAVE_DATA(sprite),
-    SAVE_DATA(wall)
+static const saveable_data saveable_build_data[] SAVEABLE_RODATA = {
 };
 
-saveable_module saveable_build = {
+const saveable_module saveable_build SAVEABLE_RODATA = {
     // code
     NULL,
     0,

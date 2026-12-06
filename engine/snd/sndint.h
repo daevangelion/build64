@@ -31,7 +31,8 @@
 #define ID_MUSB 8u
 #define CODEC_B64A 2u
 #define ALIGN16(n) (((n)+15u)&~15u)
-enum { F_3D=1, F_LOOP=2, F_RAW=4, F_LOOPALL=8, F_AMBIENT=16 };
+/* F_NAMED: a voice of eng_snd_voice_play (SNDN; left and right levels). */
+enum { F_3D=1, F_LOOP=2, F_RAW=4, F_LOOPALL=8, F_AMBIENT=16, F_NAMED=32 };
 typedef struct {
  b64_io_req_t req;
  uint8_t *data;
@@ -63,11 +64,13 @@ typedef struct {
 typedef struct {
  stream_t s;
  uint32_t owner,prio,age,played_at;
+ /* F_NAMED: the play's handle (eng_snd_voice_play). */
+ int32_t handle;
  int32_t x,y,z,relvol;
  int32_t gl,gr;
  int32_t ambient;
  uint16_t sfx;
- uint8_t flags;
+ uint8_t flags,lvl_l,lvl_r;
 } voice_t;
 typedef struct {
  int32_t x,y,z,near,far,volume,voice;
@@ -78,6 +81,12 @@ typedef struct {
  int on;
  const uint8_t *table,*effects,*samples,*srcbytes,*loops,*musd;
  uint32_t effect_count,sample_count,loop_count,track_count,bits,mbits,mrate,mpiece;
+ /* SNDN (n64-snd.md 3.1): the name entries and their count; `samples` is
+  * then its 16-byte sample entries and effect_count 0. */
+ const uint8_t *names;
+ uint32_t name_count;
+ /* The next F_NAMED play's serial (its handle: serial x VOICES + voice). */
+ uint32_t serial;
  uint32_t sfxb_rom,musb_rom,rate,arena_bytes,resident_bytes;
  uint32_t resident_count;
  uint16_t resident_sample[RESIDENTS];
@@ -85,7 +94,7 @@ typedef struct {
  voice_t voice[VOICES];
  ambient_t ambient[AMBIENTS];
  stream_t music;
- int32_t music_track,music_gain;
+ int32_t music_track,music_gain,music_paused;
  /* The listeners (eng_snd_listeners): x, y, z, Build angle; 1..4 of them. */
  int32_t lis[4][4],listeners,fx,mus;
  int32_t *accm,*accd;

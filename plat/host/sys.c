@@ -16,7 +16,15 @@
 #include "units.h"
 #include "build_id.h"
 #include "plat/host/host.h"
-static uint8_t rdram[B64_RDRAM_BYTES] __attribute__((aligned(4096)));
+/* The RDRAM model: the stock 4 MiB; after it, for a table with PAK rows
+ * (include/b64/mem.h B64_PAK), the Pak's two rooms in the cart's order and,
+ * without an fb row (the cart's display is in the Pak), the picture the host
+ * shows. One array, so the code-unit check's scan leaves all of it out.
+ * The host models a console with the Pak; B64_NO_PAK=1 one without it, whose
+ * boot takes the stock table (mem_select) when the build has one. */
+#define HOST_PAK (B64_PAK_BYTES ? B64_PAK_ROOM0_BYTES+B64_PAK_ROOM1_BYTES : 0u)
+#define HOST_PICTURE (B64_BYTES_fb ? 0u : (uint32_t)B64_WIDTH*B64_HEIGHT*2u)
+static uint8_t rdram[B64_RDRAM_BYTES+HOST_PAK+HOST_PICTURE] __attribute__((aligned(4096)));
 static uint16_t *pixels;
 static FILE *cart;
 static char cart_path[1024];
@@ -41,15 +49,28 @@ void sys_log_write(const char *s,uint32_t n) { fwrite(s,1,n,stdout); fflush(stdo
 void sys_cache_writeback(void *p,uint32_t n) { (void)p;(void)n; }
 void sys_memory_boot(void)
 {
- uint32_t fb=sizeof(rdram)-B64_BYTES_stack-B64_BYTES_zbuf-B64_BYTES_fb;
+ uint32_t fb;
  if(mem_is_booted())return;
+#ifdef B64_POOLS_STOCK_DEF
+ {
+  const char *e=getenv("B64_NO_PAK");
+  mem_select(!(e && !strcmp(e,"1")));
+ }
+#endif
+ fb=B64_RDRAM_BYTES-B64_BYTES_stack-B64_POOL_BYTES(zbuf)-B64_POOL_BYTES(fb);
  if(B64_CART_CARVE_START>=fb)sys_error("image overlaps fixed surfaces");
  mem_boot_carve(rdram+B64_CART_CARVE_START,fb-B64_CART_CARVE_START);
+ if(B64_PAK_TABLE) {
+  /* the table's PAK rows: the cart's two rooms, in its order */
+  mem_region_t room[2]={{rdram+B64_RDRAM_BYTES,B64_PAK_ROOM0_BYTES},
+                        {rdram+B64_RDRAM_BYTES+B64_PAK_ROOM0_BYTES,B64_PAK_ROOM1_BYTES}};
+  mem_boot_carve_pak(room,2u);
+ }
  mem_fixed(B64_MEM_image,rdram,B64_CART_EXTENT);
- mem_fixed(B64_MEM_stack,rdram+sizeof(rdram)-B64_BYTES_stack,B64_BYTES_stack);
- mem_fixed(B64_MEM_zbuf,rdram+sizeof(rdram)-B64_BYTES_stack-B64_BYTES_zbuf,B64_BYTES_zbuf);
- mem_fixed(B64_MEM_fb,rdram+fb,B64_BYTES_fb);
- pixels=(uint16_t *)(rdram+fb);
+ mem_fixed(B64_MEM_stack,rdram+B64_RDRAM_BYTES-B64_BYTES_stack,B64_BYTES_stack);
+ mem_fixed(B64_MEM_zbuf,rdram+B64_RDRAM_BYTES-B64_BYTES_stack-B64_POOL_BYTES(zbuf),B64_POOL_BYTES(zbuf));
+ mem_fixed(B64_MEM_fb,rdram+fb,B64_POOL_BYTES(fb));
+ pixels=(uint16_t *)(B64_POOL_BYTES(fb) ? rdram+fb : rdram+B64_RDRAM_BYTES+HOST_PAK);
 }
 void sys_memory_report(void)
 {

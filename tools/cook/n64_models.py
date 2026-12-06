@@ -29,6 +29,7 @@ from .strict import need
 
 VERSION = 1
 SECTION_ID = 24
+HALF_SECTION_ID = 25                  # the views of the half-resolution tile set (n64-tiles.md 6)
 VIEWS = 8
 HEADER = struct.Struct(">4sIII")      # B64M, version, model numbers, tile map rows
 TILE_ROW = struct.Struct(">HH")       # tile, model
@@ -80,13 +81,18 @@ def render(mip, k):
     return pixels, -umin
 
 
-def section(models, tile_map, store, pals_of=lambda model: (0,), pivot_rows=False):
+def section(models, tile_map, store, pals_of=lambda model: (0,), pivot_rows=False, half=None):
     """models: {model number: src_kvx.Model}; tile_map: tile -> model
     number (-1 none, as voxel.dat). Cooks every view into store and returns
     (section bytes, report). pivot_rows: the record's rows are placed by
     the pivot (Shadow Warrior, specs/sw-cook.md 5): centred zpivot * 16,
     not centred 2 * zpivot * 16; else Blood's zsiz * 8 and
-    (zsiz / 2 + zpivot) * 16."""
+    (zsiz / 2 + zpivot) * 16. half: a tilefmt.Lookup (lookup 0): also
+    the half-resolution set's section (n64-tiles.md 6), returned third:
+    each view wider or higher than n64_tiles.HALF_KEEP stored with both
+    sides halved (rounding up, the view's width field and the record's rows
+    stay the full picture's; the entry's size codes say the cooked size)."""
+    from . import tilescale
     count = max(models) + 1 if models else 0
     rows = sorted((int(tile), int(model)) for tile, model in enumerate(tile_map) if model >= 0)
     for tile, model in rows:
@@ -95,21 +101,25 @@ def section(models, tile_map, store, pals_of=lambda model: (0,), pivot_rows=Fals
     for tile, model in rows:
         out += TILE_ROW.pack(tile, model)
     out += bytes(-len(out) % 16)
+    halved = bytearray(out)
     report = {"models": len(models), "tiles": len(rows), "views": 0, "empty_views": 0, "CI4": 0, "CI8": 0,
-              "point": 0, "pieces": 0, "texel_bytes": 0, "detail": {}}
+              "point": 0, "pieces": 0, "texel_bytes": 0, "detail": {}, "half_views": 0, "half_texel_bytes": 0}
     for number in range(count):
         model = models.get(number)
         if model is None:
             out += bytes(RECORD_BYTES)
+            halved += bytes(RECORD_BYTES)
             continue
         mip = model.mips[0]
         xs, ys, zs = mip.size
         need(not np.any(mip.voxels == n64_tiles.TRANSPARENT), "voxel colour 255 (transparent in a tile)", number)
         if pivot_rows:
-            out += MODEL.pack(zs, round(mip.pivot[2] / 16.0), round(mip.pivot[2] / 8.0), xs, ys)
+            record = MODEL.pack(zs, round(mip.pivot[2] / 16.0), round(mip.pivot[2] / 8.0), xs, ys)
         else:
             middle = zs * 8
-            out += MODEL.pack(zs, middle, middle + round(mip.pivot[2] / 16.0), xs, ys)
+            record = MODEL.pack(zs, middle, middle + round(mip.pivot[2] / 16.0), xs, ys)
+        out += record
+        halved += record
         views = []
         for k in range(VIEWS):
             pixels, anchor = render(mip, k)
@@ -119,11 +129,26 @@ def section(models, tile_map, store, pals_of=lambda model: (0,), pivot_rows=Fals
             if item is None:
                 report["empty_views"] += 1
                 out += VIEW.pack(n64_tiles.FMT_EMPTY << 28, 0, 0, 0, pixels.shape[1], anchor16)
+                halved += VIEW.pack(n64_tiles.FMT_EMPTY << 28, 0, 0, 0, pixels.shape[1], anchor16)
                 views.append(("empty", pixels.shape[1]))
                 continue
             word, middle16, _, _ = n64_tiles._entry(item)
             cooked = item[1]
             out += VIEW.pack(word, middle16, 0, 0, cooked.width, anchor16)
+            if half is not None:
+                h, w = pixels.shape
+                small = None
+                if w > n64_tiles.HALF_KEEP or h > n64_tiles.HALF_KEEP:
+                    small = tilescale.resample(pixels, half, (w + 1) // 2, (h + 1) // 2)
+                    small = store.add(small, pals_of(number)) if np.any(small != n64_tiles.TRANSPARENT) else None
+                if small is None:
+                    halved += VIEW.pack(word, middle16, 0, 0, cooked.width, anchor16)
+                else:
+                    hword, hmiddle, _, _ = n64_tiles._entry(small)
+                    halved += VIEW.pack(hword, hmiddle, n64_tiles.size_code(small[1].width, w),
+                                        n64_tiles.size_code(small[1].height, h), cooked.width, anchor16)
+                    report["half_views"] += 1
+                    report["half_texel_bytes"] += sum(len(p) for p in small[1].pieces)
             name = n64_tiles.FMT_NAMES[cooked.fmt]
             report[name] += 1
             report["point"] += bool(cooked.flags & n64_tiles.FLAG_POINT)
@@ -131,7 +156,9 @@ def section(models, tile_map, store, pals_of=lambda model: (0,), pivot_rows=Fals
             report["texel_bytes"] += sum(len(p) for p in cooked.pieces)
             views.append((name, cooked.width))
         report["detail"][str(number)] = {"grid": [xs, ys, zs], "views": views}
-    return bytes(out) + bytes(-len(out) % 16), report
+    if half is None:
+        return bytes(out) + bytes(-len(out) % 16), report
+    return bytes(out) + bytes(-len(out) % 16), report, bytes(halved) + bytes(-len(halved) % 16)
 
 
 def parse(data):

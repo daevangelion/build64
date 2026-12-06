@@ -432,9 +432,8 @@ int DoRotator(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_rotator_code[] = {
+static const saveable_code saveable_rotator_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(ReverseRotator),
-	SAVE_CODE(RotatorSwitch),
 	SAVE_CODE(SetRotatorActive),
 	SAVE_CODE(SetRotatorInactive),
 	SAVE_CODE(DoRotatorOperate),
@@ -446,7 +445,7 @@ static saveable_code saveable_rotator_code[] = {
 	SAVE_CODE(DoRotator)
 };
 
-saveable_module saveable_rotator = {
+const saveable_module saveable_rotator SAVEABLE_RODATA = {
 	// code
 	saveable_rotator_code,
 	SIZ(saveable_rotator_code),

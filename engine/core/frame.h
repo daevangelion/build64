@@ -74,4 +74,29 @@ uint32_t b64_scene_batch(void);
 uint32_t b64_scene_after(void);
 void b64_scene_mark(uint32_t flags);
 void b64_scene_draw(void);
+/* The game's rate (docs/specs/sw-sim.md 1.2, b64/game.h game_decl_t).
+ * b64_rate_boot, once before game_init: the game's declaration (Blood's
+ * when the game defines no game_declare; a rate other than 30 or 40, a
+ * pad layout or packet size out of range is fatal). b64_rate_step, once
+ * per engine tick of a play loop: engine tick n of the clock (from 1)
+ * runs floor(n R / 30) - floor((n - 1) R / 30) game ticks, returned.
+ * b64_rate_restart: the frame loop's clock starts again (a map load, a
+ * B64_SCENE_RESTART); the next engine tick is n = 1. b64_rate_single: the
+ * scene draws after every game tick (eng_view_frac 0). A build without
+ * Shadow Warrior (B64_SW 0) runs 30 Hz games only (any other declaration
+ * is fatal at boot): one game tick per engine tick, no schedule kept. */
+#include "b64/game.h"
+void b64_rate_boot(void);
+/* The declaration itself (b64_rate_boot's; tests), checked as there. */
+void b64_rate_set(const game_decl_t *decl);
+const game_decl_t *b64_game_decl(void);
+#if B64_SW
+uint32_t b64_rate_step(void);
+void b64_rate_restart(void);
+void b64_rate_single(int on);
+#else
+static inline uint32_t b64_rate_step(void) { return 1u; }
+static inline void b64_rate_restart(void) {}
+static inline void b64_rate_single(int on) { (void)on; }
+#endif
 #endif

@@ -91,8 +91,6 @@ unsigned int MoveThingsCount;
 
 //int myminlag[MAX_SW_PLAYERS];
 int mymaxlag, otherminlag, bufferjitter = 1;
-extern CHAR sync_first[MAXSYNCBYTES][60];
-extern int sync_found;
 
 //
 // Tic Duplication - so you can move multiple times per packet
@@ -109,8 +107,6 @@ typedef struct
 int MovesPerPacket = 1;
 SW_AVERAGE_PACKET AveragePacket;
 
- // GAME.C sync state variables
-BYTE syncstat[MAXSYNCBYTES];
 //int syncvalhead[MAX_SW_PLAYERS];
 int syncvaltail, syncvaltottail;
 void GetSyncInfoFromPacket(BYTEp packbuf, int packbufleng, int *j, int otherconnectindex);
@@ -760,11 +756,6 @@ InitNetVars(VOID)
     syncvaltottail = 0;
     predictmovefifoplc = 0;
 
-    memset(&syncstat, 0, sizeof(syncstat));
-    syncstate = 0;
-    memset(sync_first, 0, sizeof(sync_first));
-    sync_found = FALSE;
-
     TRAVERSE_CONNECT(pnum)
         {
         Player[pnum].myminlag = 0;
@@ -797,6 +788,7 @@ InitTimingVars(VOID)
 void
 AddSyncInfoToPacket(int *j)
     {
+#ifdef SW_PC_NET /* b64: the PC network sync check (PORT.md 4) */
     int sb;
 	int count = 0;
 
@@ -808,6 +800,9 @@ AddSyncInfoToPacket(int *j)
 
         syncvaltail++;
         }
+#else
+    (void)j;
+#endif
     }
 
 void
@@ -1256,6 +1251,7 @@ getpackets(VOID)
 
             while (j < packbufleng)
                 {
+#ifdef SW_PC_NET /* b64: the PC network sync check (PORT.md 4) */
                 for (i = connecthead; i >= 0; i = connectpoint2[i])
                     {
                     if (i != myconnectindex)
@@ -1268,6 +1264,7 @@ getpackets(VOID)
                         Player[i].syncvalhead++;
                         }
                     }
+#endif
 
                 j += NumSyncBytes;
                 }

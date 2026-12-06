@@ -883,7 +883,7 @@ ACTOR_ACTION_SET Ripper2BrownActionSet =
     NULL
     };
 
-int
+UNIT_CODE(ai_ripper2) int
 SetupRipper2(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -934,7 +934,7 @@ SetupRipper2(short SpriteNum)
 // HANGING - Jumping/Falling/Stationary
 //
 
-int
+UNIT_CODE(ai_ripper2) int
 InitRipper2Hang(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -997,7 +997,7 @@ InitRipper2Hang(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_ripper2) int
 DoRipper2Hang(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1012,7 +1012,7 @@ DoRipper2Hang(short SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_ripper2) int
 DoRipper2MoveHang(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1059,7 +1059,7 @@ DoRipper2MoveHang(short SpriteNum)
     }
 
 
-int
+UNIT_CODE(ai_ripper2) int
 DoRipper2HangJF(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1090,7 +1090,7 @@ DoRipper2HangJF(short SpriteNum)
 // JUMP ATTACK
 //
 
-int
+UNIT_CODE(ai_ripper2) int
 DoRipper2BeginJumpAttack(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1135,7 +1135,7 @@ DoRipper2BeginJumpAttack(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_ripper2) int
 DoRipper2MoveJump(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1164,7 +1164,7 @@ DoRipper2MoveJump(short SpriteNum)
 // STD MOVEMENT
 //
 
-int
+UNIT_CODE(ai_ripper2) int
 DoRipper2QuickJump(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1189,7 +1189,7 @@ DoRipper2QuickJump(short SpriteNum)
     }
 
 
-int
+UNIT_CODE(ai_ripper2) int
 NullRipper2(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1203,7 +1203,7 @@ NullRipper2(short SpriteNum)
     }
 
 
-int DoRipper2Pain(short SpriteNum)
+UNIT_CODE(ai_ripper2) int DoRipper2Pain(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -1215,7 +1215,7 @@ int DoRipper2Pain(short SpriteNum)
 }
 
 
-int DoRipper2RipHeart(short SpriteNum)
+UNIT_CODE(ai_ripper2) int DoRipper2RipHeart(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -1230,23 +1230,23 @@ int DoRipper2RipHeart(short SpriteNum)
     return(0);
     }
 
-int DoRipper2StandHeart(short SpriteNum)
+UNIT_CODE(ai_ripper2) int DoRipper2StandHeart(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
-    static int riphearthandle=0;
+    static int riphearthandle = -1;
 
     NullRipper2(SpriteNum);
 
     if (!FX_SoundActive(riphearthandle))
-        riphearthandle = PlaySound(DIGI_RIPPER2HEARTOUT,&sp->x,&sp->y,&sp->z,v3df_none);
+        PlaySoundGate(&riphearthandle, DIGI_RIPPER2HEARTOUT,&sp->x,&sp->y,&sp->z,v3df_none);
 
     if ((u->WaitTics -= ACTORMOVETICS) <= 0)
         NewStateGroup(SpriteNum, sg_Ripper2Run);
     return(0);
     }
 
-void Ripper2Hatch(short Weapon)
+UNIT_CODE(ai_ripper2) void Ripper2Hatch(short Weapon)
     {
     SPRITEp wp = &sprite[Weapon];
 
@@ -1298,7 +1298,7 @@ void Ripper2Hatch(short Weapon)
         }
     }
 
-int
+UNIT_CODE(ai_ripper2) int
 DoRipper2Move(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1344,7 +1344,7 @@ DoRipper2Move(short SpriteNum)
     }
 
 
-int InitRipper2Charge(short SpriteNum)
+UNIT_CODE(ai_ripper2) int InitRipper2Charge(short SpriteNum)
 {
     DoActorSetSpeed(SpriteNum, FAST_SPEED);
 
@@ -1355,7 +1355,7 @@ int InitRipper2Charge(short SpriteNum)
     return(0);
 }
 
-int ChestRipper2(short SpriteNum)
+UNIT_CODE(ai_ripper2) int ChestRipper2(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
 
@@ -1367,7 +1367,7 @@ int ChestRipper2(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_ripper2_code[] = {
+static const saveable_code saveable_ripper2_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupRipper2),
 
 	SAVE_CODE(InitRipper2Hang),
@@ -1388,14 +1388,7 @@ static saveable_code saveable_ripper2_code[] = {
 	SAVE_CODE(ChestRipper2),
 };
 
-static saveable_data saveable_ripper2_data[] = {
-	SAVE_DATA(Ripper2Battle),
-	SAVE_DATA(Ripper2Offense),
-	SAVE_DATA(Ripper2Broadcast),
-	SAVE_DATA(Ripper2Surprised),
-	SAVE_DATA(Ripper2Evasive),
-	SAVE_DATA(Ripper2LostTarget),
-	SAVE_DATA(Ripper2CloseRange),
+static const saveable_data saveable_ripper2_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(Ripper2Personality),
 
@@ -1440,7 +1433,7 @@ static saveable_data saveable_ripper2_data[] = {
 	SAVE_DATA(Ripper2BrownActionSet),
 };
 
-saveable_module saveable_ripper2 = {
+const saveable_module saveable_ripper2 SAVEABLE_RODATA = {
 	// code
 	saveable_ripper2_code,
 	SIZ(saveable_ripper2_code),

@@ -113,8 +113,11 @@ $(BUILD_DIR)/pc/%.o: %.c $(GEN)/build_id.h $(GEN)/units.h $(GEN)/cart_layout.h $
 $(BUILD_DIR)/pc/b64-pc: $(PC_OBJECTS)
 	$(HOST_CC) -m32 -o $@ $^ $(PC_SDL_LIBS)
 pc: $(BUILD_DIR)/pc/b64-pc
+# The second selftest boots a console without the Expansion Pak
+# (plat/host/sys.c B64_NO_PAK): the stock pool table in a build that has one.
 unit: host | $(TMPDIR)
 	$(BUILD_DIR)/host/b64-host --selftest
+	B64_NO_PAK=1 $(BUILD_DIR)/host/b64-host --selftest
 	$(PYTHON) tools/routec/tests.py
 	$(PYTHON) tools/restab/tests.py --host $(BUILD_DIR)/host/b64-host
 	$(PYTHON) tools/layout/tests.py
@@ -151,8 +154,10 @@ N64_LDFLAGS += --wrap malloc --wrap calloc --wrap realloc --wrap memalign --wrap
 N64_LDFLAGS += --wrap _malloc_r --wrap _calloc_r --wrap _realloc_r --wrap _memalign_r --wrap _free_r --wrap _sbrk_r
 N64_LDFLAGS += --wrap malloc_usable_size --wrap mallinfo --wrap valloc --wrap pvalloc --wrap realloc_uncached --wrap _valloc_r --wrap _pvalloc_r
 N64_LDFLAGS += --wrap _malloc_usable_size_r --wrap _mallinfo_r
-# Hot code order: plat/n64/hot.ld places the listed functions first in .text.
-N64_LDFLAGS += --section-ordering-file=$(abspath plat/n64/hot.ld)
+# Hot code order: plat/n64/hot.ld places the listed functions first in .text;
+# a game with its own layout has plat/n64/hot-$(B64_GAME).ld instead.
+HOT_LD := $(or $(wildcard plat/n64/hot-$(B64_GAME).ld),plat/n64/hot.ld)
+N64_LDFLAGS += --section-ordering-file=$(abspath $(HOT_LD))
 # One diagnostics path in every profile: compact fatal screen, the engine's
 # own integer formatter in place of the SDK's stdio engines (no inspector,
 # console, printf or decimal-float code in the image).
@@ -177,11 +182,11 @@ $(BUILD_DIR)/cart/%.o: %.S $(B64_GENERATED_HEADERS) | $(B64_SDK_DEPS)
 $(ELF): CC=$(N64_CC)
 $(ELF): CXX=$(N64_CXX)
 $(ELF): LDFLAGS=$(N64_LDFLAGS)
-$(ELF): $(ROM_OBJECTS) $(filter %.a,$(B64_CART_LIBS)) $(B64_SDK_DEPS) plat/n64/hot.ld | sdk-check
+$(ELF): $(ROM_OBJECTS) $(filter %.a,$(B64_CART_LIBS)) $(B64_SDK_DEPS) $(HOT_LD) | sdk-check
 elf: $(ELF)
 $(ROM): $(ELF) $(B64_ROM_DEPS) test/run/size_gate test/run/fmt-link-gate.py test/run/hot-check.py test/run/rom-size-gate.py test/run/unit-refs.py
 	$(PYTHON) test/run/size_gate $< --json $(BUILD_DIR)/size.json $(if $(B64_POOLS),--pools $(B64_POOLS))
-	$(PYTHON) test/run/hot-check.py $(BUILD_DIR)/build64.map plat/n64/hot.ld
+	$(PYTHON) test/run/hot-check.py $(BUILD_DIR)/build64.map $(HOT_LD)
 	$(PYTHON) test/run/fmt-link-gate.py $< --nm $(N64_GCCPREFIX)/bin/mips64-elf-nm --size-json $(BUILD_DIR)/size.json
 	$(PYTHON) test/run/unit-refs.py $< engine/code/units.def
 	$(N64_TLBCODE_TOOL) pack $< $<.tlbcode

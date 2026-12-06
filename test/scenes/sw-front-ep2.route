@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MIT
+# The Shadow Warrior carts' second episode through the front end (test
+# builds, probe level-end: include/b64/route.h): the logo and the intro
+# ended by START, title, the episode list with the cursor on the second
+# episode (its title and subtitle: Twin Dragon's own name on its cart),
+# the skill list, the skill's voice, the loading screen of the episode's
+# first map ($whirl), 100 game ticks, the end-of-level screen. The
+# pictures of docs/specs/sw-ui.md 9's menu-episode-1, loading-5 and bonus.
+# Run with a pack of `tools.cook.shadow.cart --cart sw|td|wt --ui`:
+#   B64_TEST=1 B64_GAME=sw B64_PACK=<pack> BUILD_DIR=<dir>
+#   test/run/scene.py --host test/scenes/sw-front-ep2.route
+scene sw-front-ep2
+start boot
+map $whirl
+ticks 308
+seed 0
+game sw front
+probe level-end
+observe pools
+observe log '^ui: probe level-end after game tick 100$'
+at 4 shot logo
+at 8 pad 0x1000 0 0
+at 10 pad 0x0000 0 0
+at 12 shot intro
+at 14 pad 0x1000 0 0
+at 16 pad 0x0000 0 0
+at 24 shot title
+at 28 pad 0x1000 0 0
+at 30 pad 0x0000 0 0
+at 33 shot main-menu
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 42 pad 0x0400 0 0
+at 44 pad 0x0000 0 0
+at 48 shot episode-1
+at 52 pad 0x8000 0 0
+at 54 pad 0x0000 0 0
+at 58 shot skill
+at 62 pad 0x8000 0 0
+at 64 pad 0x0000 0 0
+at 144 shot loading-5
+at 288 shot bonus

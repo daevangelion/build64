@@ -147,6 +147,7 @@ int r_wall_surface(int32_t sect,int32_t index,int part,rsurf_t *s,part_t *p,int 
 {
  int32_t lo=0,hi=0,v; int e,k;
  if(!describe(sect,index,part,p))return 0;
+ r_got(p->picnum);
  r_surf_clear(s);
  if(!b64_tile_info(p->picnum,1,&s->tile))return 0;
  s->picnum=p->picnum; s->pal=p->src->pal;
@@ -154,8 +155,7 @@ int r_wall_surface(int32_t sect,int32_t index,int part,rsurf_t *s,part_t *p,int 
  if(part==PART_MASKED) {
   s->pass=PASS_CUTOUT;
   if(p->w->cstat&CSTAT_WALL_TRANSLUCENT) {
-   /* build-render.md 5.3: the plain level is the more transparent one. */
-   s->pass=PASS_BLEND; s->blend=p->w->cstat&CSTAT_WALL_TRANS_FLIP ? B64_GPU_BLEND66 : B64_GPU_BLEND33;
+   s->pass=PASS_BLEND; s->blend=r_blend(p->w->cstat&CSTAT_WALL_TRANS_FLIP);
   }
  }
  /* The collection takes the item's key and pieces only: a one-piece

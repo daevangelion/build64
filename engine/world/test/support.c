@@ -5,6 +5,7 @@
 #include <string.h>
 #include "b64/build.h"
 #include "b64/eng.h"
+#include "engine/world/wintern.h"
 #include "engine/world/test/support.h"
 
 /* ---- math tables by integer arithmetic ---- */
@@ -101,6 +102,8 @@ static picanm_t *w_picanm;
 static uint8_t *w_picsiz, *w_gotpic;
 static build_counts_t w_counts;
 int tw_discipline = BUILD_LISTS_TAIL;
+int tw_variant = BUILD_VARIANT_BLOOD;
+uint32_t tw_sw_off;
 
 #ifdef TW_ARENA_BYTES
 static uint32_t arena[TW_ARENA_BYTES / 4];
@@ -144,6 +147,8 @@ void tw_world_new(int32_t sectors, int32_t walls, int32_t sprites, int32_t pool,
  w_picsiz = zalloc((size_t)tiles);
  w_gotpic = zalloc((size_t)bitmap_size(tiles));
  build_set_spritelists(tw_discipline);
+ build_set_variant(tw_variant);
+ world_sw &= ~tw_sw_off;
  build_bind_tiles(tiles, w_tilesiz, w_picanm, w_picsiz, w_gotpic);
  build_bind_clipscratch(w_clip, 18u * (uint32_t)cliplines);
  build_bind_world(&w_counts, w_sectors, w_walls, w_sprites, w_side);

@@ -62,7 +62,8 @@ void init_front_tables(void)
  b64_ui.episodes=(uint8_t)(n>0 ? n : 0);
  for(e=0;e<n;++e) {
   int32_t levels=game_level_count(e);
-  copy_name(b64_ui.episode[e],game_episode_title(e));
+  const char *t=b64_ui_name(0u,(unsigned)e,NULL,NULL,NULL);   /* the section's (n64-ui.md 6.3), else the game's */
+  copy_name(b64_ui.episode[e],t ? t : game_episode_title(e));
   b64_ui.levels[e]=(uint8_t)(levels<0 ? 0 : levels>255 ? 255 : levels);
  }
  n=game_skill_count(); if(n>(int32_t)B64_UI_SKILLS)n=(int32_t)B64_UI_SKILLS;

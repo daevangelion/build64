@@ -7,9 +7,10 @@
 int32_t clipmoveboxtracenum = 3;
 
 /* A clip line: a directed segment, and the object code it reports kept in
- * a parallel array (codes are 32768..65535). 18 bytes per line. */
+ * a parallel array (codes are 32768..65535). 18 bytes per line. The Shadow
+ * Warrior variant keeps CLIPLINE_LIMIT_SW lines (sw-sim.md 3.4 c). */
 typedef struct { int32_t x1, y1, x2, y2; } clipline_t;
-enum { CLIPLINE_LIMIT = 4096, CLIPLINE_MINIMUM = 768, CLIPLINE_BYTES = 18 };
+enum { CLIPLINE_LIMIT = 4096, CLIPLINE_LIMIT_SW = 1024, CLIPLINE_MINIMUM = 768, CLIPLINE_BYTES = 18 };
 static clipline_t *lines;
 static uint16_t *line_objects;
 static uint32_t scratch_bytes;
@@ -52,7 +53,7 @@ uint32_t build_clipline_overflows(void) { return line_overflows; }
 static void add_line(collect_t *c, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t object)
 {
  clipline_t *l;
- if (c->wanted >= CLIPLINE_LIMIT) return;
+ if (c->wanted >= ((world_sw & WORLD_SW_CLIPLINES) ? CLIPLINE_LIMIT_SW : CLIPLINE_LIMIT)) return;
  ++c->wanted;
  if (c->count >= line_capacity) return;
  line_objects[c->count] = (uint16_t)object;
@@ -154,7 +155,8 @@ static void collect_sprite(collect_t *c, int32_t i)
   return;
  }
  default:
-  build_domain_fault("clipmove"); /* alignment 48 is not specified: no lines */
+  /* Alignment 48: no lines; outside the domain except in the SW variant (sw-sim.md 3.3). */
+  if (!(world_sw & WORLD_SW_ALIGN48)) build_domain_fault("clipmove");
  }
 }
 
@@ -263,11 +265,17 @@ int32_t clipmove(int32_t *x, int32_t *y, int32_t *z, int16_t *sectnum, int32_t x
    side = dmulscale6(ax, xvect, ay, yvect);
    for (j = 0; j < hits; ++j) {
     const clipline_t *e = &lines[earlier[j]];
-    if (w_differ(side, dmulscale6(w_sub(e->x2, e->x1), xvect, w_sub(e->y2, e->y1), yvect))) return result;
+    if (w_differ(side, dmulscale6(w_sub(e->x2, e->x1), xvect, w_sub(e->y2, e->y1), yvect))) {
+     /* The SW variant searches the sector from the start sector at the
+      * position reached (sw-sim.md 3.4 b). */
+     if (world_sw & WORLD_SW_CLIPSECTOR) updatesector(*x, *y, sectnum);
+     return result;
+    }
    }
    keep_away(l, &gx, &gy);
    remx = w_shl(w_sub(gx, vx), 14); remy = w_shl(w_sub(gy, vy), 14);
-   if (!hits) result = line_objects[hit];
+   /* The SW variant's code is the object code read as signed 16 bits (3.4 a). */
+   if (!hits) result = (world_sw & WORLD_SW_CLIPCODE) ? (int32_t)(int16_t)line_objects[hit] : line_objects[hit];
    earlier[hits++] = hit;
   }
   *x = px = vx; *y = py = vy;

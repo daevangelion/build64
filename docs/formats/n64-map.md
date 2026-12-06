@@ -29,7 +29,7 @@ Header, 144 bytes:
 | 4 | u32 | version = 4 |
 | 8 | u32 | section bytes |
 | 12 | u32 | flags: bit 0 = polygon entries are 16 bits (set when a sector has more than 256 walls) |
-| 16 | u32 x 4 | numsectors, numwalls, numsprites (in the section), sprite pool P (D16: 2048) |
+| 16 | u32 x 4 | numsectors, numwalls, numsprites (in the section), sprite pool P (D16: 2048; Shadow Warrior 3,072, Main's provisional value of 2026-12-06) |
 | 32 | u32 x 4 | visibility, parallaxtype, pskybits, tile set (0 Blood, 1 Cryptic Passage) |
 | 48 | i32 x 5 | start x, y, z, angle, sector (the map header's) |
 | 68 | u32 x 8 | offsets: sectors, walls, sprites, first polygons, polygons, polygon entries E (a count, at most 65,535), tile list, tile count |

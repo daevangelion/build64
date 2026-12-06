@@ -7,6 +7,7 @@
 #include "names2.h"
 #include "panel.h"
 #include "game.h"
+#include "swentry.h"
 #include "tags.h"
 #include "mathutil.h"
 #include "break.h"
@@ -23,6 +24,7 @@
 #include "track.h"
 #include "player.h"
 #include "weapon_p.h"
+#include "light.h"
 #define DAMAGE_TABLE
 #undef  DAMAGE_TABLE
 #define BREAK_LIGHT_RATE 18
@@ -1057,7 +1059,7 @@ int PickEnemyTarget(SPRITEp sp, short aware_range)
     return(-1);
     }
 
-int
+UNIT_CODE(ai_skel) int
 MissileSeek(SHORT Weapon, SHORT delay_tics, SHORT aware_range, SHORT dang_shift, SHORT turn_limit, SHORT z_limit)
     {
     SPRITEp sp = &sprite[Weapon];
@@ -2722,7 +2724,7 @@ DoEMPBurst(SHORT Weapon)
     return(FALSE);
     }
 
-int
+UNIT_CODE(sobj) int
 DoTankShell(SHORT Weapon)
     {
     USERp u = User[Weapon];
@@ -2771,7 +2773,7 @@ DoTracerStart(SHORT Weapon)
     return(FALSE);
     }
 
-int
+UNIT_CODE(sobj) int
 DoLaser(SHORT Weapon)
     {
     SPRITEp sp = &sprite[Weapon];
@@ -3049,7 +3051,7 @@ DoRocket(SHORT Weapon)
     return (FALSE);
     }
 
-int
+UNIT_CODE(sobj) int
 DoMicroMini(SHORT Weapon)
     {
     USERp u = User[Weapon];
@@ -3075,7 +3077,7 @@ DoMicroMini(SHORT Weapon)
     return(FALSE);
     }
 
-int
+UNIT_CODE(sobj) int
 SpawnExtraMicroMini(SHORT Weapon)
     {
     SPRITEp sp = &sprite[Weapon];
@@ -3114,7 +3116,7 @@ SpawnExtraMicroMini(SHORT Weapon)
     return(0);
     }
 
-int
+UNIT_CODE(sobj) int
 DoMicro(SHORT Weapon)
     {
     SPRITEp sp = &sprite[Weapon];
@@ -3313,7 +3315,7 @@ DoBoltFatMan(SHORT Weapon)
     return(0);
     }
 
-int
+UNIT_CODE(ai_skel) int
 DoElectro(SHORT Weapon)
     {
     SPRITEp sp = &sprite[Weapon];
@@ -3370,7 +3372,7 @@ DoElectro(SHORT Weapon)
     return (FALSE);
     }
 
-int
+UNIT_CODE(ai_lava) int
 DoLavaBoulder(SHORT Weapon)
     {
     USERp u = User[Weapon];
@@ -3430,7 +3432,7 @@ DoSpear(SHORT Weapon)
     return (FALSE);
     }
 
-int SpawnCoolieExp(short SpriteNum)
+UNIT_CODE(ai_coolie) int SpawnCoolieExp(short SpriteNum)
     {
     USERp u = User[SpriteNum], eu;
     SPRITEp sp = &sprite[SpriteNum];
@@ -3887,7 +3889,7 @@ SpawnBunnyExp(SHORT Weapon)
     return(0);
     }
 
-int
+UNIT_CODE(sobj) int
 SpawnTankShellExp(SHORT Weapon)
     {
     SPRITEp sp = &sprite[Weapon];
@@ -4113,7 +4115,7 @@ SpawnTracerExp(SHORT Weapon)
     return(explosion);
     }
 
-int
+UNIT_CODE(sobj) int
 SpawnMicroExp(SHORT Weapon)
     {
     SPRITEp sp = &sprite[Weapon];
@@ -4157,11 +4159,12 @@ SpawnMicroExp(SHORT Weapon)
     return(explosion);
     }
 
-int
+UNIT_CODE(sobj) int
 AddSpriteToSectorObject(short SpriteNum, SECTOR_OBJECTp sop)
     {
     SPRITEp sp = &sprite[SpriteNum];
-    USERp u = User[SpriteNum];
+    // b64: a light gets the USER it had (light.h)
+    USERp u = LightRec(SpriteNum) ? LightUser(SpriteNum) : User[SpriteNum];
     unsigned sn;
 
     // make sure it has a user
@@ -4190,7 +4193,7 @@ AddSpriteToSectorObject(short SpriteNum, SECTOR_OBJECTp sop)
     return(0);
     }
 
-int
+UNIT_CODE(sobj) int
 SpawnBigGunFlames(SHORT Weapon, SHORT Operator, SECTOR_OBJECTp sop)
     {
     SPRITEp sp;
@@ -5273,7 +5276,7 @@ DoMeteor(SHORT Weapon)
     return (FALSE);
     }
 
-int
+UNIT_CODE(ai_serp) int
 DoSerpMeteor(SHORT Weapon)
     {
     SPRITEp sp = &sprite[Weapon];
@@ -5364,7 +5367,7 @@ DoMirvMissile(SHORT Weapon)
 
     }
 
-int
+UNIT_CODE(ai_ninja) int
 DoMirv(SHORT Weapon)
     {
     SPRITEp sp = &sprite[Weapon], np;
@@ -5724,7 +5727,7 @@ InitSpellRing(PLAYERp pp)
         }
     }
 
-int
+UNIT_CODE(ai_serp) int
 DoSerpRing(SHORT Weapon)
     {
     SPRITEp sp = &sprite[Weapon];
@@ -5738,7 +5741,7 @@ DoSerpRing(SHORT Weapon)
     if (sp->owner == -1 || ou->RotNum < 5)
         {
         UpdateSinglePlayKills(Weapon);
-        DoSkullBeginDeath(Weapon);
+        SW_ENTRY(DoSkullBeginDeath)(Weapon);
         // +2 does not spawn shrapnel
         u->ID = SKULL_SERP;
         return(0);
@@ -5842,14 +5845,14 @@ DoSerpRing(SHORT Weapon)
     return (0);
     }
 
-int
+UNIT_CODE(ai_lava) int
 InitLavaFlame(short SpriteNum)
     {
     (void)SpriteNum;
     return (0);
     }
 
-int
+UNIT_CODE(ai_lava) int
 InitLavaThrow(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum], wp;
@@ -5983,7 +5986,7 @@ InitVulcanBoulder(short SpriteNum)
     }
 
 #if 0
-int
+UNIT_CODE(ai_serp) int
 InitSerpRing(short SpriteNum)
     {
     SPRITEp sp = User[SpriteNum]->SpriteP, np;
@@ -6289,7 +6292,7 @@ InitSpellNapalm(PLAYERp pp)
         }
     }
 
-int
+UNIT_CODE(ai_ninja) int
 InitEnemyNapalm(short SpriteNum)
     {
     short w;
@@ -6423,7 +6426,7 @@ InitSpellMirv(PLAYERp pp)
     return(0);
     }
 
-int
+UNIT_CODE(ai_ninja) int
 InitEnemyMirv(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum], wp;

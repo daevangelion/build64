@@ -28,6 +28,8 @@
 #define B64_ROUTE_PLAY_EVENTS 4096u  /* a play scene's events (others: B64_ROUTE_OPS) */
 #define B64_ROUTE_EVENT_SHOT 1u      /* an event's last word in a play scene: take a picture */
 #define B64_ROUTE_GAME_MATCH 64u     /* a match block follows the game block (local multiplayer, D23) */
+#define B64_ROUTE_GAME_PACKETS 128u  /* with runs: every run is a packet run (the game's own recorded packets) */
+#define B64_ROUTE_PACKET_BYTES 10u   /* a packet run's byte count: Shadow Warrior's packet (docs/specs/sw-sim.md 2.1) */
 #define B64_ROUTE_MATCH_BYTES 80u
 #define B64_ROUTE_EVENT_PORT 0x300u  /* with MATCH: an event's last word, bits 8..9: the pad port */
 #define B64_ROUTE_PORTS 4u
@@ -87,6 +89,17 @@
  * weapon u8, 3 bytes 0. Game tick 1 takes the first run's input, each run
  * holds for its ticks, ticks after the last run get zero input. Then the
  * events as in version 1.
+ * Game block flag 128 (PACKETS, a trace or play scene with runs, not a
+ * front-end scene): every run is a packet run, the game's own per-tick
+ * input packet replayed tick for tick (docs/specs/sw-sim.md 2.2 `Recorded
+ * packets`): ticks BE32 as above, packet byte count u8
+ * (B64_ROUTE_PACKET_BYTES, 10), the packet in its portable form (sw-sim.md
+ * 2.1: vel i16 LE, svel i16 LE, angvel i8, aimvel i8, bits i32 LE), then
+ * zero bytes to 24. Route ticks are game ticks, one packet each.
+ * b64_route_game_input gives a packet run's tick packet_bytes and packet[]
+ * and every other field 0; a tick after the last run gets packet_bytes 10
+ * and a zero packet. A packet route on a game whose declared packet_bytes
+ * (b64/game.h game_decl_t) is not the run's count is fatal there.
  * Game block flag 64 (MATCH, local multiplayer): an 80-byte match block
  * follows the game block, before the runs, 20 words: 0..12 the
  * game_match_t of the scene in member order (mode, players, episode,
@@ -117,9 +130,15 @@
  * pointer, a store to an unmapped address, a load from a bad address inside
  * code unit `net` (its test-only op 0x0F, engine/net/net_link.c), a failing
  * libdragon assertf (the assert path of plat/n64/fatal.c). */
+/* LEVEL_END: front-end scenes in test builds (shipping builds refuse it):
+ * after game tick 100 the driver ends the level as at the episode's last
+ * exit, with the game's own level statistics (engine/ui/ui.c): the
+ * level-end screen of any game without playing to its exit; it continues
+ * to the title. */
 enum { B64_PROBE_NONE, B64_PROBE_UNLOADED, B64_PROBE_POOL, B64_PROBE_HIGHMEM, B64_PROBE_HEAP, B64_PROBE_CLOCK_WRAP,
        B64_PROBE_SAVE_CUT, B64_PROBE_SAVE_CORRUPT, B64_PROBE_CHECK, B64_PROBE_NET_RETIRED,
-       B64_PROBE_NULL_LOAD, B64_PROBE_BAD_STORE, B64_PROBE_NET_FAULT, B64_PROBE_ASSERT, B64_PROBE_COUNT };
+       B64_PROBE_NULL_LOAD, B64_PROBE_BAD_STORE, B64_PROBE_NET_FAULT, B64_PROBE_ASSERT, B64_PROBE_LEVEL_END,
+       B64_PROBE_COUNT };
 typedef struct {
  const uint8_t *data;
  const char *map; /* NULL is the explicit no-map/card state. */
@@ -162,15 +181,23 @@ void b64_route_game_input(const b64_route_t *route, uint32_t player, uint32_t ti
 void b64_scene_load(const char *map);
 void b64_scene_begin(const b64_route_t *route);
 /* A game trace scene (engine/test/trace.c): boot the game, load the map,
- * start it and log the state hash; then one game tick per scene tick. */
+ * start it and log the state hash; then game tick `tick` (1, 2, ...: a
+ * route's times and ticks count game ticks; b64_scene_tick runs one per
+ * scene tick, or a real-time play scene the game's rate schedule).
+ * Returns 1 when the game stopped after the tick (the map then loaded
+ * again or changed). */
 void b64_trace_begin(const b64_route_t *route);
-void b64_trace_tick(const b64_route_t *route, uint32_t tick);
+int b64_trace_tick(const b64_route_t *route, uint32_t tick);
 /* A front-end scene (engine/ui/ui.c): begin in loading state, then one call
  * per scene tick. */
 void b64_front_begin(const b64_route_t *route);
 void b64_front_tick(const b64_route_t *route, uint32_t tick);
 /* Called by the common 30 Hz engine tick. */
 void b64_scene_tick(void);
+/* 1 from the engine tick that ran the scene's last tick on (its route's
+ * ticks: game ticks in a game scene that is not a front-end one, scene
+ * ticks otherwise). */
+int b64_scene_ended(void);
 /* Finish the explicit clock-wrap test; ordinary scenes have no clock rebase. */
 void b64_scene_clock_report(void);
 #endif

@@ -10,69 +10,109 @@
 #include "tags.h"
 #include "track.h"
 #include "sector.h"
+#include "player.h"
+#include "swmem.h"
+#include "light.h"
 
-extern unsigned sw_heap_live, sw_heap_peak, sw_heap_calls;
+/* The game state row over a run (sw-host's summary line `sw-heap:`), in
+ * the oracle's terms (docs/specs/sw-sim.md 6.1): sprite records (USER) and
+ * blocks at tick 0 and their peak, payload bytes at tick 0, peak and end;
+ * then the region's own: bytes in live blocks with headers (used), the
+ * high water (top), both peaks over map start and play. */
+static sw_mem_stats_t heapStart;
+static int usersStart, usersPeak, spritesPeak;
 
-/* The 48 player fields of docs/specs/sw-oracle-fixtures.md 5. */
-void sw_player_fields(int pnum, int32_t *f)
+/* The oracle's sprite records: a light's record stands for its USER
+ * (light.h). */
+static int HasRecord(int i)
 {
-    PLAYERp pp = &Player[pnum];
-    USERp u = pp->PlayerSprite >= 0 ? User[pp->PlayerSprite] : NULL;
-    int i, keys = 0;
-
-    memset(f, 0, 48 * sizeof(*f));
-    f[0] = pp->posx; f[1] = pp->posy; f[2] = pp->posz;
-    f[3] = pp->pang; f[4] = pp->cursectnum;
-    f[5] = pp->horiz; f[6] = pp->horizbase; f[7] = pp->horizoff;
-    f[8] = pp->xvect; f[9] = pp->yvect;
-    f[10] = pp->jump_speed; f[11] = pp->jump_count; f[12] = pp->z_speed;
-    f[13] = pp->hiz; f[14] = pp->loz;
-    f[15] = pp->lo_sectp ? (int32_t)(pp->lo_sectp - sector) : -1;
-    f[16] = pp->hi_sectp ? (int32_t)(pp->hi_sectp - sector) : -1;
-    f[17] = pp->lo_sp ? (int32_t)(pp->lo_sp - sprite) : -1;
-    f[18] = pp->hi_sp ? (int32_t)(pp->hi_sp - sprite) : -1;
-    f[19] = pp->Flags; f[20] = pp->Flags2;
-    f[21] = u ? u->Health : 0;
-    f[22] = pp->MaxHealth; f[23] = pp->Armor; f[24] = pp->WpnFlags;
-    f[25] = u ? u->WeaponNum : 0;
-    f[26] = pp->WeaponType; f[27] = pp->WpnFirstType; f[28] = pp->InventoryNum;
-    for (i = 0; i < NUM_KEYS; i++)
-        if (pp->HasKey[i])
-            keys |= 1 << i;
-    f[29] = keys; f[30] = pp->Kills; f[31] = pp->DiveTics;
-    f[32] = pp->PlayerSprite; f[33] = pp->bob_z;
-    for (i = 0; i < 14 && i < MAX_WEAPONS; i++)
-        f[34 + i] = pp->WpnAmmo[i];
+    return User[i] || LightRec((short)i);
 }
 
-/* The game record part of a sprite block (sw-oracle-fixtures.md 4). */
-void sw_sprite_game(int i, int32_t *f)
+static int LiveUsers(void)
 {
-    USERp u = User[i];
+    int i, n = 0;
 
-    f[0] = u ? u->xchange : 0;
-    f[1] = u ? u->ychange : 0;
-    f[2] = u ? u->zchange : 0;
-    f[3] = u ? u->Health : -1;
+    for (i = 0; i < MAXSPRITES; i++)
+        if (HasRecord(i))
+            n++;
+    return n;
 }
 
-/* One packet into player pnum's input queue at the tick about to run. */
-void sw_queue_packet(int pnum, int vel, int svel, int angvel, int aimvel, int32_t bits)
+void sw_heap_start(void)
 {
-    extern int movefifoplc;
-    SW_PACKET *p = &Player[pnum].inputfifo[movefifoplc & (MOVEFIFOSIZ - 1)];
-
-    p->vel = (SHORT)vel;
-    p->svel = (SHORT)svel;
-    p->angvel = (CHAR)angvel;
-    p->aimvel = (CHAR)aimvel;
-    p->bits = bits;
+    sw_mem_stats(&heapStart);
+    usersStart = usersPeak = LiveUsers();
+    spritesPeak = Numsprites;
+    sw_mem_reset_peaks();
 }
 
-unsigned sw_krand_draws(void)
+void sw_heap_tick(void)
 {
-    extern int krandcount;
-    return (unsigned)krandcount;
+    int n = LiveUsers();
+
+    if (n > usersPeak)
+        usersPeak = n;
+    if (Numsprites > spritesPeak)
+        spritesPeak = Numsprites;
+}
+
+/* sw-host --fight: the fight-heavy measurement (Main, after sw-save.md
+ * 6.3): god mode, and every 300 ticks player 0 is put on the next live
+ * enemy (index order, wrapping), as a scripted player that keeps meeting
+ * enemies. Called before each tick t (1, 2, ...). */
+void sw_fight_step(long t)
+{
+    static int cursor = -1;
+    PLAYERp pp = Player;
+    int k, i;
+
+    if (t == 1)
+        GodMode = 1;
+    if ((t - 1) % 300 || pp->PlayerSprite < 0)
+        return;
+    for (k = 1; k <= MAXSPRITES; k++)
+    {
+        i = (cursor + k) % MAXSPRITES;
+        if ((sprite[i].statnum == STAT_ENEMY || sprite[i].statnum == STAT_ENEMY_SKIP4) && User[i] &&
+            !User[i]->PlayerP && User[i]->Health > 0)
+        {
+            int16_t sect = sprite[i].sectnum;
+
+            // only where the player's eye is inside a sector (overlapping levels)
+            updatesectorz(sprite[i].x, sprite[i].y, sprite[i].z - PLAYER_HEIGHT, &sect);
+            if (sect < 0)
+                continue;
+            // not into an underwater area: play reaches one only by diving through
+            // its surface (DoPlayerBeginDive); put there, the player runs and dives
+            // without the warp, reading a floor or ceiling the dive never meets
+            // (every map that stopped did so, SW $bullet $shrine $hidtemp, WT $bullet
+            // $shrine $shore: DoPlayerRun -> DoPlayerBeginDiveNoWarp)
+            if (SectorIsUnderwaterArea(sect))
+                continue;
+            cursor = i;
+            pp->posx = pp->oposx = sprite[i].x;
+            pp->posy = pp->oposy = sprite[i].y;
+            pp->posz = pp->oposz = sprite[i].z - PLAYER_HEIGHT;
+            pp->cursectnum = sect;
+            setspritez(pp->PlayerSprite, pp->posx, pp->posy, pp->posz + PLAYER_HEIGHT);
+            return;
+        }
+    }
+}
+
+/* sw-host --die-at: player 0 dies as from a crushing push (player.c
+ * DoPlayerSlide: all its health taken, PlayerCheckDeath). */
+void sw_kill_player(void)
+{
+    int PlayerCheckDeath(PLAYERp pp, short Weapon);
+    PLAYERp pp = Player;
+
+    if (pp->PlayerSprite < 0 || TEST(pp->Flags, PF_DEAD))
+        return;
+    GodMode = 0;
+    PlayerUpdateHealth(pp, -User[pp->PlayerSprite]->Health);
+    PlayerCheckDeath(pp, -1);
 }
 
 /* sw-host --census: after the map start, the actor kinds the map holds
@@ -85,16 +125,18 @@ void sw_census(void)
 {
     static short ids[MAXSPRITES], counts[MAXSPRITES];
     int i, k, n = 0, sobjs = 0;
-    extern unsigned sw_heap_live, sw_heap_peak;
+    sw_mem_stats_t m;
 
     printf("sw-census:");
     for (i = 0; i < MAXSPRITES; i++)
-        if (sprite[i].statnum < MAXSTATUS && User[i] && !User[i]->PlayerP)
+        if (sprite[i].statnum < MAXSTATUS && HasRecord(i) && (!User[i] || !User[i]->PlayerP))
         {
-            for (k = 0; k < n && ids[k] != User[i]->ID; k++)
+            short id = User[i] ? User[i]->ID : 0;
+
+            for (k = 0; k < n && ids[k] != id; k++)
                 ;
             if (k == n)
-                ids[n++] = User[i]->ID, counts[k] = 0;
+                ids[n++] = id, counts[k] = 0;
             counts[k]++;
         }
     for (k = 0; k < n; k++)
@@ -107,13 +149,15 @@ void sw_census(void)
     for (i = 0; i < MAX_SECTOR_OBJECTS; i++)
         if (SectorObject[i].xmid != MAXLONG)
             sobjs++;
-    printf(" so:%d heap:%u peak:%u\n", sobjs, sw_heap_live, sw_heap_peak);
+    sw_mem_stats(&m);
+    printf(" so:%d heap:%u peak:%u\n", sobjs, (unsigned)m.live, (unsigned)m.live_peak);
 }
 
 void sw_report(void)
 {
     int i, users = 0, sectusers = 0;
     unsigned user_extra = 0;
+    sw_mem_stats_t m;
 
     for (i = 0; i < MAXSPRITES; i++)
         if (User[i])
@@ -124,6 +168,11 @@ void sw_report(void)
             if (User[i]->WallShade)
                 user_extra += (unsigned)User[i]->WallCount * sizeof(*User[i]->WallShade);
         }
+        else if (LightRec((short)i))
+        {
+            users++;
+            user_extra += (unsigned)LightRec((short)i)->WallCount;
+        }
     for (i = 0; i < numsectors; i++)
         if (SectUser[i])
             sectusers++;
@@ -131,9 +180,16 @@ void sw_report(void)
         (unsigned)sizeof(USER), (unsigned)sizeof(SECT_USER), (unsigned)sizeof(PLAYER), (unsigned)sizeof(SECTOR_OBJECT),
         (unsigned)sizeof(PANEL_SPRITE), (unsigned)sizeof(TRACK_POINT), (unsigned)sizeof(STATE));
     printf("sw-report: tables Player %u SectorObject %u Track %u Anim %u User %u SectUser %u\n",
-        (unsigned)sizeof(Player), (unsigned)sizeof(SectorObject), (unsigned)sizeof(Track), (unsigned)sizeof(Anim),
-        (unsigned)sizeof(User), (unsigned)sizeof(SectUser));
+        (unsigned)(SW_PLAYER_SLOTS * sizeof(PLAYER)), (unsigned)(MAX_SECTOR_OBJECTS * sizeof(SECTOR_OBJECT)),
+        (unsigned)sizeof(Track), (unsigned)(MAXANIM * sizeof(ANIM)),
+        (unsigned)(MAXSPRITES * sizeof(USERp)), (unsigned)(MAXSECTORS * sizeof(SECT_USERp)));
+    sw_mem_stats(&m);
     printf("sw-report: live USER %d (%u B + %u B rotators/shades), SECT_USER %d (%u B); heap live %u peak %u calls %u\n",
         users, (unsigned)(users * sizeof(USER)), user_extra, sectusers, (unsigned)(sectusers * sizeof(SECT_USER)),
-        sw_heap_live, sw_heap_peak, sw_heap_calls);
+        (unsigned)m.live, (unsigned)m.live_peak, (unsigned)m.calls);
+    printf("sw-heap: users t0 %d peak %d; sprites peak %d; blocks t0 %u peak %u; bytes t0 %u peak %u end %u;"
+        " used peak %u (start %u), top peak %u (start %u) of %u; statics %u\n",
+        usersStart, usersPeak, spritesPeak, (unsigned)heapStart.blocks, (unsigned)m.blocks_peak, (unsigned)heapStart.live,
+        (unsigned)m.live_peak, (unsigned)m.live, (unsigned)m.used_peak, (unsigned)heapStart.used_peak,
+        (unsigned)m.top_peak, (unsigned)heapStart.top_peak, SW_MEM_DYNAMIC, (unsigned)m.statics);
 }

@@ -33,6 +33,11 @@ void mapload_overlay(b64_overlay_call_t *c)
  b64_overlay_limits_t lim; b64_mem_stats_t ms; b64_file_t f; uint32_t tb=0; size_t n;
  const tile_cache_t *tc=tiles_state();
  b64_pack_overlay_off();
+#if B64_SW
+ /* the half-resolution set (n64-tiles.md 6): a custom map's tile set is
+  * full resolution only */
+ if(tc->half) { refused(c,"custom maps need the Expansion Pak"); return; }
+#endif
  b64_mem_stats(B64_MEM_map,&ms);
  lim.dir_room=tc->dir_room; lim.meta_room=tc->meta_room; lim.map_row=ms.budget;
  /* the cart's texel store and mask bitmaps, which a custom map's own follow */

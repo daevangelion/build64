@@ -26,7 +26,7 @@ game gets nothing for every id of that type.
 | 37 | 5 `INI` | id 0 `blood.ini`, id 1 `cryptic/CRYPTIC.INI` (when present) | the text as stored (`docs/formats/src-ini.md`), for the game's level table |
 | 40 | 8 `PALETTE` | id 0 | Shadow Warrior: `PALETTE.DAT`'s first 768 bytes as stored, the base palette in 6-bit R, G, B per index (`docs/specs/sw-sim.md` 4.1, 4.3) |
 | 41 | 9 `PLOCK` | id 0 | Shadow Warrior: the parental lock of `SWPLOCK.TXT` (`docs/specs/sw-cook.md` 8), cooked: u16 pairs (tile, replacement), **big endian**, ascending tile; 296 pairs, 257 of them replacement 6145 (not drawn) |
-| 42 | 10 `EDITION` | id 0 | Shadow Warrior: the cart's edition, u32 **big endian**: 0 Shadow Warrior, 1 Twin Dragon, 2 Wanton Destruction (`eng_edition`, `sw-sim.md` 4.1) |
+| 42 | 10 `EDITION` | id 0 | Shadow Warrior: the cart's edition, u32 **big endian**: 0 Shadow Warrior, 1 Twin Dragon, 2 Wanton Destruction, 3 Shadow Warrior shareware (`eng_edition`, `sw-sim.md` 4.1) |
 
 Ids 5..8 belong to sound; 32..47 are reserved for game resource types
 (38 and 39, the UI and cutscene sections, are not B64G: types 6 and 7 are

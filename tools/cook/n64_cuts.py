@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Cutscene frame sequences for the cart (proposed; no engine reader yet):
+"""Cutscene frame sequences for the cart (reader: engine/cut/cut.c):
 ANM animations (src_anm) re-coded as RunSkipDump deltas, the source's own
 coding, which the CPU plays with copies and fills into one 8-bit frame
 buffer converted through the animation's palette.

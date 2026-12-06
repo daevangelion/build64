@@ -25,8 +25,8 @@ extern uint32_t sys_hardware_rdram;
 int sys_display_pak;
 vi_borders_t sys_display_borders;
 uintptr_t sys_stack_base(void) { return 0x80400000u-B64_BYTES_stack; }
-uintptr_t sys_z_base(void) { return sys_stack_base()-B64_BYTES_zbuf; }
-uintptr_t sys_fb_base(void) { return sys_z_base()-B64_BYTES_fb; }
+uintptr_t sys_z_base(void) { return sys_stack_base()-B64_POOL_BYTES(zbuf); }
+uintptr_t sys_fb_base(void) { return sys_z_base()-B64_POOL_BYTES(fb); }
 int rba_ld_init(const rba_ld_config_t *cfg) { (void)cfg; sys_memory_boot(); return 0; }
 bool rba_ld_ready(void) { return mem_is_booted(); }
 void *rba_ld_alloc_surface(size_t bytes)
@@ -41,12 +41,25 @@ void *rba_ld_alloc_surface(size_t bytes)
 void *rba_ld_alloc_z(size_t bytes)
 {
  uintptr_t base=sys_display_pak ? PAK_Z : sys_z_base();
- if(bytes!=(sys_display_pak ? PAK_FB_BYTES : B64_BYTES_zbuf) || z_allocated)sys_error("pool zbuf invalid surface allocation");
+ if(bytes!=(sys_display_pak ? PAK_FB_BYTES : B64_POOL_BYTES(zbuf)) || z_allocated)sys_error("pool zbuf invalid surface allocation");
  z_allocated=1; data_cache_hit_invalidate((void *)base,bytes);
  log_printf("placement: z=%08lx bytes=%lu bank=%lu\n",(unsigned long)base,(unsigned long)bytes,(unsigned long)((base&0x1fffffffu)>>20));
  return UncachedAddr((void *)base);
 }
 void *rba_ld_alloc_stream(size_t bytes) { sys_error("pool io unassigned bank stream %lu",(unsigned long)bytes); }
+/* The Pak's RDRAM the display leaves: between the third frame buffer and
+ * the Z buffer, and above the Z buffer (the 512 KiB below PAK_FB0 stay the
+ * high-memory guard's). */
+void sys_memory_boot_pak(void)
+{
+ mem_region_t room[2];
+ _Static_assert(PAK_Z-(PAK_FB0+3u*PAK_FB_BYTES)==B64_PAK_ROOM0_BYTES && 0x80800000u-(PAK_Z+PAK_FB_BYTES)==B64_PAK_ROOM1_BYTES,
+                "include/b64/mem.h B64_PAK_ROOM*_BYTES");
+ if(sys_hardware_rdram!=8u*1024u*1024u)sys_error("this cart needs the Expansion Pak");
+ room[0].base=(void *)(PAK_FB0+3u*PAK_FB_BYTES); room[0].bytes=B64_PAK_ROOM0_BYTES;
+ room[1].base=(void *)(PAK_Z+PAK_FB_BYTES); room[1].bytes=B64_PAK_ROOM1_BYTES;
+ mem_boot_carve_pak(room,2u);
+}
 void rba_ld_free(void *ptr) { sys_error("fixed pool surface free %p",ptr); }
 void rba_ld_dump(void)
 { log_printf("placement: fixed surfaces fb=%u z=%d\n",framebuffer_count,z_allocated); }
@@ -60,6 +73,10 @@ void sys_display_boot(void)
   {.width=640,.height=240},{.width=640,.height=400,.interlaced=INTERLACE_FULL}};
  surface_t *z;
  int pak=sys_hardware_rdram==8u*1024u*1024u;
+ /* A pool table without the fb row (include/b64/pools-sw.def) has its
+  * display only in the Pak; Shadow Warrior's boot takes its stock table
+  * without a Pak (mem_select), which has one. */
+ if(!B64_POOL_BYTES(fb) && !pak)sys_error("this cart needs the Expansion Pak");
  sys_display_pak=pak;
  display_init(pak_modes[!pak],DEPTH_16_BPP,2+pak,GAMMA_NONE,FILTERS_DISABLED);
  z=display_get_zbuf();
@@ -74,7 +91,7 @@ void sys_display_boot(void)
 #endif
   b64_gpu_async=1;
  }
- mem_fixed(B64_MEM_fb,(void *)sys_fb_base(),B64_BYTES_fb);
- mem_fixed(B64_MEM_zbuf,(void *)sys_z_base(),B64_BYTES_zbuf);
+ mem_fixed(B64_MEM_fb,(void *)sys_fb_base(),B64_POOL_BYTES(fb));
+ mem_fixed(B64_MEM_zbuf,(void *)sys_z_base(),B64_POOL_BYTES(zbuf));
 }
 unsigned sys_display_modes(void) { return sys_display_pak ? SYS_DISPLAY_MODES : 1u; }

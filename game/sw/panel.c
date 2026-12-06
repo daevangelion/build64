@@ -34,6 +34,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "panel.h"
 #include "lists.h"
 #include "game.h"
+#include "swentry.h"
 #include "mathutil.h"
 #include "net.h"
 #include "pal.h"
@@ -200,10 +201,15 @@ pSpawnFullViewSprite(PLAYERp pp, short pic, short pri, int x, int y)
 // Used to display panel info at correct aspect ratio and x,y location on the
 // status panel.  Sprites will kill themselves after writing to all pages.
 
+static PANEL_SPRITEp pDirectSprite(PLAYERp pp, short pic, short pri, int x, int y);
+
 PANEL_SPRITEp
 pSpawnFullScreenSprite(PLAYERp pp, short pic, short pri, int x, int y)
     {
     PANEL_SPRITEp nsp;
+
+    if (sw_panel_direct) // b64: drawn now by game_draw_2d, not spawned
+        return pDirectSprite(pp, pic, pri, x, y);
 
     if ((nsp = pFindMatchingSprite(pp, x, y, pri)) == NULL)
         {
@@ -612,7 +618,7 @@ PlayerUpdateKills(PLAYERp pp, short value)
                     opp->Kills = -99;
 
                 if (CommPlayers >= 2)
-                    DisplayFragNumbers(opp);
+                    SW_ENTRY(DisplayFragNumbers)(opp);
                 }
             }
         }
@@ -624,7 +630,7 @@ PlayerUpdateKills(PLAYERp pp, short value)
         pp->Kills = -99;
 
     if (CommPlayers >= 2)
-        DisplayFragNumbers(pp);
+        SW_ENTRY(DisplayFragNumbers)(pp);
     }
 
 VOID
@@ -707,8 +713,8 @@ PlayerUpdateKeys(PLAYERp pp)
     if (gs.BorderNum < BORDER_BAR || pp - Player != screenpeek)
         return;
 
-    xsize = tilesizx[PANEL_KEY_RED]+1;
-    ysize = tilesizy[PANEL_KEY_RED]+2;
+    xsize = tilesiz[PANEL_KEY_RED].x+1;
+    ysize = tilesiz[PANEL_KEY_RED].y+2;
 
     // erase old info
     psp = pSpawnFullScreenSprite(pp, KEYS_ERASE, PRI_MID, PANEL_KEYS_BOX_X, PANEL_BOX_Y);
@@ -795,6 +801,55 @@ PlayerUpdatePanelInfo(PLAYERp pp)
     PlayerUpdateTimeLimit(pp);
     }
 
+/* b64: the status bar drawn from the player's state every frame
+ * (game_draw_2d, in direct mode: pSpawnFullScreenSprite draws instead of
+ * spawning): SetBorder's background and the drawing parts of the
+ * PlayerUpdate* functions above, without their changes to the player. The
+ * caller sets screenpeek to pp's number for the call. */
+VOID PlayerDrawInventory(PLAYERp pp);
+
+VOID
+PlayerDrawPanelInfo(PLAYERp pp)
+    {
+    USERp u = User[pp->PlayerSprite];
+    PANEL_SPRITEp psp;
+    short WeaponNum;
+
+    if (gs.BorderNum < BORDER_BAR || !u)
+        return;
+
+    psp = pSpawnFullScreenSprite(pp, STATUS_BAR, PRI_BACK, 0, 200 - tilesiz[STATUS_BAR].y);
+    SET(psp->flags, PANF_NON_MASKED|PANF_SCALE_BOTTOM);
+
+    // PlayerUpdateHealth
+    psp = pSpawnFullScreenSprite(pp, HEALTH_ERASE, PRI_MID, PANEL_HEALTH_BOX_X, PANEL_BOX_Y);
+    SET(psp->flags, PANF_NON_MASKED|PANF_SCALE_BOTTOM);
+    DisplayPanelNumber(pp, PANEL_HEALTH_BOX_X + PANEL_HEALTH_XOFF, PANEL_BOX_Y + PANEL_HEALTH_YOFF, u->Health);
+
+    PlayerDrawInventory(pp);
+
+    // PlayerUpdateAmmo of the current weapon
+    psp = pSpawnFullScreenSprite(pp, AMMO_ERASE, PRI_MID, PANEL_AMMO_BOX_X, PANEL_BOX_Y);
+    SET(psp->flags, PANF_NON_MASKED|PANF_SCALE_BOTTOM);
+    if (DamageData[u->WeaponNum].max_ammo != -1)
+        {
+        WeaponNum = u->WeaponNum;
+        if (DamageData[WeaponNum].with_weapon != -1)
+            WeaponNum = DamageData[WeaponNum].with_weapon;
+        DisplayPanelNumber(pp, PANEL_AMMO_BOX_X + PANEL_AMMO_XOFF, PANEL_BOX_Y + PANEL_AMMO_YOFF, pp->WpnAmmo[WeaponNum]);
+        }
+
+    PlayerUpdateKeys(pp);
+
+    // PlayerUpdateArmor
+    psp = pSpawnFullScreenSprite(pp, ARMOR_ERASE, PRI_MID, PANEL_ARMOR_BOX_X, PANEL_BOX_Y);
+    SET(psp->flags, PANF_NON_MASKED|PANF_SCALE_BOTTOM);
+    DisplayPanelNumber(pp, PANEL_ARMOR_BOX_X + PANEL_ARMOR_XOFF, PANEL_BOX_Y + PANEL_ARMOR_YOFF, pp->Armor);
+
+    PlayerUpdateWeaponSummaryAll(pp);
+    PlayerUpdateTimeLimit(pp);
+    }
+
 int
 WeaponOperate(PLAYERp pp)
     {
@@ -836,7 +891,7 @@ WeaponOperate(PLAYERp pp)
                         {
                         if (!pp->FirePause)
                             {
-                            InitSobjGun(pp);
+                            SW_ENTRY(InitSobjGun)(pp);
                             }
                         }
                     }
@@ -994,7 +1049,7 @@ WeaponOperate(PLAYERp pp)
     if(pp->WpnRocketType != 2 || pp->CurWpn != pp->Wpn[WPN_MICRO])
     {
         pp->InitingNuke = FALSE;
-        FX_StopSound(pp->nukevochandle);
+        StopSoundNuke(pp);      // b64: the sound layer's countdown voice (R2)
     }
 
     return (0);
@@ -1238,7 +1293,7 @@ VOID SpecialUziRetractFunc(PANEL_SPRITEp psp)
     {
     psp->y += 4 * synctics;
 
-    if (psp->y >= 200 + tilesizy[psp->picnum])
+    if (psp->y >= 200 + tilesiz[psp->picnum].y)
         {
         pKillSprite(psp);
         }
@@ -1308,7 +1363,7 @@ InitWeaponSword(PLAYERp pp)
     if (!pp->Wpn[WPN_SWORD])
         {
         psp = pp->Wpn[WPN_SWORD] = pSpawnSprite(pp, ps_PresentSword, PRI_MID, SWORD_XOFF, SWORD_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (pp->CurWpn == pp->Wpn[WPN_SWORD])
@@ -1444,7 +1499,7 @@ pSwordSlideDown(PANEL_SPRITEp psp)
         pSetState(psp, psp->PresentState);
         psp->x = SWORD_XOFF;
         psp->y = SWORD_YOFF;
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         psp->yorig = psp->y;
         }
     }
@@ -1524,7 +1579,7 @@ pSwordSlideDownR(PANEL_SPRITEp psp)
         pSetState(psp, psp->PresentState);
         psp->x = SWORD_XOFF;
         psp->y = SWORD_YOFF;
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         psp->yorig = psp->y;
         }
     }
@@ -1550,9 +1605,9 @@ pSwordHide(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= SWORD_YOFF + tilesizy[picnum])
+    if (psp->y >= SWORD_YOFF + tilesiz[picnum].y)
         {
-        psp->y = SWORD_YOFF + tilesizy[picnum];
+        psp->y = SWORD_YOFF + tilesiz[picnum].y;
         psp->x = SWORD_XOFF;
 
         pWeaponUnHideKeys(psp, psp->PresentState);
@@ -1639,7 +1694,7 @@ pSwordRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= SWORD_YOFF + tilesizy[picnum])
+    if (psp->y >= SWORD_YOFF + tilesiz[picnum].y)
         {
         RESET(psp->PlayerP->Flags, PF_WEAPON_RETRACT);
         psp->PlayerP->Wpn[WPN_SWORD] = NULL;
@@ -1774,7 +1829,7 @@ InitWeaponStar(PLAYERp pp)
     if (!pp->Wpn[WPN_STAR])
         {
         psp = pp->Wpn[WPN_STAR] = pSpawnSprite(pp, ps_PresentStar, PRI_MID, STAR_XOFF, STAR_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (pp->CurWpn == pp->Wpn[WPN_STAR])
@@ -1863,9 +1918,9 @@ pStarHide(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= STAR_YOFF + tilesizy[picnum])
+    if (psp->y >= STAR_YOFF + tilesiz[picnum].y)
         {
-        psp->y = STAR_YOFF + tilesizy[picnum];
+        psp->y = STAR_YOFF + tilesiz[picnum].y;
 
         pWeaponUnHideKeys(psp, psp->PresentState);
         }
@@ -1925,7 +1980,7 @@ pStarRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= STAR_YOFF + tilesizy[picnum])
+    if (psp->y >= STAR_YOFF + tilesiz[picnum].y)
         {
         RESET(psp->PlayerP->Flags, PF_WEAPON_RETRACT);
 
@@ -2301,7 +2356,7 @@ pUziReloadRetract(PANEL_SPRITEp nclip)
 	gun->yfract = LSW(ygun);
 	gun->y = MSW(ygun);
 
-    if (gun->y > UZI_RELOAD_YOFF + tilesizy[gun->picndx])
+    if (gun->y > UZI_RELOAD_YOFF + tilesiz[gun->picndx].y)
         {
         pSetState(gun, ps_UziDoneReload);
         pKillSprite(nclip);
@@ -2432,7 +2487,7 @@ InitWeaponUzi(PLAYERp pp)
     if (!pp->Wpn[WPN_UZI])
         {
         psp = pp->Wpn[WPN_UZI] = pSpawnSprite(pp, ps_PresentUzi, PRI_MID, 160 + UZI_XOFF, UZI_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     // if Current weapon is uzi
@@ -2510,7 +2565,7 @@ InitWeaponUzi2(PANEL_SPRITEp uzi_orig)
     new = pSpawnSprite(pp, ps_PresentUzi2, PRI_MID, 160 - UZI_XOFF, UZI_YOFF);
     uzi_orig->sibling = new;
 
-    new->y += tilesizy[new->picndx];
+    new->y += tilesiz[new->picndx].y;
 
     // Set up the new Weapon variables
     SET(new->flags, PANF_WEAPON_SPRITE);
@@ -2534,7 +2589,7 @@ InitWeaponUziSecondaryReload(PANEL_SPRITEp uzi_orig)
     PLAYERp pp = uzi_orig->PlayerP;
 
     new = pSpawnSprite(pp, ps_PresentUzi, PRI_MID, 160 - UZI_XOFF, UZI_YOFF);
-    new->y += tilesizy[new->picndx];
+    new->y += tilesiz[new->picndx].y;
 
     SET(new->flags, PANF_XFLIP);
 
@@ -2632,9 +2687,9 @@ pUziHide(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= 200 + tilesizy[picnum])
+    if (psp->y >= 200 + tilesiz[picnum].y)
         {
-        psp->y = 200 + tilesizy[picnum];
+        psp->y = 200 + tilesiz[picnum].y;
 
         if (TEST(psp->flags, PANF_PRIMARY) && psp->PlayerP->WpnUziType != 1)
             {
@@ -2789,7 +2844,7 @@ pUziRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= 200 + tilesizy[picnum])
+    if (psp->y >= 200 + tilesiz[picnum].y)
         {
         // if in the reload phase and its retracting then get rid of uzi
         // no matter whether it is PRIMARY/SECONDARY/neither.
@@ -2881,7 +2936,7 @@ SpawnUziShell(PANEL_SPRITEp psp)
         }
 
     SET(shell->flags, PANF_WEAPON_SPRITE);
-    shell->y = shell->yorig = psp->y - tilesizy[psp->picndx] + 20;
+    shell->y = shell->yorig = psp->y - tilesiz[psp->picndx].y + 20;
 
     shell->sin_ndx = 0;
     shell->sin_amt = 13 + RANDOM_P2(8);
@@ -2995,7 +3050,7 @@ SpawnShotgunShell(PANEL_SPRITEp psp)
 
     shell = pSpawnSprite(pp, ps_ShotgunShell, PRI_FRONT, 0, 0);
     shell->x = psp->x + 25;
-    shell->y = shell->yorig = psp->y - tilesizy[psp->picndx] + 85;
+    shell->y = shell->yorig = psp->y - tilesiz[psp->picndx].y + 85;
 
     shell->xspeed = ss->lo_xspeed + (RANDOM_RANGE((ss->hi_xspeed - ss->lo_xspeed)>>4) << 4);
     SET(shell->flags, PANF_WEAPON_SPRITE);
@@ -3156,7 +3211,7 @@ InitWeaponShotgun(PLAYERp pp)
     if (!pp->Wpn[pp->WeaponType])
         {
         psp = pp->Wpn[pp->WeaponType] = pSpawnSprite(pp, ps_PresentShotgun, PRI_MID, SHOTGUN_XOFF, SHOTGUN_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (pp->CurWpn == pp->Wpn[pp->WeaponType])
@@ -3261,12 +3316,12 @@ pShotgunReloadDown(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= SHOTGUN_YOFF + (tilesizy[picnum]/2))
+    if (psp->y >= SHOTGUN_YOFF + (tilesiz[picnum].y/2))
         {
         PlaySound(DIGI_ROCKET_UP, &psp->PlayerP->posx, &psp->PlayerP->posy,
          &psp->PlayerP->posz,v3df_follow|v3df_dontpan|v3df_doppler);
 
-        psp->y = SHOTGUN_YOFF + (tilesizy[picnum]/2);
+        psp->y = SHOTGUN_YOFF + (tilesiz[picnum].y/2);
 
         pStatePlusOne(psp);
         }
@@ -3377,9 +3432,9 @@ pShotgunHide(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= SHOTGUN_YOFF + tilesizy[picnum])
+    if (psp->y >= SHOTGUN_YOFF + tilesiz[picnum].y)
         {
-        psp->y = SHOTGUN_YOFF + tilesizy[picnum];
+        psp->y = SHOTGUN_YOFF + tilesiz[picnum].y;
 
         pWeaponUnHideKeys(psp, psp->PresentState);
         }
@@ -3512,7 +3567,7 @@ pShotgunRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= SHOTGUN_YOFF + tilesizy[picnum] + 50)
+    if (psp->y >= SHOTGUN_YOFF + tilesiz[picnum].y + 50)
         {
         RESET(psp->PlayerP->Flags, PF_WEAPON_RETRACT);
         psp->PlayerP->Wpn[psp->WeaponType] = NULL;
@@ -3664,7 +3719,7 @@ InitWeaponRail(PLAYERp pp)
     if (!pp->Wpn[pp->WeaponType])
         {
         psp = pp->Wpn[pp->WeaponType] = pSpawnSprite(pp, ps_PresentRail, PRI_MID, RAIL_XOFF, RAIL_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (pp->CurWpn == pp->Wpn[pp->WeaponType])
@@ -3797,9 +3852,9 @@ pRailHide(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= RAIL_YOFF + tilesizy[picnum])
+    if (psp->y >= RAIL_YOFF + tilesiz[picnum].y)
         {
-        psp->y = RAIL_YOFF + tilesizy[picnum];
+        psp->y = RAIL_YOFF + tilesiz[picnum].y;
 
         pWeaponUnHideKeys(psp, psp->PresentState);
         }
@@ -3905,7 +3960,7 @@ pRailRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= RAIL_YOFF + tilesizy[picnum] + 50)
+    if (psp->y >= RAIL_YOFF + tilesiz[picnum].y + 50)
         {
         RESET(psp->PlayerP->Flags, PF_WEAPON_RETRACT);
         psp->PlayerP->Wpn[psp->WeaponType] = NULL;
@@ -4101,7 +4156,7 @@ InitWeaponHothead(PLAYERp pp)
     if (!pp->Wpn[WPN_HOTHEAD])
         {
         psp = pp->Wpn[WPN_HOTHEAD] = pSpawnSprite(pp, ps_PresentHothead, PRI_MID, HOTHEAD_XOFF, HOTHEAD_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (pp->CurWpn == pp->Wpn[WPN_HOTHEAD])
@@ -4204,10 +4259,10 @@ pHotheadHide(PANEL_SPRITEp psp)
 
     psp->x += 3 * synctics;
 
-    if (psp->x >= HOTHEAD_XOFF + tilesizx[picnum] || psp->y >= HOTHEAD_YOFF + tilesizy[picnum])
+    if (psp->x >= HOTHEAD_XOFF + tilesiz[picnum].x || psp->y >= HOTHEAD_YOFF + tilesiz[picnum].y)
         {
         psp->x = HOTHEAD_XOFF;
-        psp->y = HOTHEAD_YOFF + tilesizy[picnum];
+        psp->y = HOTHEAD_YOFF + tilesiz[picnum].y;
 
         pWeaponUnHideKeys(psp, psp->PresentState);
         }
@@ -4303,7 +4358,7 @@ pHotheadRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= HOTHEAD_YOFF + tilesizy[picnum])
+    if (psp->y >= HOTHEAD_YOFF + tilesiz[picnum].y)
         {
         RESET(psp->PlayerP->Flags, PF_WEAPON_RETRACT);
         psp->PlayerP->Wpn[WPN_HOTHEAD] = NULL;
@@ -4350,7 +4405,7 @@ SpawnOnFire(PLAYERp pp)
         {
         fire = pSpawnSprite(pp, &ps_OnFire[RANDOM_P2(8<<8)>>8], PRI_FRONT, x, ON_FIRE_Y_BOT);
         SET(fire->flags, PANF_WEAPON_SPRITE);
-        x += tilesizx[fire->picndx];
+        x += tilesiz[fire->picndx].x;
         }
     }
 
@@ -4531,7 +4586,7 @@ InitWeaponMicro(PLAYERp pp)
     if (!pp->Wpn[WPN_MICRO])
         {
         psp = pp->Wpn[WPN_MICRO] = pSpawnSprite(pp, ps_PresentMicro, PRI_MID, MICRO_XOFF, MICRO_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (pp->CurWpn == pp->Wpn[WPN_MICRO])
@@ -4673,9 +4728,9 @@ pMicroHide(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= MICRO_YOFF + tilesizy[picnum] + 20)
+    if (psp->y >= MICRO_YOFF + tilesiz[picnum].y + 20)
         {
-        psp->y = MICRO_YOFF + tilesizy[picnum] + 20;
+        psp->y = MICRO_YOFF + tilesiz[picnum].y + 20;
         psp->x = MICRO_XOFF;
 
         pWeaponUnHideKeys(psp, psp->PresentState);
@@ -4895,7 +4950,7 @@ pMicroRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= MICRO_YOFF + tilesizy[picnum])
+    if (psp->y >= MICRO_YOFF + tilesiz[picnum].y)
         {
         RESET(psp->PlayerP->Flags, PF_WEAPON_RETRACT);
         psp->PlayerP->Wpn[WPN_MICRO] = NULL;
@@ -4929,7 +4984,7 @@ pMicroStandBy(PANEL_SPRITEp psp)
 
     pMicroOverlays(psp);
     pp->nukevochandle =
-    PlaySound(DIGI_NUKESTDBY, &psp->PlayerP->posx, &psp->PlayerP->posy, &psp->PlayerP->posz, v3df_follow|v3df_dontpan);
+    PlaySoundNuke(pp, DIGI_NUKESTDBY, &psp->PlayerP->posx, &psp->PlayerP->posy, &psp->PlayerP->posz, v3df_follow|v3df_dontpan);
 }
 
 void
@@ -4938,7 +4993,7 @@ pMicroCount(PANEL_SPRITEp psp)
     PLAYERp pp = psp->PlayerP;
 
     pp->nukevochandle =
-    PlaySound(DIGI_NUKECDOWN, &psp->PlayerP->posx, &psp->PlayerP->posy, &psp->PlayerP->posz, v3df_follow|v3df_dontpan);
+    PlaySoundNuke(pp, DIGI_NUKECDOWN, &psp->PlayerP->posx, &psp->PlayerP->posy, &psp->PlayerP->posz, v3df_follow|v3df_dontpan);
 }
 
 void
@@ -4947,7 +5002,7 @@ pMicroReady(PANEL_SPRITEp psp)
     PLAYERp pp = psp->PlayerP;
 
     pp->nukevochandle =
-    PlaySound(DIGI_NUKEREADY, &psp->PlayerP->posx, &psp->PlayerP->posy, &psp->PlayerP->posz, v3df_follow|v3df_dontpan);
+    PlaySoundNuke(pp, DIGI_NUKEREADY, &psp->PlayerP->posx, &psp->PlayerP->posy, &psp->PlayerP->posz, v3df_follow|v3df_dontpan);
     pp->NukeInitialized = TRUE;
 }
 
@@ -5030,7 +5085,7 @@ InitWeaponHeart(PLAYERp pp)
     if (!pp->Wpn[WPN_HEART])
         {
         psp = pp->Wpn[WPN_HEART] = pSpawnSprite(pp, ps_PresentHeart, PRI_MID, 160 + 10, HEART_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (pp->CurWpn == pp->Wpn[WPN_HEART])
@@ -5095,9 +5150,9 @@ pHeartHide(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= HEART_YOFF + tilesizy[picnum])
+    if (psp->y >= HEART_YOFF + tilesiz[picnum].y)
         {
-        psp->y = HEART_YOFF + tilesizy[picnum];
+        psp->y = HEART_YOFF + tilesiz[picnum].y;
 
         pWeaponUnHideKeys(psp, psp->PresentState);
         }
@@ -5201,7 +5256,7 @@ pHeartRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= HEART_YOFF + tilesizy[picnum])
+    if (psp->y >= HEART_YOFF + tilesiz[picnum].y)
         {
         RESET(psp->PlayerP->Flags, PF_WEAPON_RETRACT);
         psp->PlayerP->Wpn[WPN_HEART] = NULL;
@@ -5519,7 +5574,7 @@ InitWeaponGrenade(PLAYERp pp)
     if (!pp->Wpn[WPN_GRENADE])
         {
         psp = pp->Wpn[WPN_GRENADE] = pSpawnSprite(pp, ps_PresentGrenade, PRI_MID, GRENADE_XOFF, GRENADE_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (pp->CurWpn == pp->Wpn[WPN_GRENADE])
@@ -5566,10 +5621,10 @@ pGrenadeRecoilDown(PANEL_SPRITEp psp)
 
 	psp->vel -= 24 * synctics;
 
-    // if (psp->y >= GRENADE_YOFF + tilesizy[psp->picndx])
+    // if (psp->y >= GRENADE_YOFF + tilesiz[psp->picndx].y)
     if (psp->vel < 400)
         {
-        // psp->y = GRENADE_YOFF + tilesizy[psp->picndx];
+        // psp->y = GRENADE_YOFF + tilesiz[psp->picndx].y;
 
         psp->vel = 400;
         psp->ang = NORM_ANGLE(psp->ang + 1024);
@@ -5660,9 +5715,9 @@ pGrenadeHide(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= GRENADE_YOFF + tilesizy[picnum])
+    if (psp->y >= GRENADE_YOFF + tilesiz[picnum].y)
         {
-        psp->y = GRENADE_YOFF + tilesizy[picnum];
+        psp->y = GRENADE_YOFF + tilesiz[picnum].y;
         psp->x = GRENADE_XOFF;
 
         pGrenadePresentSetup(psp);
@@ -5722,7 +5777,7 @@ pGrenadeRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= GRENADE_YOFF + tilesizy[picnum])
+    if (psp->y >= GRENADE_YOFF + tilesiz[picnum].y)
         {
         RESET(psp->PlayerP->Flags, PF_WEAPON_RETRACT);
         psp->PlayerP->Wpn[WPN_GRENADE] = NULL;
@@ -5802,7 +5857,7 @@ InitWeaponMine(PLAYERp pp)
     if (!pp->Wpn[WPN_MINE])
         {
         psp = pp->Wpn[WPN_MINE] = pSpawnSprite(pp, ps_PresentMine, PRI_MID, MINE_XOFF, MINE_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (pp->CurWpn == pp->Wpn[WPN_MINE])
@@ -5843,11 +5898,11 @@ pMineLower(PANEL_SPRITEp psp)
     {
     psp->y += 4 * synctics;
 
-    if (psp->y > MINE_YOFF + tilesizy[psp->picndx])
+    if (psp->y > MINE_YOFF + tilesiz[psp->picndx].y)
         {
         if (!WeaponOK(psp->PlayerP))
             return;
-        psp->y = MINE_YOFF + tilesizy[psp->picndx];
+        psp->y = MINE_YOFF + tilesiz[psp->picndx].y;
         pStatePlusOne(psp);
         }
     }
@@ -5902,9 +5957,9 @@ pMineHide(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= MINE_YOFF + tilesizy[picnum])
+    if (psp->y >= MINE_YOFF + tilesiz[picnum].y)
         {
-        psp->y = MINE_YOFF + tilesizy[picnum];
+        psp->y = MINE_YOFF + tilesiz[picnum].y;
         psp->x = MINE_XOFF;
 
         pWeaponUnHideKeys(psp, psp->PresentState);
@@ -5961,7 +6016,7 @@ pMineRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= MINE_YOFF + tilesizy[picnum])
+    if (psp->y >= MINE_YOFF + tilesiz[picnum].y)
         {
         RESET(psp->PlayerP->Flags, PF_WEAPON_RETRACT);
         psp->PlayerP->Wpn[WPN_MINE] = NULL;
@@ -6064,7 +6119,7 @@ InitChops(PLAYERp pp)
     if (!pp->Chops)
         {
         psp = pp->Chops = pSpawnSprite(pp, ps_ChopsAttack1, PRI_MID, CHOPS_XOFF, CHOPS_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (Prediction)
@@ -6181,7 +6236,7 @@ pChopsRetract(PANEL_SPRITEp psp)
 
     psp->y += 6 * synctics;
 
-    if (psp->y >= CHOPS_YOFF + tilesizy[picnum])
+    if (psp->y >= CHOPS_YOFF + tilesiz[picnum].y)
         {
         if(RANDOM_RANGE(1000) > 800)
             PlayerSound(DIGI_GETTINGSTIFF,&psp->PlayerP->posx,&psp->PlayerP->posy,&psp->PlayerP->posz,v3df_follow|v3df_dontpan,psp->PlayerP);
@@ -6453,7 +6508,7 @@ InitWeaponFist(PLAYERp pp)
     if (!pp->Wpn[WPN_FIST])
         {
         psp = pp->Wpn[WPN_FIST] = pSpawnSprite(pp, ps_PresentFist, PRI_MID, FIST_XOFF, FIST_YOFF);
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         }
 
     if (pp->CurWpn == pp->Wpn[WPN_FIST])
@@ -6645,7 +6700,7 @@ pFistSlideDown(PANEL_SPRITEp psp)
         pSetState(psp, psp->PresentState);
         psp->x = FIST_XOFF;
         psp->y = FIST_YOFF;
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         psp->yorig = psp->y;
         }
     }
@@ -6772,7 +6827,7 @@ pFistSlideDownR(PANEL_SPRITEp psp)
         pSetState(psp, psp->PresentState);
         psp->x = FIST_XOFF;
         psp->y = FIST_YOFF;
-        psp->y += tilesizy[psp->picndx];
+        psp->y += tilesiz[psp->picndx].y;
         psp->yorig = psp->y;
         }
     }
@@ -6798,9 +6853,9 @@ pFistHide(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= FIST_YOFF + tilesizy[picnum])
+    if (psp->y >= FIST_YOFF + tilesiz[picnum].y)
         {
-        psp->y = FIST_YOFF + tilesizy[picnum];
+        psp->y = FIST_YOFF + tilesiz[picnum].y;
 
         pWeaponUnHideKeys(psp, psp->PresentState);
         }
@@ -6903,7 +6958,7 @@ pFistRetract(PANEL_SPRITEp psp)
 
     psp->y += 3 * synctics;
 
-    if (psp->y >= FIST_YOFF + tilesizy[picnum])
+    if (psp->y >= FIST_YOFF + tilesiz[picnum].y)
         {
         RESET(psp->PlayerP->Flags, PF_WEAPON_RETRACT);
         psp->PlayerP->Wpn[WPN_FIST] = NULL;
@@ -7211,8 +7266,13 @@ pWeaponBob(PANEL_SPRITEp psp, short condition)
 //////////////////////////////////////////////////////////////////////////////////////////
 
 BOOL DrawBeforeView = FALSE;
-VOID
-pDisplaySprites(PLAYERp pp)
+/* b64: the panel sprites of a list, drawn by game_draw_2d every frame. The
+ * list is not changed: the status bar's pieces the simulation spawns
+ * (PANF_KILL_AFTER_SHOW, drawn once into the PC's screen pages and then
+ * killed) are skipped, the status bar is drawn from the player's state
+ * (PlayerDrawPanelInfo); nothing is killed or counted. */
+static VOID
+pDisplaySpriteList(PLAYERp pp, void *list)
     {
     USERp u = User[pp->PlayerSprite];
     PANEL_SPRITEp psp=NULL, next=NULL;
@@ -7226,7 +7286,7 @@ pDisplaySprites(PLAYERp pp)
     int flags;
     int x1,y1,x2,y2;
 
-    TRAVERSE(&pp->PanelSpriteList, psp, next)
+    TRAVERSE(list, psp, next)
         {
         ASSERT(ValidPtr(psp));
         ang = psp->rotate_ang;
@@ -7248,12 +7308,8 @@ pDisplaySprites(PLAYERp pp)
             continue;
             }
 
-        // force kill before showing again
-        if (TEST(psp->flags, PANF_KILL_AFTER_SHOW) && psp->numpages == 0)
-            {
-            pKillSprite(psp);
+        if (TEST(psp->flags, PANF_KILL_AFTER_SHOW))
             continue;
-            }
 
         // if the state is null get the picnum for other than picndx
         if (psp->picndx == -1 || !psp->State)
@@ -7481,11 +7537,13 @@ pDisplaySprites(PLAYERp pp)
                 }
             }
 
-        if (TEST(psp->flags, PANF_KILL_AFTER_SHOW) && !TEST(psp->flags, PANF_NOT_ALL_PAGES))
-            {
-            psp->numpages = 0;
-            SET(flags, ROTATE_SPRITE_ALL_PAGES);
-            }
+        // b64: the 2D layer's placement on the N64 screen (b64/eng.h): the status
+        // bar keeps to the bottom, other status-area pieces to the top, the
+        // weapon to the view
+        if (TEST(psp->flags, PANF_STATUS_AREA))
+            sw_2d_layer = TEST(psp->flags, PANF_SCALE_BOTTOM) ? ENG_2D_HUD_BOTTOM : ENG_2D_HUD_TOP;
+        else
+            sw_2d_layer = ENG_2D_VIEW;
 
         rotatesprite(x, y,
             sc, ang,
@@ -7527,15 +7585,62 @@ pDisplaySprites(PLAYERp pp)
                     flags, x1, y1, x2, y2);
                 }
             }
-
-        if (TEST(psp->flags, PANF_KILL_AFTER_SHOW))
-            {
-            if (numpages < 127)
-                psp->numpages--;
-            if (psp->numpages <= 0)
-                pKillSprite(psp);
-            }
         }
+    }
+
+VOID
+pDisplaySprites(PLAYERp pp)
+    {
+    pDisplaySpriteList(pp, &pp->PanelSpriteList);
+    }
+
+/* b64: direct mode (game_draw_2d): pSpawnFullScreenSprite hands out one
+ * scratch sprite, drawn when the next is asked for or at sw_panel_flush,
+ * after the caller has set its flags, shade and scale; nothing is spawned. */
+int sw_panel_direct;
+static PANEL_SPRITE pDirect;
+static BOOL pDirectPending;
+
+void
+sw_panel_flush(void)
+    {
+    struct { PANEL_SPRITEp Next, Prev; } one;
+
+    if (!pDirectPending)
+        return;
+    pDirectPending = FALSE;
+    one.Next = one.Prev = &pDirect;
+    pDirect.Next = pDirect.Prev = (PANEL_SPRITEp)&one;
+    pDisplaySpriteList(pDirect.PlayerP, &one);
+    }
+
+static PANEL_SPRITEp
+pDirectSprite(PLAYERp pp, short pic, short pri, int x, int y)
+    {
+    unsigned i;
+
+    sw_panel_flush();
+    memset(&pDirect, 0, sizeof(pDirect));
+    pDirect.priority = pri;
+    pDirect.PlayerP = pp;
+    pDirect.x = pDirect.xorig = x;
+    pDirect.y = pDirect.yorig = y;
+    pDirect.scale = 1 << 16;
+    pDirect.picndx = -1;
+    pDirect.picnum = pic;
+    pDirect.x1 = 0;
+    pDirect.y1 = 0;
+    pDirect.x2 = xdim - 1;
+    pDirect.y2 = ydim - 1;
+    for (i = 0; i < SIZ(pDirect.over); i++)
+        {
+        pDirect.over[i].pic = -1;
+        pDirect.over[i].xoff = -1;
+        pDirect.over[i].yoff = -1;
+        }
+    SET(pDirect.flags, PANF_STATUS_AREA | PANF_SCREEN_CLIP);
+    pDirectPending = TRUE;
+    return &pDirect;
     }
 
 VOID pFlushPerms(PLAYERp pp)
@@ -7716,8 +7821,8 @@ void rotatespritetile (int thex, int they, short tilenum,
 
     (void)thex; (void)they;
 
-    xsiz = tilesizx[tilenum]; tx1 = cx1/xsiz; tx2 = cx2/xsiz;
-    ysiz = tilesizy[tilenum]; ty1 = cy1/ysiz; ty2 = cy2/ysiz;
+    xsiz = tilesiz[tilenum].x; tx1 = cx1/xsiz; tx2 = cx2/xsiz;
+    ysiz = tilesiz[tilenum].y; ty1 = cy1/ysiz; ty2 = cy2/ysiz;
 
     for(x=tx1;x<=tx2;x++)
         {
@@ -7815,7 +7920,20 @@ PANEL_STATE ps_PanelKeyYellow[] = {
 
 #include "saveable.h"
 
-static saveable_data saveable_panel_data[] = {
+// b64: the four functions a weapon picture may run, which the original's
+// registry left out (a save while one ran failed; sw-save.md 3), and the
+// timer of a message line's letters (text.c PutStringTimer: a save while a
+// message showed failed too)
+void StringTimer(PANEL_SPRITEp psp);
+static const saveable_code saveable_panel_code[] SAVEABLE_RODATA = {
+	SAVE_CODE(SwordBlur),
+	SAVE_CODE(FistBlur),
+	SAVE_CODE(pSuicide),
+	SAVE_CODE(SpecialUziRetractFunc),
+	SAVE_CODE(StringTimer),
+};
+
+static const saveable_data saveable_panel_data[] SAVEABLE_RODATA = {
 	SAVE_DATA(ps_PresentSword),
 	SAVE_DATA(ps_SwordRest),
 	SAVE_DATA(ps_SwordHide),
@@ -7829,7 +7947,6 @@ static saveable_data saveable_panel_data[] = {
 	SAVE_DATA(ps_RetractStar),
 
 	SAVE_DATA(ps_FireUzi),
-	SAVE_DATA(ps_UziNull),
 	SAVE_DATA(ps_UziHide),
 	SAVE_DATA(ps_PresentUzi),
 	SAVE_DATA(ps_PresentUziReload),
@@ -7838,16 +7955,11 @@ static saveable_data saveable_panel_data[] = {
 	SAVE_DATA(ps_PresentUzi2),
 	SAVE_DATA(ps_Uzi2Hide),
 	SAVE_DATA(ps_RetractUzi2),
-	SAVE_DATA(ps_Uzi2Suicide),
-	SAVE_DATA(ps_Uzi2Null),
 	SAVE_DATA(ps_UziEject),
 	SAVE_DATA(ps_UziClip),
 	SAVE_DATA(ps_UziReload),
 	SAVE_DATA(ps_UziDoneReload),
-	SAVE_DATA(ps_UziShell),
-	SAVE_DATA(ps_Uzi2Shell),
 
-	SAVE_DATA(ps_ShotgunShell),
 	SAVE_DATA(ps_PresentShotgun),
 	SAVE_DATA(ps_ShotgunRest),
 	SAVE_DATA(ps_ShotgunHide),
@@ -7857,12 +7969,10 @@ static saveable_data saveable_panel_data[] = {
 	SAVE_DATA(ps_ShotgunAutoFire),
 	SAVE_DATA(ps_ShotgunReload),
 	SAVE_DATA(ps_RetractShotgun),
-	SAVE_DATA(ps_ShotgunFlash),
 
 	SAVE_DATA(ps_PresentRail),
 	SAVE_DATA(ps_RailRest),
 	SAVE_DATA(ps_RailHide),
-	SAVE_DATA(ps_RailRecoil),
 	SAVE_DATA(ps_RailFire),
 	SAVE_DATA(ps_RailFireEMP),
 	SAVE_DATA(ps_RetractRail),
@@ -7876,10 +7986,6 @@ static saveable_data saveable_panel_data[] = {
 	SAVE_DATA(ps_HotheadAttack),
 	SAVE_DATA(ps_HotheadRing),
 	SAVE_DATA(ps_HotheadNapalm),
-	SAVE_DATA(ps_HotheadTurn),
-	SAVE_DATA(ps_HotheadTurnRing),
-	SAVE_DATA(ps_HotheadTurnNapalm),
-	SAVE_DATA(ps_OnFire),
 
 	SAVE_DATA(ps_PresentMicro),
 	SAVE_DATA(ps_MicroRest),
@@ -7926,19 +8032,12 @@ static saveable_data saveable_panel_data[] = {
 	SAVE_DATA(ps_FistHide),
 	SAVE_DATA(ps_PresentFist2),
 	SAVE_DATA(ps_Fist2Rest),
-	SAVE_DATA(ps_Fist2Hide),
 	/*
-	SAVE_DATA(ps_PresentFist3),
-	SAVE_DATA(ps_Fist3Rest),
-	SAVE_DATA(ps_Fist3Hide),
 	*/
 	SAVE_DATA(ps_FistSwing),
-	SAVE_DATA(ps_Fist2Swing),
-	SAVE_DATA(ps_Fist3Swing),
 	SAVE_DATA(ps_Kick),
 	SAVE_DATA(ps_RetractFist),
 
-	SAVE_DATA(ps_PanelEnvironSuit),
 	SAVE_DATA(ps_PanelCloak),
 	SAVE_DATA(ps_PanelRepairKit),
 	SAVE_DATA(ps_PanelMedkit),
@@ -7947,16 +8046,12 @@ static saveable_data saveable_panel_data[] = {
 	SAVE_DATA(ps_PanelFlashBomb),
 	SAVE_DATA(ps_PanelCaltrops),
 	SAVE_DATA(ps_PanelSelectionBox),
-	SAVE_DATA(ps_PanelKeyRed),
-	SAVE_DATA(ps_PanelKeyGreen),
-	SAVE_DATA(ps_PanelKeyBlue),
-	SAVE_DATA(ps_PanelKeyYellow),
 };
 
-saveable_module saveable_panel = {
+const saveable_module saveable_panel SAVEABLE_RODATA = {
 	// code
-	NULL,
-	0,
+	saveable_panel_code,
+	SIZ(saveable_panel_code),
 
 	// data
 	saveable_panel_data,

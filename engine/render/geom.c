@@ -43,6 +43,14 @@ static int sent_valid;
  * stand-in is bound again (tilecache.c). rect: the piece's rectangle
  * (b64_tile_piece_t), NULL for the whole piece or a stand-in. */
 static struct { int32_t picnum; unsigned piece, version, pal, flags; int ok, standin; const uint8_t *rect; } again;
+/* the shift (b64_gpu_material_t) is compared with the flags: flags | shift << 8 */
+#if B64_SW
+#define BIND_FLAGS(m) ((unsigned)(m).flags|(unsigned)(m).shift<<8)
+#define SENT_SHIFT(m) ((m).shift==sent.shift)
+#else
+#define BIND_FLAGS(m) ((m).flags)
+#define SENT_SHIFT(m) 1
+#endif
 static int again_valid;
 void r_material_reset(void) { sent_valid=again_valid=0; }
 /* Depth band cuts (r_draw) of the last few (shade, V) pairs: the surfaces
@@ -248,6 +256,16 @@ uint8_t b64_render_sharp;
  * point_shift, 2 no lists, 3 TEXTURES SMOOTH. */
 uint8_t b64_hw_variant;
 #endif
+#if B64_TILE_VIEWS
+/* A tile view's picture (render.c, sw-view.md 5.4) as piece `piece`'s
+ * material: its rows, no palette. Out of the hot code. */
+__attribute__((noinline,cold)) static void target_material(const rsurf_t *s,unsigned piece,unsigned rows,b64_gpu_material_t *m)
+{
+ m->texels=(const uint8_t *)(const void *)(r_target_pixels(s->picnum)+piece*B64_GPU_TARGET*B64_GPU_TARGET_ROWS);
+ m->width=B64_GPU_TARGET; m->rows=(uint16_t)rows; m->format=B64_GPU_RGBA16;
+ gotpic[s->picnum>>3]|=(uint8_t)(1u<<(s->picnum&7));
+}
+#endif
 /* Bind piece `piece` of the surface (or its stand-in): 0 when the piece is
  * not to be drawn. Its rectangle is then again.rect. known: s->tile was
  * described this frame (every surface of the renderer's own; not the
@@ -266,8 +284,11 @@ static int bind(const rsurf_t *s,unsigned piece,int known)
  if(!(s->tile.flags&B64_TILE_POINT) && !b64_render_sharp)m.flags|=B64_GPU_FILTER;
  if(s->repeat_s && is_pow2(s->tile.width))m.flags|=B64_GPU_WRAP_S;
  if(wraps_t(s))m.flags|=B64_GPU_WRAP_T;
+#if B64_SW
+ m.shift=s->shift;
+#endif
  if(again_valid && s->picnum==again.picnum && piece==again.piece && s->tile.version==again.version && s->pal==again.pal &&
-    m.flags==again.flags) {
+    BIND_FLAGS(m)==again.flags) {
 #if (defined(B64_ST_LOG) || defined(B64_TCCHECK)) && defined(B64_HOST)
   { extern int32_t b64_gpu_diag_pic; b64_gpu_diag_pic=s->picnum; }
 #endif
@@ -278,6 +299,12 @@ static int bind(const rsurf_t *s,unsigned piece,int known)
   rf.bind_ticks+=r_item_ticks()-began;
   return again.ok;
  }
+#if B64_TILE_VIEWS
+ if(s->tile.format==R_TILE_TARGET) {
+  target_material(s,piece,rows_here,&m);
+  again.standin=0; again.rect=NULL;
+ } else
+#endif
  if(known ? b64_tile_use_info(s->picnum,&s->tile,piece,s->pal,&got) : b64_tile_use(s->picnum,s->tile.version,piece,s->pal,&got)) {
 #if (defined(B64_ST_LOG) || defined(B64_TCCHECK)) && defined(B64_HOST)
   { extern int32_t b64_gpu_diag_pic; b64_gpu_diag_pic=s->picnum; }
@@ -297,10 +324,10 @@ static int bind(const rsurf_t *s,unsigned piece,int known)
   again.standin=1; again.rect=NULL;
  }
  if(ok && !(sent_valid && m.texels==sent.texels && m.tlut==sent.tlut && m.edge==sent.edge && m.width==sent.width &&
-            m.rows==sent.rows && m.format==sent.format && m.flags==sent.flags && m.flat==sent.flat)) {
+            m.rows==sent.rows && m.format==sent.format && m.flags==sent.flags && m.flat==sent.flat && SENT_SHIFT(m))) {
   b64_gpu_material(&m); sent=m; sent_valid=1;
  }
- again.picnum=s->picnum; again.piece=piece; again.version=s->tile.version; again.pal=s->pal; again.flags=m.flags; again.ok=ok;
+ again.picnum=s->picnum; again.piece=piece; again.version=s->tile.version; again.pal=s->pal; again.flags=BIND_FLAGS(m); again.ok=ok;
  again_valid=1;
  rf.bind_ticks+=r_item_ticks()-began;
  return ok;

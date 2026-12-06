@@ -64,8 +64,9 @@ int main(void)
    if(tick==2) {
     if(route.probe==B64_PROBE_UNLOADED)(void)code_call("test",0);
     else if(route.probe==B64_PROBE_POOL) {
-     mem_limit(B64_MEM_state,B64_BYTES_state-1u);
-     (void)b64_mem_alloc(B64_MEM_state,B64_BYTES_state);
+     uint32_t row=B64_POOL_BYTES(state);
+     mem_limit(B64_MEM_state,row-1u);
+     (void)b64_mem_alloc(B64_MEM_state,row);
     } else if(route.probe==B64_PROBE_HIGHMEM || route.probe==B64_PROBE_HEAP || route.probe==B64_PROBE_CHECK ||
               route.probe>=B64_PROBE_NULL_LOAD)
      sys_test_probe(route.probe);
@@ -82,7 +83,7 @@ int main(void)
   if(flags&B64_SCENE_RESTART)b64_pace_restart(&pace,sys_time_us());
   /* A play scene on the pad, outside the test harness, is the game: it
    * keeps running after the route's ticks (b64_route_endless). */
-  if(tick==route.ticks && !b64_route_endless(&route,th_present())) {
+  if(b64_scene_ended() && !b64_route_endless(&route,th_present())) {
    b64_pace_report(&pace,sys_time_us());
    b64_scene_clock_report();
    if(pixels) { b64_boot_card(pixels); sys_present(pixels); }

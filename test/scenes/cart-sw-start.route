@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+# The Shadow Warrior cart's front end scripted as cart-blood-start (title,
+# START, main menu, new game, episode 1, skill), then $BULLET from the cart
+# pack walked: 450 engine ticks after the map starts are 600 game ticks at
+# the game's 40 Hz (docs/specs/sw-sim.md 1.2). Pictures of each step. The
+# logo and the intro take the first START, the title's mature-content
+# warning the next press; the skill (tick 60) starts the game once its
+# voice ends and the loading screen has shown, so the walk starts at 270.
+scene cart-sw-start
+start boot
+map $bullet
+ticks 720
+seed 0
+game sw front
+observe pools
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 28 pad 0x8000 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x8000 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x8000 0 0
+at 54 pad 0x0000 0 0
+at 60 pad 0x8000 0 0
+at 62 pad 0x0000 0 0
+at 270 pad 0x0000 0 60
+at 360 pad 0x0000 80 0
+at 390 pad 0x2000 0 60
+at 450 pad 0x0002 0 0
+at 480 pad 0x0000 -80 0
+at 525 pad 0x0000 10 60
+at 600 pad 0x0000 0 0
+at 12 shot logo
+at 25 shot title-warning
+at 32 shot title
+at 40 shot main-menu
+at 50 shot episode-menu
+at 58 shot skill-menu
+at 270 shot bullet-start
+at 400 shot bullet-t130
+at 500 shot bullet-t230
+at 600 shot bullet-t330
+at 715 shot bullet-end

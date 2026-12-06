@@ -49,6 +49,12 @@ void b64_play_hash(uint32_t tick);
  * none) inside the same 2D layer. Reads the game's state, never changes
  * it. */
 void b64_play_draw(uint32_t tick, void (*ui)(void), int game_2d);
+#if B64_SW
+/* The frames b64_play_draw draws from now on go towards black: black at
+ * `alpha` (0 none .. 255 black) over the whole view, over the game's own
+ * tint (a level end's fade before a cutscene, engine/ui/ui.c). */
+void b64_play_fade(uint32_t alpha);
+#endif
 /* The play loops so far (docs/architecture.md 4.2, D22) as one log line,
  * flushed: `play-loops: loops= over_target= over_limit= mean_us= worst_us=
  * worst_at= worst_ticks= worst_tick_us= worst_draw_us= tick_worst_us=

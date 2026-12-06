@@ -36,6 +36,7 @@
 #include "b64/render.h"
 #include "b64/masks.h"
 #include "b64/tiles.h"
+#include "b64/pack.h"
 #include "b64/io.h"
 #include "b64/code.h"
 #include "b64/net.h"
@@ -76,6 +77,13 @@ static struct {
  uint32_t sprites_held, vanished, vanished_anim; /* sprites (b64_render_stats_t), start frames included */
  uint32_t short_frames, short_views;  /* play frames with split views under their full reach; those views */
  uint32_t effects_dropped, effects_frames, effects_max, effects_px; /* effect sprites the detail rule left out; frames with any; most in a frame; largest, pixels */
+#if B64_SW
+ /* the tile cache over the play frames (`play-tiles:`): pieces read and
+  * their bytes, evictions, the largest working set and its tick, and the
+  * frames' draw time */
+ uint32_t tile_requests, tile_bytes, tile_evictions, working_max, working_tick;
+ uint64_t draw_sum_us;
+#endif
  b64_render_stats_t worst; /* the worst frame's counts and split */
  b64_gpu_counts_t last;    /* the last drawn frame's counts (a picture's line) */
  void (*ui)(void);
@@ -112,6 +120,7 @@ void b64_play_hash(uint32_t tick)
 static void restart_mark(void)
 {
  play.loop.mark_etick=b64_eng_state()->tick;
+ b64_rate_restart();   /* the rate schedule's engine ticks count from the restart (sw-sim.md 1.2) */
  b64_scene_mark(B64_SCENE_RESTART);
 }
 /* The game's camera of the frame's view `index`, moved to the camera of the
@@ -120,6 +129,7 @@ static int32_t sprites_hook(spritetype *tsprite,int32_t count,int32_t capacity,c
 {
  game_view_t v=play.views[index<GAME_PLAYERS_MAX ? index : 0];
  v.x=view->x; v.y=view->y; v.z=view->z; v.ang_q16=view->ang_q16; v.horiz_q16=view->horiz_q16; v.sect=view->sect;
+ v.pass=view->pass;
  if(play.online)b64_qw_view_sprites(tsprite,count);   /* other sprites at the render time (net-qw.md 7.2) */
  return game_view_sprites(tsprite,count,capacity,&v);
 }
@@ -143,16 +153,31 @@ static char current[16]; /* the map being played */
 /* Viewport layout of a game of `players` (b64/game.h GAME_LAYOUT_*). */
 static int32_t layout_of(int32_t players)
 { return players<=1 ? GAME_LAYOUT_FULL : players==2 ? GAME_LAYOUT_HALF : GAME_LAYOUT_QUARTER; }
+#if B64_SW
+static uint32_t fade;   /* b64_play_fade: black over the view, 0..255 */
+void b64_play_fade(uint32_t alpha) { fade=alpha<255u ? alpha : 255u; }
+#endif
 /* Player k's camera of the frame (game_view) as the renderer's view. */
 static void view_of(int32_t k,b64_view_t *v)
 {
  const game_view_t *g=&play.views[k];
+ memset(&play.views[k],0,sizeof(play.views[k]));   /* b64/game.h: fields a game does not set read none */
  game_view(play.online ? b64_qw_client_player() : k,layout_of(play.players),&play.views[k]);
  if(play.online)b64_qw_client_view(&play.views[k]);
  v->x=g->x; v->y=g->y; v->z=g->z; v->ang_q16=g->ang_q16; v->horiz_q16=g->horiz_q16;
  v->sect=g->sect; v->visibility=g->visibility; v->clock=g->clock;
  v->tilt=g->tilt; v->palette=g->palette;
  v->tint_r=g->tint_r; v->tint_g=g->tint_g; v->tint_b=g->tint_b; v->tint_a=g->tint_a;
+#if B64_SW
+ if(fade) {
+  /* Black at `fade` over the game's tint over the view, as one tint:
+   * alpha f + t (1 - f), colour c t (1 - f) / that alpha. */
+  uint32_t keep=(uint32_t)g->tint_a*(255u-fade)/255u,a=fade+keep;
+  v->tint_r=(uint8_t)(g->tint_r*keep/a); v->tint_g=(uint8_t)(g->tint_g*keep/a); v->tint_b=(uint8_t)(g->tint_b*keep/a);
+  v->tint_a=(uint8_t)a;
+ }
+#endif
+ v->game=g; v->pass=GAME_VIEW_MAIN;
 }
 void b64_play_load(const char *name)
 {
@@ -195,14 +220,16 @@ void b64_play_warm(void)
             (unsigned long)(after.preload_refused_bytes-before.preload_refused_bytes));
 }
 const char *b64_play_map(void) { return current; }
-/* The pack's name of the map the game names: lower case, [a-z0-9_-], 1..12. */
+/* The pack's name of the map the game names: lower case, [a-z0-9_-], 1..12;
+ * a build that runs Shadow Warrior also takes its maps' leading `$`
+ * ($bullet: tools/routec/routec.py `map`). */
 static void map_name(const game_stop_t *stop,char out[16])
 {
  unsigned i; int bad=0;
  for(i=0;i<13 && stop->next_map[i];++i) {
   char c=stop->next_map[i];
   if(c>='A' && c<='Z')c=(char)(c-'A'+'a');
-  if(!((c>='a' && c<='z') || (c>='0' && c<='9') || c=='_' || c=='-'))bad=1;
+  if(!((c>='a' && c<='z') || (c>='0' && c<='9') || c=='_' || c=='-' || (B64_SW && !i && c=='$')))bad=1;
   out[i]=c;
  }
  if(bad || !i || i>12)sys_error("trace: the game exits to map \"%.15s\", not a map name",stop->next_map);
@@ -223,6 +250,13 @@ void b64_play_boot(const b64_route_t *route)
  play.every=route->play && route->every;
  b64_game_loading(1);
  b64_game_boot();
+#if B64_SW
+ /* Shadow Warrior's game_init checks the bound tile set's tables (to
+  * tile 6143, sw-sim.md 5.2): tile set 0 bound here, after the tiles' boot
+  * (Main, 2026-12-06); b64_front_begin's and the map's own binds of the
+  * same set are then no-ops. */
+ if(b64_pack_present())b64_tiles_bind(0);
+#endif
  (void)b64_ui_section_load();   /* the message font (and the front end's look) */
  b64_msg_begin();
  game_init();
@@ -452,6 +486,11 @@ void b64_play_draw(uint32_t tick,void (*ui)(void),int game_2d)
  ++play.frames; play.last_us=stats.gpu.done_us; play.standins+=stats.standins; play.last=stats.gpu;
  if(play.online_count && !--play.online_count)
   log_printf("play: online start frames=%lu standins=%lu\n",(unsigned long)ONLINE_START_FRAMES,(unsigned long)(play.standins-play.online_base));
+#if B64_SW
+ play.tile_requests+=stats.tiles.requests; play.tile_bytes+=stats.tiles.request_bytes; play.tile_evictions+=stats.tiles.evictions;
+ if(stats.tiles.frame_bytes>play.working_max) { play.working_max=stats.tiles.frame_bytes; play.working_tick=tick; }
+ play.draw_sum_us+=stats.gpu.done_us;
+#endif
  play.sprites_held+=stats.held; play.vanished+=stats.vanished; play.vanished_anim+=stats.vanished_anim;
  play.short_views+=stats.short_views; play.short_frames+=stats.short_views!=0u;
  play.effects_dropped+=stats.effects_dropped; play.effects_frames+=stats.effects_dropped!=0;
@@ -543,14 +582,15 @@ void b64_play_carry(const game_stop_t *stop,const char *first,uint32_t tick)
  default: sys_error("trace: the game stopped with reason %ld after tick %lu",(long)stop->reason,(unsigned long)tick);
  }
 }
-void b64_trace_tick(const b64_route_t *route,uint32_t tick)
+int b64_trace_tick(const b64_route_t *route,uint32_t tick)
 {
- game_input_t input[GAME_PLAYERS_MAX]; game_stop_t stop; int32_t k;
+ game_input_t input[GAME_PLAYERS_MAX]; game_stop_t stop; int32_t k; int stopped=0;
  /* Player k: pad k (the route's port-k events in a scripted scene), or
-  * player k's input runs. */
+  * player k's input runs. Of two game ticks in one engine tick the second
+  * sees the pad as held (no press actions, sw-sim.md 2.3). */
  for(k=0;k<play.players;++k) {
   if(route->play && !route->runs) {
-   b64_input_t pad=route->pads ? (k ? route->inputs[k] : b64_eng_state()->input) : b64_input_read((unsigned)k);
+   b64_input_t pad=route->pads ? route->inputs[k] : b64_input_read((unsigned)k);
    b64_input_game(pad,play.held[k],&input[k]); play.held[k]=pad.buttons;
 #if B64_PC
    if(!route->pads)sys_pad_game((unsigned)k,&input[k]);
@@ -579,7 +619,7 @@ void b64_trace_tick(const b64_route_t *route,uint32_t tick)
   restart_mark();
  }
  b64_play_tick(input,play.players);
- if(b64_play_stop(&stop))b64_play_carry(&stop,route->map,tick);
+ if(b64_play_stop(&stop)) { b64_play_carry(&stop,route->map,tick); stopped=1; }
  /* The state hash costs about 128 ms a tick on the cart: a play scene may
   * log it on every Nth tick only (`hash every N`; 0: the last tick). A
   * frame-time scene logs it after the tick's frame, outside the loop it
@@ -593,9 +633,10 @@ void b64_trace_tick(const b64_route_t *route,uint32_t tick)
   log_printf("masks: queries=%lu misses=%lu read_bytes=%lu outside=%lu\n",(unsigned long)m.queries,(unsigned long)m.misses,
              (unsigned long)m.bytes,(unsigned long)build_texel_outside());
  }
- if(!route->play)return;
+ if(!route->play)return stopped;
  ++play.undrawn;
  if(route->shot)b64_scene_mark(B64_SCENE_DRAW);
+ return stopped;
 }
 void b64_trace_draw(const b64_route_t *route,uint32_t tick)
 {
@@ -632,6 +673,16 @@ void b64_trace_draw(const b64_route_t *route,uint32_t tick)
    b64_tile_stats_t ts;
    b64_tiles_stats(&ts);
    log_printf("play-res: absent_tiles=%lu\n",(unsigned long)ts.absent);
+#if B64_SW
+   /* the tile cache over every frame drawn (a start picture's frames
+    * included), the half-resolution set's measurements (n64-tiles.md 6) */
+   log_printf("play-tiles: frames=%lu standins=%lu requests=%lu request_bytes=%lu evictions=%lu working_max=%lu at_tick=%lu "
+              "resident=%lu arena=%lu layer_reads=%lu draw_mean_us=%lu\n",(unsigned long)play.frames,
+              (unsigned long)play.standins,(unsigned long)play.tile_requests,(unsigned long)play.tile_bytes,
+              (unsigned long)play.tile_evictions,(unsigned long)play.working_max,(unsigned long)play.working_tick,
+              (unsigned long)ts.resident_bytes,(unsigned long)ts.arena_bytes,(unsigned long)ts.layer_reads,
+              (unsigned long)(play.frames ? play.draw_sum_us/play.frames : 0u));
+#endif
   }
   {
    const b64_render_stats_t *w=&play.worst;

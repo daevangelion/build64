@@ -29,13 +29,20 @@ int tw_unit_run(int32_t pool);
  * Unbinds and frees the previous world. */
 enum { TW_MINLINES = 768 };
 extern int tw_discipline; /* BUILD_LISTS_TAIL unless a test sets it */
+extern int tw_variant;    /* BUILD_VARIANT_BLOOD unless a test sets it */
+extern uint32_t tw_sw_off; /* WORLD_SW_* rules taken away after build_set_variant (negative controls) */
 void tw_world_new(int32_t sectors, int32_t walls, int32_t sprites, int32_t pool, int32_t tiles, int32_t cliplines);
 /* Rebuild the lists after the caller filled sprite[0..sprites-1]. */
 void tw_world_rebind(int32_t sprites);
 
 /* A world snapshot of fixtures/api-harness (build-collision.md appendix A.1). */
 int tw_load_harness_world(const char *path);
-/* A world snapshot of fixtures/snap (oracle-fixtures.md section 5). */
+/* A world snapshot of fixtures/snap (oracle-fixtures.md section 5). With
+ * tw_snap_sw set, a Shadow Warrior snapshot (sw-oracle-fixtures.md 6,
+ * sw-sim.md 3.1): the free sprites' sector-family chain is the snapshot's
+ * headspritesect[MAXSECTORS], bound as the engine's "sector numsectors",
+ * and a free sprite's sectnum MAXSECTORS becomes numsectors. */
+extern int tw_snap_sw;
 int tw_load_snap(const char *path);
 
 /* The tiles of a directory of ART files (docs/formats/src-art.md), with the

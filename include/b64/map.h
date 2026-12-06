@@ -5,9 +5,13 @@
 /* A linked surface (room over room, build-render.md section 10): the floor
  * (`ceiling` 0) or ceiling (1) of `sector` is an opening into `target`,
  * seen by a camera displaced by (dx, dy, dz); or (`ceiling` B64_LINK_MIRROR)
- * wall `target` of `sector` is a mirror, displacement 0. The cook finds
- * them; the game will supply them when it moves the links. */
+ * wall `target` of `sector` is a mirror, displacement 0; or (`ceiling`
+ * B64_LINK_WINDOW, Shadow Warrior) wall `target` of `sector` shows the view
+ * from the camera displaced by (dx, dy, dz), not flipped, flooded from
+ * sector `pad`. The cook finds them; the game will supply them when it
+ * moves the links. */
 #define B64_LINK_MIRROR 2u
+#define B64_LINK_WINDOW 3u
 typedef struct { int16_t sector, target; uint16_t ceiling, pad; int32_t dx, dy, dz; } b64_link_t;
 /* Most corners of a floor polygon (n64-map.md section 1). */
 #define B64_MAP_POLY_MAX 10u
@@ -17,6 +21,11 @@ typedef struct { int16_t sector, target; uint16_t ceiling, pad; int32_t dx, dy, 
 typedef struct {
  uint32_t flags, tileset;
  int32_t visibility, parallaxtype, pskybits;
+ int32_t horizon_scale;     /* the sky's horizon scale, 16.16 (65536 = 1; build-render.md 4.2) */
+ /* 1 (format version 5, Shadow Warrior): floor and ceiling stat bits 7
+  * and 8 draw masked or translucent (build-render.md 3.2, sw-view.md 4.2);
+  * 0 (version 4, Blood): those floors draw opaque, as the M1 pictures. */
+ int32_t flatstat;
  int16_t pskyoff[16];
  int32_t startx, starty, startz, startang, startsect;
  /* Floors and ceilings: each sector's convex polygons, entries

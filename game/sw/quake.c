@@ -292,7 +292,7 @@ SetExpQuake(SHORT Weapon)
     return(0);
     }
 
-int
+UNIT_CODE(sobj) int
 SetGunQuake(SHORT SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -302,7 +302,7 @@ SetGunQuake(SHORT SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(sobj) int
 SetPlayerQuake(PLAYERp pp)
     {
     SpawnQuake(pp->cursectnum, pp->posx, pp->posy, pp->posz,  40, 8, 40000);
@@ -319,7 +319,7 @@ SetNuclearQuake(SHORT Weapon)
     return(0);
     }
 
-int
+UNIT_CODE(ai_sumo) int
 SetSumoQuake(SHORT SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -328,7 +328,7 @@ SetSumoQuake(SHORT SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_sumo) int
 SetSumoFartQuake(SHORT SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -340,14 +340,13 @@ SetSumoFartQuake(SHORT SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_quake_code[] = {
+static const saveable_code saveable_quake_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(CopyQuakeSpotToOn),
 	SAVE_CODE(DoQuakeMatch),
 	SAVE_CODE(ProcessQuakeOn),
 	SAVE_CODE(ProcessQuakeSpot),
 	SAVE_CODE(QuakeViewChange),
 	SAVE_CODE(SpawnQuake),
-	SAVE_CODE(SetQuake),
 	SAVE_CODE(SetExpQuake),
 	SAVE_CODE(SetGunQuake),
 	SAVE_CODE(SetPlayerQuake),
@@ -356,7 +355,7 @@ static saveable_code saveable_quake_code[] = {
 	SAVE_CODE(SetSumoFartQuake),
 };
 
-saveable_module saveable_quake = {
+const saveable_module saveable_quake SAVEABLE_RODATA = {
 	// code
 	saveable_quake_code,
 	SIZ(saveable_quake_code),

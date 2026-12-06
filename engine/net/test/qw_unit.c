@@ -133,7 +133,7 @@ static void messages(void)
  n=qw_cmd_write(msg,sizeof(msg),&c);
  CHECK(n>7u && n<80u && qw_cmd_read(msg,n,&d)==0);
  CHECK(d.ack==4321 && d.ack_bits==0x80000001u && d.flags==c.flags && d.rel_present && d.rel_seq==7 && d.rel_bytes==4 && d.tick==123456 && d.count==4);
- for(k=0;k<4u;++k)CHECK(!memcmp(&d.cmd[k],&c.cmd[k],sizeof(game_input_t)-3u) && d.cmd[k].weapon==c.cmd[k].weapon && d.angle[k]==c.angle[k]);
+ for(k=0;k<4u;++k)CHECK(!memcmp(&d.cmd[k],&c.cmd[k],offsetof(game_input_t,weapon)) && d.cmd[k].weapon==c.cmd[k].weapon && d.angle[k]==c.angle[k]);
  /* the wide redundancy (3.3): 12 usercmds; more is not written, and a count over 12 is malformed */
  c.count=B64_QW_CMDS_PER_MSG;
  for(k=4u;k<B64_QW_CMDS_PER_MSG;++k) { c.cmd[k]=c.cmd[k&3u]; c.cmd[k].turn+=(int32_t)k; c.angle[k]=k*12345u; }

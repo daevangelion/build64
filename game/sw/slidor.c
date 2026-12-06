@@ -497,7 +497,7 @@ int DoSlidorMoveWalls(short SpriteNum, int amt)
     return(0);
     }
 
-int DoSlidorInstantClose(short SpriteNum)
+UNIT_CODE(gspawn) int DoSlidorInstantClose(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
     short w, startwall;
@@ -691,9 +691,8 @@ int DoSlidor(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_slidor_code[] = {
+static const saveable_code saveable_slidor_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(ReverseSlidor),
-	SAVE_CODE(SlidorSwitch),
 	SAVE_CODE(SetSlidorActive),
 	SAVE_CODE(SetSlidorInactive),
 	SAVE_CODE(DoSlidorOperate),
@@ -701,12 +700,11 @@ static saveable_code saveable_slidor_code[] = {
 	SAVE_CODE(TestSlidorMatchActive),
 	SAVE_CODE(DoSlidorInterp),
 	SAVE_CODE(DoSlidorMoveWalls),
-	SAVE_CODE(DoSlidorInstantClose),
 	SAVE_CODE(DoSlidorMove),
 	SAVE_CODE(DoSlidor),
 };
 
-saveable_module saveable_slidor = {
+const saveable_module saveable_slidor SAVEABLE_RODATA = {
 	// code
 	saveable_slidor_code,
 	SIZ(saveable_slidor_code),

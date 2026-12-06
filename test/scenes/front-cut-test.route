@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: MIT
+# The front end's cutscenes (engine/ui/ui.c, b64/game.h game_cutscene,
+# docs/specs/sw-audio.md 7) with the synthetic test game and the driver
+# engine/ui/scene-frontcut.c (its front-end services and game_cutscene,
+# which starts B64V animations 0 and 1 with the spec's holds, and
+# game_cutscene_end, told once at each one's end). In order:
+# - boot: the intro (animation 0, 43 frames, 808/120 s) skipped by A at
+#   tick 150 (in place of the frame until then), then the title
+# - title, START, new game (one episode, one skill): e1m1 walked; the test
+#   game's exit after its game tick 200 names cutscene 1
+# - the last game picture fades to black (32 steps of 5/120 s), the serpent
+#   (animation 1, 70 frames, 1240/120 s) played whole, then the statistics
+#   screen; A continues to e1m2 (the test game restarts it at its tick 1)
+# Pictures of each step. The pack: the test game's Blood pack with the
+# front end's section plus the B64V section of an SW cart pack:
+#   python3 -m tools.cook.n64_pack --data $B64_WORK/data/blood --maps e1m1,e1m2 --game --ui --tiles all -o blood.pack
+#   python3 -m tools.cook.shadow.cart --cart sw --maps '$bullet' -o sw.pack   (in the cook venv)
+#   section 39 of sw.pack added to blood.pack (tools/restab/restab.py parse, section, build)
+# Run: B64_TEST=1 B64_GAME=test B64_SCENE_TEST_SOURCES=engine/ui/scene-frontcut.c
+#   B64_PACK=<that pack> test/run/scene.sh --host -j 1 test/scenes/front-cut-test.route
+scene front-cut-test
+start boot
+map e1m1
+ticks 860
+seed 0
+game test front
+observe pools
+observe log '^cut: end anim=0 frames=3[0-9]/43 [^\n]* skipped=1 late=0 [\s\S]*^frontcut: game_cutscene_end\(0\) frames=3[0-9] [\s\S]*^ui: cutscene 0 over, title next[\s\S]*^ui: level end map e1m1 [\s\S]*^ui: fade step=1 [\s\S]*^ui: fade step=32 alpha=255 [\s\S]*^frontcut: game_cutscene\(1\) frames=70 [\s\S]*^cut: end anim=1 frames=70/70 [^\n]* skipped=0 late=0 [\s\S]*^frontcut: game_cutscene_end\(1\) frames=70 [\s\S]*^ui: cutscene 1 over, statistics next'
+at 150 pad 0x8000 0 0
+at 152 pad 0x0000 0 0
+at 220 pad 0x1000 0 0
+at 222 pad 0x0000 0 0
+at 228 pad 0x8000 0 0
+at 230 pad 0x0000 0 0
+at 236 pad 0x8000 0 0
+at 238 pad 0x0000 0 0
+at 244 pad 0x8000 0 0
+at 246 pad 0x0000 0 0
+at 260 pad 0x0000 0 60
+at 820 pad 0x8000 0 0
+at 822 pad 0x0000 0 0
+at 2 shot intro-first
+at 100 shot intro-mid
+at 148 shot intro-before-skip
+at 210 shot title
+at 300 shot play
+at 444 shot stop
+at 454 shot fade-8
+at 464 shot fade-16
+at 474 shot fade-24
+at 484 shot fade-black
+at 485 shot serpent-first
+at 600 shot serpent-mid
+at 790 shot serpent-last
+at 800 shot stats
+at 850 shot continued

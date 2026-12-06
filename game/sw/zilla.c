@@ -640,7 +640,7 @@ ACTOR_ACTION_SET ZillaActionSet =
   NULL
   };
 
-int
+UNIT_CODE(ai_zilla) int
 SetupZilla(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -678,7 +678,7 @@ SetupZilla(short SpriteNum)
     return(0);
 }
 
-int NullZilla(short SpriteNum)
+UNIT_CODE(ai_zilla) int NullZilla(short SpriteNum)
 {
     USERp u = User[SpriteNum];
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -710,12 +710,12 @@ int NullZilla(short SpriteNum)
     return(0);
 }
 
-int DoZillaMove(short SpriteNum)
+UNIT_CODE(ai_zilla) int DoZillaMove(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
     short choose;
-    static int handle;
+    static int handle = -1;
 
     //if (TEST(u->Flags,SPR_SLIDING))
        //DoActorSlide(SpriteNum);
@@ -725,16 +725,16 @@ int DoZillaMove(short SpriteNum)
         {
         choose = STD_RANDOM_RANGE(1000);
         if (choose > 990)
-            handle = PlaySound(DIGI_Z16004,&sp->x,&sp->y,&sp->z,v3df_none);
+            PlaySoundGate(&handle, DIGI_Z16004,&sp->x,&sp->y,&sp->z,v3df_none);
         else
         if (choose > 985)
-            handle = PlaySound(DIGI_Z16004,&sp->x,&sp->y,&sp->z,v3df_none);
+            PlaySoundGate(&handle, DIGI_Z16004,&sp->x,&sp->y,&sp->z,v3df_none);
         else
         if (choose > 980)
-            handle = PlaySound(DIGI_Z16004,&sp->x,&sp->y,&sp->z,v3df_none);
+            PlaySoundGate(&handle, DIGI_Z16004,&sp->x,&sp->y,&sp->z,v3df_none);
         else
         if (choose > 975)
-            handle = PlaySound(DIGI_Z16004,&sp->x,&sp->y,&sp->z,v3df_none);
+            PlaySoundGate(&handle, DIGI_Z16004,&sp->x,&sp->y,&sp->z,v3df_none);
         }
 
 
@@ -753,7 +753,7 @@ int DoZillaMove(short SpriteNum)
     return(0);
 }
 
-int DoZillaStomp(short SpriteNum)
+UNIT_CODE(ai_zilla) int DoZillaStomp(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
 
@@ -764,7 +764,7 @@ int DoZillaStomp(short SpriteNum)
 
 extern int SpawnGrenadeExp(SHORT Weapon);
 
-int DoZillaDeathMelt(short SpriteNum)
+UNIT_CODE(ai_zilla) int DoZillaDeathMelt(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -798,7 +798,7 @@ int DoZillaDeathMelt(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_zilla_code[] = {
+static const saveable_code saveable_zilla_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupZilla),
 	SAVE_CODE(NullZilla),
 	SAVE_CODE(DoZillaMove),
@@ -806,14 +806,7 @@ static saveable_code saveable_zilla_code[] = {
 	SAVE_CODE(DoZillaDeathMelt),
 };
 
-static saveable_data saveable_zilla_data[] = {
-	SAVE_DATA(ZillaBattle),
-	SAVE_DATA(ZillaOffense),
-	SAVE_DATA(ZillaBroadcast),
-	SAVE_DATA(ZillaSurprised),
-	SAVE_DATA(ZillaEvasive),
-	SAVE_DATA(ZillaLostTarget),
-	SAVE_DATA(ZillaCloseRange),
+static const saveable_data saveable_zilla_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(ZillaPersonality),
 
@@ -839,7 +832,7 @@ static saveable_data saveable_zilla_data[] = {
 	SAVE_DATA(ZillaActionSet),
 };
 
-saveable_module saveable_zilla = {
+const saveable_module saveable_zilla SAVEABLE_RODATA = {
 	// code
 	saveable_zilla_code,
 	SIZ(saveable_zilla_code),

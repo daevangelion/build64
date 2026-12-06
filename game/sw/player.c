@@ -32,6 +32,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "names2.h"
 #include "panel.h"
 #include "game.h"
+#include "swentry.h"
 #include "tags.h"
 #include "player.h"
 #include "lists.h"
@@ -79,7 +80,7 @@ extern unsigned char palette_data[256][3];      // Global palette array
 #define PLAYER_MIN_HEIGHT (Z(20))
 #define PLAYER_CRAWL_WADE_DEPTH (30)
 
-USER puser[MAX_SW_PLAYERS_REG];
+USER puser[SW_PLAYER_SLOTS];
 
 //SHORT gNet.MultiGameType = MULTI_GAME_NONE;
 BOOL NightVision = FALSE;
@@ -145,7 +146,7 @@ extern BOOL DebugOperate;
 
 int dimensionmode, zoom;
 
-PLAYER Player[MAX_SW_PLAYERS_REG + 1];
+PLAYERp Player; // b64: SW_PLAYER_SLOTS records in the game state row (swmem.c)
 
 //short snum = 0;
 
@@ -1291,7 +1292,21 @@ DoPickTarget(SPRITEp sp, WORD max_delta_ang, BOOL skip_targets)
         }
 
     if (TargetSortCount > 1)
-        qsort(&TargetSort,TargetSortCount,sizeof(TARGET_SORT),(int(*)(const void*,const void*))CompareTarget);
+        {
+        // b64: the C library's qsort is not linked on the cart (PORT.md 4); a
+        // stable sort keeps equal weights in the oracle's order (glibc's qsort
+        // is a merge sort)
+        unsigned n, k;
+        TARGET_SORT cur;
+
+        for (n = 1; n < TargetSortCount; n++)
+            {
+            cur = TargetSort[n];
+            for (k = n; k > 0 && CompareTarget(&TargetSort[k - 1], &cur) > 0; k--)
+                TargetSort[k] = TargetSort[k - 1];
+            TargetSort[k] = cur;
+            }
+        }
 
     return(TargetSort[0].sprite_num);
 }
@@ -1624,7 +1639,7 @@ DoPlayerTurn(PLAYERp pp)
         }
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerTurnBoat(PLAYERp pp)
     {
     int angvel;
@@ -1655,7 +1670,7 @@ DoPlayerTurnBoat(PLAYERp pp)
         }
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerTurnTank(PLAYERp pp, int z, int floor_dist)
     {
     int angvel;
@@ -1688,7 +1703,7 @@ DoPlayerTurnTank(PLAYERp pp, int z, int floor_dist)
         }
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerTurnTankRect(PLAYERp pp, int *x, int *y, int *ox, int *oy)
     {
     int angvel;
@@ -1721,7 +1736,7 @@ DoPlayerTurnTankRect(PLAYERp pp, int *x, int *y, int *ox, int *oy)
         }
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerTurnTurret(PLAYERp pp)
     {
     int angvel;
@@ -2780,7 +2795,7 @@ DoPlayerSectorUpdatePostMove(PLAYERp pp)
 
     }
 
-VOID PlaySOsound(short sectnum, short sound_num)
+UNIT_CODE(sobj) VOID PlaySOsound(short sectnum, short sound_num)
     {
     short i,nexti;
 
@@ -2807,7 +2822,7 @@ VOID StopSOsound(short sectnum)
         }
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerMoveBoat(PLAYERp pp)
     {
     int z;
@@ -3040,7 +3055,7 @@ SetupDriveCrush(PLAYERp pp, int *x, int *y)
     y[3] = pp->posy + radius;
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DriveCrush(PLAYERp pp, int *x, int *y)
     {
     int testpointinquad(int x, int y, int *qx, int *qy);
@@ -3196,7 +3211,7 @@ DriveCrush(PLAYERp pp, int *x, int *y)
         }
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerMoveTank(PLAYERp pp)
     {
     int z;
@@ -3409,7 +3424,7 @@ DoPlayerMoveTank(PLAYERp pp)
     DoTankTreads(pp);
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerMoveTurret(PLAYERp pp)
     {
     PLAYER_RUN_LOCK(pp);
@@ -3730,6 +3745,9 @@ DoPlayerFall(PLAYERp pp)
                    PlaySound(DIGI_HITGROUND, &pp->posx, &pp->posy, &pp->posz, v3df_follow|v3df_dontpan);
                 }
 
+            // b64: the sound layer stops the fall scream (R2); the original's
+            // test below never holds with no voice (R1)
+            PlayerVoiceStop(pp, DIGI_FALLSCREAM);
             if(handle && FX_SoundActive(handle))
                 {
                 // My sound code will detect the sound has stopped and clean up
@@ -5020,8 +5038,6 @@ DoPlayerWarpToSurface(PLAYERp pp)
 VOID
 DoPlayerDivePalette(PLAYERp pp)
     {
-    extern char DefaultPalette[];
-
     if (pp != Player + screenpeek) return;
 
     if ((pp->DeathType == PLAYER_DEATH_DROWN || TEST((Player+screenpeek)->Flags, PF_DIVING)) && !TEST(pp->Flags, PF_DIVING_IN_LAVA))
@@ -5033,7 +5049,7 @@ DoPlayerDivePalette(PLAYERp pp)
         if(pp->StartColor == 210)
             {
             memcpy(pp->temp_pal, palette_data, sizeof(palette_data));
-            memcpy(palookup[PALETTE_DEFAULT], DefaultPalette, 256 * 32);
+            // b64: the PC put its default palette lookup back (colormap.c)
 #if USE_POLYMOST && USE_OPENGL
             if (getrendermode() >= 3)
                 {
@@ -5155,6 +5171,7 @@ DoPlayerStopDiveNoWarp(PLAYERp pp)
 
     if (!NoMeters) SetRedrawScreen(pp);
 
+    PlayerVoiceStop(pp, -1);    // b64: leaving water stops his voice (sound layer, R2)
     if(pp->TalkVocHandle && FX_SoundActive(pp->TalkVocHandle))
         {
         FX_StopSound(pp->TalkVocHandle);
@@ -5189,6 +5206,7 @@ DoPlayerStopDive(PLAYERp pp)
 
     if (!NoMeters) SetRedrawScreen(pp);
 
+    PlayerVoiceStop(pp, -1);    // b64: leaving water stops his voice (sound layer, R2)
     if(pp->TalkVocHandle && FX_SoundActive(pp->TalkVocHandle))
         {
         FX_StopSound(pp->TalkVocHandle);
@@ -5587,7 +5605,7 @@ DoPlayerWade(PLAYERp pp)
                 if (TEST(sector[pp->cursectnum].extra, SECTFX_OPERATIONAL))
                     {
                     FLAG_KEY_RELEASE(pp, SK_OPERATE);
-                    DoPlayerBeginOperate(pp);
+                    SW_ENTRY(DoPlayerBeginOperate)(pp);
                     pp->bob_amt = 0;
                     pp->bob_ndx = 0;
                     return;
@@ -5722,7 +5740,7 @@ DoPlayerWade(PLAYERp pp)
     }
 
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerBeginOperateBoat(PLAYERp pp)
     {
     USERp u = User[pp->PlayerSprite];
@@ -5742,7 +5760,7 @@ DoPlayerBeginOperateBoat(PLAYERp pp)
     NewStateGroup(pp->PlayerSprite, u->ActorActionSet->Run);
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerBeginOperateTank(PLAYERp pp)
     {
     USERp u = User[pp->PlayerSprite];
@@ -5762,7 +5780,7 @@ DoPlayerBeginOperateTank(PLAYERp pp)
     NewStateGroup(pp->PlayerSprite, u->ActorActionSet->Stand);
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerBeginOperateTurret(PLAYERp pp)
     {
     USERp u = User[pp->PlayerSprite];
@@ -5782,7 +5800,7 @@ DoPlayerBeginOperateTurret(PLAYERp pp)
     NewStateGroup(pp->PlayerSprite, u->ActorActionSet->Stand);
     }
 
-VOID FindMainSector(SECTOR_OBJECTp sop)
+UNIT_CODE(gspawn) VOID FindMainSector(SECTOR_OBJECTp sop)
     {
     // find the main sector - only do this once for each sector object
     if (sop->op_main_sector < 0)
@@ -5838,7 +5856,7 @@ VOID DoPlayerOperateMatch(PLAYERp pp, BOOL starting)
         }
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerBeginOperate(PLAYERp pp)
     {
     SECTOR_OBJECTp PlayerOnObject(short sectnum_match);
@@ -5937,7 +5955,7 @@ DoPlayerBeginOperate(PLAYERp pp)
 
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerBeginRemoteOperate(PLAYERp pp, SECTOR_OBJECTp sop)
     {
     SECTOR_OBJECTp PlayerOnObject(short sectnum_match);
@@ -6028,7 +6046,7 @@ DoPlayerBeginRemoteOperate(PLAYERp pp, SECTOR_OBJECTp sop)
     PlayerRemoteReset(pp, save_sectnum);
     }
 
-void PlayerToRemote(PLAYERp pp)
+UNIT_CODE(sobj) void PlayerToRemote(PLAYERp pp)
     {
     pp->remote.cursectnum = pp->cursectnum;
     pp->remote.lastcursectnum = pp->lastcursectnum;
@@ -6045,7 +6063,7 @@ void PlayerToRemote(PLAYERp pp)
     pp->remote.slide_yvect = pp->slide_yvect;
     }
 
-void RemoteToPlayer(PLAYERp pp)
+UNIT_CODE(sobj) void RemoteToPlayer(PLAYERp pp)
     {
     pp->cursectnum = pp->remote.cursectnum;
     pp->lastcursectnum = pp->remote.lastcursectnum;
@@ -6062,7 +6080,7 @@ void RemoteToPlayer(PLAYERp pp)
     pp->slide_yvect = pp->remote.slide_yvect;
     }
 
-void PlayerRemoteReset(PLAYERp pp, short sectnum)
+UNIT_CODE(sobj) void PlayerRemoteReset(PLAYERp pp, short sectnum)
     {
     pp->cursectnum = pp->lastcursectnum = sectnum;
 
@@ -6075,7 +6093,7 @@ void PlayerRemoteReset(PLAYERp pp, short sectnum)
     UpdatePlayerSprite(pp);
     }
 
-void PlayerRemoteInit(PLAYERp pp)
+UNIT_CODE(sobj) void PlayerRemoteInit(PLAYERp pp)
     {
     pp->remote.xvect        = 0;
     pp->remote.yvect        = 0;
@@ -6113,7 +6131,7 @@ DoPlayerStopOperate(PLAYERp pp)
     DoPlayerBeginRun(pp);
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerOperateTurret(PLAYERp pp)
     {
     short save_sectnum;
@@ -6153,7 +6171,7 @@ DoPlayerOperateTurret(PLAYERp pp)
     }
 
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerOperateBoat(PLAYERp pp)
     {
     short save_sectnum;
@@ -6192,7 +6210,7 @@ DoPlayerOperateBoat(PLAYERp pp)
         }
     }
 
-VOID
+UNIT_CODE(sobj) VOID
 DoPlayerOperateTank(PLAYERp pp)
     {
     short save_sectnum;
@@ -6336,7 +6354,7 @@ char *SuicideNote[MAX_SUICIDE] = {
     "did everyone a favor and offed himself."
     };
 
-char *KilledPlayerMessage(PLAYERp pp, PLAYERp killer)
+UNIT_CODE(mp) char *KilledPlayerMessage(PLAYERp pp, PLAYERp killer)
     {
     #define MAX_KILL_NOTES 16
     short rnd = STD_RANDOM_RANGE(MAX_KILL_NOTES);
@@ -6420,7 +6438,7 @@ DoPlayerDeathMessage(PLAYERp pp, PLAYERp killer)
     // I am being killed
     if (killer == Player + myconnectindex)
         {
-        sprintf(ds,"%s",KilledPlayerMessage(pp,killer));
+        sprintf(ds,"%s",SW_ENTRY(KilledPlayerMessage)(pp,killer));
         SEND_OK = TRUE;
         }
 
@@ -6445,9 +6463,7 @@ DoPlayerBeginDie(PLAYERp pp)
     VOID KillAllPanelInv(PLAYERp pp);
     VOID DoPlayerDeathDrown(PLAYERp pp);
     VOID pWeaponForceRest(PLAYERp pp);
-    short bak;
     int choosesnd = 0;
-    extern short GlobInfoStringTime;
     extern short QuickLoadNum;
 
     USERp u = User[pp->PlayerSprite];
@@ -6474,6 +6490,7 @@ DoPlayerBeginDie(PLAYERp pp)
         return;
 
     // Override any previous talking, death scream has precedance
+    PlayerVoiceStop(pp, -1);    // b64: the sound layer's voice (R2)
     if (pp->PlayerTalking)
         {
         if (FX_SoundActive(pp->TalkVocHandle))
@@ -6495,10 +6512,9 @@ DoPlayerBeginDie(PLAYERp pp)
         }
     else
         {
-        bak = GlobInfoStringTime;
-        GlobInfoStringTime = 999;
-        PutStringInfo(pp, "Press SPACE to restart");
-        GlobInfoStringTime = bak;
+        // b64: the cart's control (docs/controls.md: B is use, the original's
+        // space bar here) on the engine's message line, as Blood's messages
+        eng_msg_to((int32_t)(pp - Player), "Press B to restart", 0, 0);
         }
 
     FLAG_KEY_RELEASE(pp, SK_SPACE_BAR);
@@ -7399,7 +7415,7 @@ DoPlayerRun(PLAYERp pp)
                     if (TEST(sector[pp->cursectnum].extra, SECTFX_OPERATIONAL))
                         {
                         FLAG_KEY_RELEASE(pp, SK_OPERATE);
-                        DoPlayerBeginOperate(pp);
+                        SW_ENTRY(DoPlayerBeginOperate)(pp);
                         return;
                         }
                     else
@@ -7413,7 +7429,7 @@ DoPlayerRun(PLAYERp pp)
                             pp->remote_sprite = sp;
                             FLAG_KEY_RELEASE(pp, SK_OPERATE);
                             ASSERT(pp->remote_sprite);
-                            DoPlayerBeginRemoteOperate(pp, &SectorObject[SP_TAG7(pp->remote_sprite)]);
+                            SW_ENTRY(DoPlayerBeginRemoteOperate)(pp, &SectorObject[SP_TAG7(pp->remote_sprite)]);
                             return;
                             }
                         }
@@ -7809,7 +7825,7 @@ VOID MultiPlayLimits(VOID)
         }
     }
 
-void PauseMultiPlay(void)
+UNIT_CODE(mp) void PauseMultiPlay(void)
     {
     static BOOL SavePrediction;
     PLAYERp pp;
@@ -7909,6 +7925,7 @@ domovethings(VOID)
 
     //RTS_Keys();
 
+#ifdef SW_PC_FRONTEND /* b64: demos are not ported (PORT.md 3.3) */
     // recording is done here
     if (DemoRecording)
         {
@@ -7938,6 +7955,7 @@ domovethings(VOID)
                 }
             }
         }
+#endif
 
     totalsynctics += synctics;
 
@@ -7967,7 +7985,7 @@ domovethings(VOID)
 
     // check for pause of multi-play game
     if (CommEnabled)
-        PauseMultiPlay();
+        SW_ENTRY(PauseMultiPlay)();
 
     TRAVERSE_CONNECT(pnum)
         {
@@ -8063,7 +8081,9 @@ domovethings(VOID)
     if(MoveSkip8 == 0)      // 8=5x 4=10x, 2=20x, 0=40x per second
         DoUpdateSounds3D();
 
+#ifdef SW_PC_NET /* b64: the PC's network prediction (no network code in the game, PORT.md 3.14) */
     CorrectPrediction(movefifoplc - 1);
+#endif
 
     if (FinishTimer)
         {
@@ -8083,7 +8103,7 @@ domovethings(VOID)
 
 extern unsigned char palette_data[256][3];      // Global palette array
 
-VOID
+UNIT_CODE(gstart) VOID
 InitAllPlayers(VOID)
     {
     PLAYERp pp;
@@ -8097,7 +8117,7 @@ InitAllPlayers(VOID)
     pfirst->horiz = pfirst->horizbase = 100;
 
     // Initialize all [MAX_SW_PLAYERS] arrays here!
-    for (pp = Player; pp < &Player[MAX_SW_PLAYERS]; pp++)
+    for (pp = Player; pp < &Player[SW_PLAYER_SLOTS]; pp++)
         {
         pp->posx = pp->oposx = pfirst->posx;
         pp->posy = pp->oposy = pfirst->posy;
@@ -8149,7 +8169,7 @@ InitAllPlayers(VOID)
         }
     }
 
-int SearchSpawnPosition(PLAYERp pp)
+UNIT_CODE(mp) int SearchSpawnPosition(PLAYERp pp)
     {
     PLAYERp opp; // other player
     SPRITEp sp;
@@ -8226,7 +8246,7 @@ PlayerSpawnPosition(PLAYERp pp)
             // start from random position after death
             if (TEST(pp->Flags, PF_DEAD))
                 {
-                pos_num = SearchSpawnPosition(pp);
+                pos_num = SW_ENTRY(SearchSpawnPosition)(pp);
                 }
 
             spawn_sprite = headspritestat[STAT_MULTI_START + pos_num];
@@ -8267,7 +8287,7 @@ PlayerSpawnPosition(PLAYERp pp)
     }
 
 
-VOID
+UNIT_CODE(gstart) VOID
 InitMultiPlayerInfo(VOID)
     {
     PLAYERp pp;
@@ -8382,7 +8402,7 @@ VOID CheckFootPrints(PLAYERp pp)
 
 #include "saveable.h"
 
-static saveable_code saveable_player_code[] = {
+static const saveable_code saveable_player_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(DoPlayerSlide),
 	//SAVE_CODE(DoPlayerBeginSwim),
 	//SAVE_CODE(DoPlayerSwim),
@@ -8421,14 +8441,11 @@ static saveable_code saveable_player_code[] = {
 	SAVE_CODE(DoPlayerCurrent),
 };
 
-static saveable_data saveable_player_data[] = {
-	SAVE_DATA(Player),
+static const saveable_data saveable_player_data[] SAVEABLE_RODATA = {
 	SAVE_DATA(s_PlayerNinjaRun),
 	SAVE_DATA(sg_PlayerNinjaRun),
 	SAVE_DATA(s_PlayerNinjaStand),
 	SAVE_DATA(sg_PlayerNinjaStand),
-	SAVE_DATA(s_PlayerNinjaThrow),
-	SAVE_DATA(sg_PlayerNinjaThrow),
 	SAVE_DATA(s_PlayerNinjaJump),
 	SAVE_DATA(sg_PlayerNinjaJump),
 	SAVE_DATA(s_PlayerNinjaFall),
@@ -8455,7 +8472,7 @@ static saveable_data saveable_player_data[] = {
 	SAVE_DATA(sg_PlayerNinjaFly),
 };
 
-saveable_module saveable_player = {
+const saveable_module saveable_player SAVEABLE_RODATA = {
 	// code
 	saveable_player_code,
 	SIZ(saveable_player_code),

@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+# The half-resolution tile set against the full one (docs/formats/
+# n64-tiles.md 6): $YAMATO (the fight-heaviest map, docs/specs/sw-save.md
+# 6.3) walked and fought by a scripted pad in god mode, one frame per tick
+# (frame times comparable), pictures at fixed ticks. Run on ares without
+# the Expansion Pak (the stock pool table, the half set) and with it (the
+# Pak table, the full set) on an sw cart pack; the `play-tiles:` line holds
+# the tile cache's counts.
+scene sw-half-yamato
+start boot
+map $yamato
+ticks 450
+seed 0
+game sw play
+session 2 god
+render every-tick
+hash every 0
+observe pools
+at 0 pad 0x0000 0 60
+at 60 pad 0x2000 60 40
+at 100 pad 0x2000 0 60
+at 160 pad 0x0000 -80 0
+at 190 pad 0x2000 0 60
+at 260 pad 0x2000 80 30
+at 300 pad 0x0000 0 60
+at 380 pad 0x2000 -60 40
+at 60 shot t60
+at 150 shot t150
+at 240 shot t240
+at 330 shot t330
+at 440 shot t440

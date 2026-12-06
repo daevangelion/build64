@@ -29,11 +29,13 @@ decode in place when it is stored compressed (section 4).
 | 3 | TEXL tile texel store | by piece, on demand (tile cache) | as used | `n64-tiles.md` 2 |
 | 4 | MAPS map directory | map load | compressed | below |
 | 5..8 | sound: SFXT, SFXB, MUSD, MUSB (`n64_pack.py --sound`) | streamed by engine/snd (`audio` row) | as used | engine/snd, `tools/cook/n64_snd.py`, `n64_music.py` |
-| 16 + 2t | TDIR tile directory of tile set t (0 Blood, 1 Cryptic Passage) | map load, resident | compressed | `n64-tiles.md` 1 |
+| 12 + 2t | TDIR of tile set t's half-resolution set (Shadow Warrior carts, `tools/cook/shadow/cart.py`; `--no-half` leaves it out) | map load, resident, in place of 16 + 2t on a console without an Expansion Pak | compressed | `n64-tiles.md` 6 |
+| 16 + 2t | TDIR tile directory of tile set t (0 Blood, 1 Cryptic Passage) | map load, resident; with a half-resolution set bound, 8-byte entries by byte range for the 2D layer | compressed; as used in a pack with section 12 + 2t | `n64-tiles.md` 1 |
 | 17 + 2t | TMET tile sizes and animation words of tile set t | map load, resident | compressed | `n64-tiles.md` 4 |
 | 20 + 2t | MDIR texel mask directory of tile set t (always, both sets) | map load, `map` row | compressed | `n64-masks.md` |
 | 21 | MBIT texel mask bitmaps of both tile sets | 64-byte blocks on a texel query miss | as used | `n64-masks.md` |
 | 24 | B64M voxel model impostors and `voxel.dat`'s tile-to-model table (always; `n64_pack.py --no-models` leaves it out) | boot, resident (`tiles` row) | compressed | `n64-models.md` |
+| 25 | B64M of the half-resolution set (with section 12) | boot, resident, in place of 24 on a console without an Expansion Pak | compressed | `n64-tiles.md` 6 |
 | 32..35 | B64G game resources: SEQ, QAVSIM, COSINE, SURFACE (`n64_pack.py --game`) | boot, before `game_init`, resident (`gameres` row) | compressed | `n64-game.md` |
 | 36 | B64G game resource QAV (`--game`) | directory at boot (`gameres` row); bodies by byte range on request | as used | `n64-game.md` |
 | 37 | B64G game resource INI (`--game`) | boot, resident (`gameres` row) | compressed | `n64-game.md` |
@@ -354,3 +356,22 @@ e1m1 70,432). Per cart of the two-cart set: E1-E4, BloodBath and DM1-3
 (45 maps) 6,765,200 bytes; Post Mortem and Cryptic Passage (23 maps)
 5,289,568 bytes. The whole campaign pack with every map's lists is
 63,221,120 bytes and ends at 65,318,272 of the 67,108,864-byte cart.
+
+**Shadow Warrior** (D28; `tools/cook/shadow/cart.py --lists`): the same
+sections, bake and layout. Which sectors: rule S (`specs/sw-static.md` 2,
+`tools/cook/shadow/static.py`) on the cooked map (after the group shift
+of `sw-cook.md` 2), written in rule B's two bits as `sw-data.md` 8 rules:
+bit 0 = listed, bit 1 = heights-still (`n64_lists.py --ruleb-header OUT
+--sw CART`, `BAKE_SW=CART` in place of `BAKE_MAPS`). Its output equals the
+fixtures' (`$B64_WORK/fixtures/sw/static/*/*.rule`) on all 76 map files,
+every bit and clause (`python3 -m tools.cook.shadow.static check`; with
+`--drop` any one clause the check fails). The bake links no game
+(`B64_GAME=`): the engine loads the cooked map itself, as a map scene
+does, from the cart's pack before its audio sections are added. The
+world is then the cooked map, not the one the game starts; the game's map
+start changes the pictures of a few listed sectors (openings, mirrors),
+whose lists the key check drops (`sizing-sw.md` 2). Measured (SwCook5,
+2026-12-06): Shadow Warrior, Twin Dragon and Wanton Destruction lists
+6,315, 10,949 and 9,398 sectors (rule S lists 6,374, 11,010 and 9,475;
+the bake refuses 59, 61 and 77), sections 4,504,768, 7,116,944 and
+6,055,136 bytes.

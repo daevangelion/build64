@@ -813,7 +813,7 @@ ACTOR_ACTION_SET RipperBrownActionSet =
     NULL
     };
 
-int
+UNIT_CODE(ai_ripper) int
 SetupRipper(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -934,7 +934,7 @@ PickJumpMaxSpeed(short SpriteNum, short max_speed)
 // HANGING - Jumping/Falling/Stationary
 //
 
-int
+UNIT_CODE(ai_ripper) int
 InitRipperHang(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -998,7 +998,7 @@ InitRipperHang(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_ripper) int
 DoRipperHang(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1012,7 +1012,7 @@ DoRipperHang(short SpriteNum)
     return(0);
     }
 
-int
+UNIT_CODE(ai_ripper) int
 DoRipperMoveHang(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1052,7 +1052,7 @@ DoRipperMoveHang(short SpriteNum)
     }
 
 
-int
+UNIT_CODE(ai_ripper) int
 DoRipperHangJF(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1083,7 +1083,7 @@ DoRipperHangJF(short SpriteNum)
 // JUMP ATTACK
 //
 
-int
+UNIT_CODE(ai_ripper) int
 DoRipperBeginJumpAttack(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1121,7 +1121,7 @@ DoRipperBeginJumpAttack(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_ripper) int
 DoRipperMoveJump(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1150,7 +1150,7 @@ DoRipperMoveJump(short SpriteNum)
 // STD MOVEMENT
 //
 
-int
+UNIT_CODE(ai_ripper) int
 DoRipperQuickJump(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1175,7 +1175,7 @@ DoRipperQuickJump(short SpriteNum)
     }
 
 
-int
+UNIT_CODE(ai_ripper) int
 NullRipper(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1189,7 +1189,7 @@ NullRipper(short SpriteNum)
     }
 
 
-int DoRipperPain(short SpriteNum)
+UNIT_CODE(ai_ripper) int DoRipperPain(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -1201,7 +1201,7 @@ int DoRipperPain(short SpriteNum)
 }
 
 
-int DoRipperRipHeart(short SpriteNum)
+UNIT_CODE(ai_ripper) int DoRipperRipHeart(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -1216,7 +1216,7 @@ int DoRipperRipHeart(short SpriteNum)
     return(0);
     }
 
-int DoRipperStandHeart(short SpriteNum)
+UNIT_CODE(ai_ripper) int DoRipperStandHeart(short SpriteNum)
     {
     USERp u = User[SpriteNum];
 
@@ -1278,7 +1278,7 @@ void RipperHatch(short Weapon)
         }
     }
 
-int
+UNIT_CODE(ai_ripper) int
 DoRipperMove(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -1320,7 +1320,7 @@ DoRipperMove(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_ripper_code[] = {
+static const saveable_code saveable_ripper_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupRipper),
 	SAVE_CODE(GetJumpHeight),
 	SAVE_CODE(PickJumpSpeed),
@@ -1339,18 +1339,10 @@ static saveable_code saveable_ripper_code[] = {
 	SAVE_CODE(DoRipperPain),
 	SAVE_CODE(DoRipperRipHeart),
 	SAVE_CODE(DoRipperStandHeart),
-	SAVE_CODE(RipperHatch),
 	SAVE_CODE(DoRipperMove),
 };
 
-static saveable_data saveable_ripper_data[] = {
-	SAVE_DATA(RipperBattle),
-	SAVE_DATA(RipperOffense),
-	SAVE_DATA(RipperBroadcast),
-	SAVE_DATA(RipperSurprised),
-	SAVE_DATA(RipperEvasive),
-	SAVE_DATA(RipperLostTarget),
-	SAVE_DATA(RipperCloseRange),
+static const saveable_data saveable_ripper_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(RipperPersonality),
 
@@ -1393,7 +1385,7 @@ static saveable_data saveable_ripper_data[] = {
 	SAVE_DATA(RipperBrownActionSet),
 };
 
-saveable_module saveable_ripper = {
+const saveable_module saveable_ripper SAVEABLE_RODATA = {
 	// code
 	saveable_ripper_code,
 	SIZ(saveable_ripper_code),

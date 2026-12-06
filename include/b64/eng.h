@@ -29,9 +29,24 @@ enum {
  ENG_RES_QAV,     /* a weapon animation's whole source file by resource id;
                      not resident: eng_res gives NULL, read it with eng_res_read */
  ENG_RES_INI,     /* id 0: blood.ini, id 1: cryptic/CRYPTIC.INI, the text as stored */
+ /* 6 and 7 are no game resource types (their section ids 38 and 39 hold
+  * the UI section and the cutscenes, docs/formats/n64-pack.md 2). */
+ ENG_RES_PALETTE = 8, /* id 0: the 768-byte base palette (6-bit R, G, B per index) as stored */
+ ENG_RES_PLOCK,   /* id 0: the parental-lock tile pairs (u16 tile, u16 replacement), big endian */
+ ENG_RES_EDITION, /* id 0: the edition word eng_edition gives (u32 big endian) */
  ENG_RES_COUNT
 };
 const void *eng_res(uint32_t type, int32_t id, uint32_t *bytes);
+/* The edition the pack was cooked for (its ENG_RES_EDITION word): 0 for a
+ * single-edition game; Shadow Warrior 0 Shadow Warrior, 1 Twin Dragon,
+ * 2 Wanton Destruction, 3 Shadow Warrior shareware. From game_init on. */
+int32_t eng_edition(void);
+/* Inside game_view, game_view_sprites and game_draw_2d: the drawn frame's
+ * fraction of a game tick past the last game tick run, 16.16, 0..65535
+ * (docs/specs/sw-sim.md 1.4). After engine tick n of the frame loop's
+ * clock: floor(65536 x (tick_hz x n mod 30) / 30); 0 at 30 Hz and in a
+ * scene that draws after every game tick. */
+int32_t eng_view_frac(void);
 /* Bytes [offset, offset + bytes) of a resource into dst (any alignment):
  * a copy for a resident type, one synchronous cart read for ENG_RES_QAV
  * (allowed during play; keep it to a few hundred bytes per frame).

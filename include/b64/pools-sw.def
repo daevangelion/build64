@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: MIT */
+/* Shadow Warrior's pool table (B64_GAME=sw; include/b64/mem.h
+ * B64_POOLS_DEF, chosen in engine/test/module.mk): include/b64/pools.def's
+ * rows in the same order, sized for docs/specs/sw-sim.md 6.2. This is the
+ * Expansion Pak table (architecture D28, user 2026-12-06: Pak first),
+ * PROVISIONAL (Main) until the game's peaks are measured; Main sets the
+ * final sizes and records them in docs/architecture.md. A table with PAK
+ * rows is Pak-only (include/b64/mem.h); without the Pak this game's boot
+ * takes include/b64/pools-sw-stock.def instead (mem_select) and the
+ * half-resolution tile set (docs/formats/n64-tiles.md 6).
+ * Stock 4 MiB (the first 4,082 KiB; 14 KiB reserve):
+ *   image   984 (Blood 704): the measured image (972,616 B at m9-int-sw1
+ *           3304aeb) and about 32 KiB of room
+ *   fb, zbuf  0 (Blood 300, 150): the display is in the Pak (D27)
+ *   gpu     144 (Blood 192): the record buffer's 48 KiB freed in shipping
+ *           builds (CpuDraw C1)
+ *   state  1966 (Blood 256): the game's dynamic records (at least 1 MiB,
+ *           Main: fight-heavy play overflowed 384 KiB) and about 200 KiB of
+ *           game statics the game takes from this row at game_init through
+ *           eng_game_state_alloc, not as linked bss (195,180 B)
+ * PAK rows (mem.h B64_PAK), in the Pak's RDRAM the display leaves
+ * (1,060 KiB between its third frame buffer and its Z buffer, 524 KiB
+ * above the Z buffer), each in the first region with room, in this order:
+ *   tiles  1060 (Blood 1008): fills the first region
+ *   lists 128, render 196 (as Blood), gameres 32 (Blood 112: SW's resident
+ *           resources are small), io 48 (as Blood): 404 KiB of the second
+ *           region, 120 KiB left
+ * Tools parse this file: keep one B64_POOL per line, decimal KiB. */
+B64_POOL(image,     984, IMAGE)
+B64_POOL(stack,      64, FIXED)
+B64_POOL(fb,          0, FIXED)
+B64_POOL(zbuf,        0, FIXED)
+B64_POOL(code,      128, CARVE)
+B64_POOL(gpu,       144, CARVE)
+B64_POOL(audio,     128, CARVE)
+B64_POOL(libheap,     4, CARVE)
+B64_POOL(map,       664, CARVE)
+B64_POOL(tiles,    1060, PAK)
+B64_POOL(lists,     128, PAK)
+B64_POOL(render,    196, PAK)
+B64_POOL(state,    1966, CARVE)
+B64_POOL(gameres,    32, PAK)
+B64_POOL(io,         48, PAK)

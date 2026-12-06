@@ -711,7 +711,7 @@ ACTOR_ACTION_SET GirlNinjaActionSet =
     NULL
     };
 
-int
+UNIT_CODE(ai_girlninj) int
 SetupGirlNinja(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -748,7 +748,7 @@ SetupGirlNinja(short SpriteNum)
     }
 
 
-int
+UNIT_CODE(ai_girlninj) int
 DoGirlNinjaMove(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -811,7 +811,7 @@ GirlNinjaJumpActionFunc(short SpriteNum)
     return (0);
     }
 
-int
+UNIT_CODE(ai_girlninj) int
 NullGirlNinja(short SpriteNum)
     {
     USERp u = User[SpriteNum];
@@ -830,7 +830,7 @@ NullGirlNinja(short SpriteNum)
     }
 
 
-int DoGirlNinjaPain(short SpriteNum)
+UNIT_CODE(ai_girlninj) int DoGirlNinjaPain(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -842,7 +842,7 @@ int DoGirlNinjaPain(short SpriteNum)
     return(0);
 }
 
-int DoGirlNinjaSpecial(short SpriteNum)
+UNIT_CODE(ai_girlninj) int DoGirlNinjaSpecial(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -860,23 +860,15 @@ int DoGirlNinjaSpecial(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_girlninj_code[] = {
+static const saveable_code saveable_girlninj_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupGirlNinja),
 	SAVE_CODE(DoGirlNinjaMove),
-	SAVE_CODE(GirlNinjaJumpActionFunc),
 	SAVE_CODE(NullGirlNinja),
 	SAVE_CODE(DoGirlNinjaPain),
 	SAVE_CODE(DoGirlNinjaSpecial),
 };
 
-static saveable_data saveable_girlninj_data[] = {
-	SAVE_DATA(GirlNinjaBattle),
-	SAVE_DATA(GirlNinjaOffense),
-	SAVE_DATA(GirlNinjaBroadcast),
-	SAVE_DATA(GirlNinjaSurprised),
-	SAVE_DATA(GirlNinjaEvasive),
-	SAVE_DATA(GirlNinjaLostTarget),
-	SAVE_DATA(GirlNinjaCloseRange),
+static const saveable_data saveable_girlninj_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(GirlNinjaPersonality),
 
@@ -914,7 +906,7 @@ static saveable_data saveable_girlninj_data[] = {
 	SAVE_DATA(GirlNinjaActionSet),
 };
 
-saveable_module saveable_girlninj = {
+const saveable_module saveable_girlninj SAVEABLE_RODATA = {
 	// code
 	saveable_girlninj_code,
 	SIZ(saveable_girlninj_code),

@@ -972,14 +972,12 @@ DoFall(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_actor_code[] = {
+static const saveable_code saveable_actor_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(DoScaleSprite),
 	SAVE_CODE(DoActorDie),
 	SAVE_CODE(DoDebrisCurrent),
 	SAVE_CODE(DoActorSectorDamage),
 	SAVE_CODE(DoActorDebris),
-	SAVE_CODE(DoFireFly),
-	SAVE_CODE(DoGenerateSewerDebris),
 	SAVE_CODE(KeepActorOnFloor),
 	SAVE_CODE(DoActorBeginSlide),
 	SAVE_CODE(DoActorSlide),
@@ -995,7 +993,7 @@ static saveable_code saveable_actor_code[] = {
 	SAVE_CODE(DoFall)
 };
 
-saveable_module saveable_actor = {
+const saveable_module saveable_actor SAVEABLE_RODATA = {
 	// code
 	saveable_actor_code,
 	SIZ(saveable_actor_code),

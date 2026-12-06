@@ -95,4 +95,18 @@ int32_t b64_save_decode(const uint8_t *src, uint32_t bytes, uint8_t *dst, uint32
  * clears the free records outside their keep ranges; returns their count. */
 int32_t b64_save_free_scan(uint32_t bytes, uint8_t *work);
 int32_t b64_save_free_apply(uint8_t *diff, uint32_t bytes, uint8_t *work);
+/* The picanm records (docs/formats/n64-save.md section 3.1; resident, no
+ * unit needed,
+ * docs/specs/sw-sim.md 5.1): every tile number whose live picanm record
+ * differs from the bound tile set's cooked one, B64_SAVE_ANIM_RECORD bytes
+ * each (tile number big endian, then the record's 5 bytes), ascending.
+ * `scratch` (16-byte aligned, b64_tiles_cooked_room() bytes at least) takes
+ * the cooked table read from the pack; no read may be pending. Diff:
+ * returns the records written to dst, -1 when they pass `capacity` or the
+ * scratch does not fit. Restore: picanm becomes the cooked table, then the
+ * `count` records; -1 (picanm untouched) for a tile number out of range or
+ * out of order, or a scratch that does not fit. */
+#define B64_SAVE_ANIM_RECORD 7u
+int32_t b64_save_anim_diff(uint8_t *dst, uint32_t capacity, uint8_t *scratch, uint32_t bytes);
+int32_t b64_save_anim_restore(const uint8_t *records, uint32_t count, uint8_t *scratch, uint32_t bytes);
 #endif

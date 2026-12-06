@@ -22,4 +22,10 @@ uint32_t b64_input_connected(void);
  * the previous tick's buttons (press-tick actions fire when a button goes
  * down); the caller keeps it. */
 void b64_input_game(b64_input_t pad, uint16_t held, game_input_t *out);
+/* The table b64_input_game applies: GAME_PAD_* of the game's declaration
+ * (set by the engine at boot; GAME_PAD_BLOOD until then). A build without
+ * Shadow Warrior (B64_SW 0) has Blood's table only. */
+#if B64_SW
+void b64_input_layout(uint32_t layout);
+#endif
 #endif

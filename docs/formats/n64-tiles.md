@@ -32,15 +32,18 @@ tile also has a second entry; bit 3 POINT, drawn point sampled (section
 3, filtering). Identical cooked tiles share their pieces.
 
 After the entries, the **second-entry table**: count (4 bytes), 4 bytes 0,
-then per entry, ascending by tile number, 12 bytes: tile number (2), 2
-bytes 0, and an 8-byte entry as above. A tile has a second entry when the
+then per entry, ascending by tile number, 12 bytes: tile number (2), bits
+(2: bit 0 SKY_FIRST, the sky draws the tile's first entry, section 2's
+large skies; other bits 0; Blood writes 0), and an 8-byte entry as above.
+A tile has a second entry when the
 maps draw it both on repeating surfaces and as a sprite: its first entry is
 the sprite version, its second the surface version. A tile only drawn on
 surfaces has just its surface version, as its first entry; any other tile
 (sprites, and tiles no map names) just its sprite version. The renderer
 asks for the surface version for walls, masked walls, floors, ceilings and
-sky, the other for sprites and the 2D layer; a tile with one version serves
-both (the cache keeps a second entry's piece under piece number 255).
+sky (sky: the first entry when SKY_FIRST is set), the other for sprites and
+the 2D layer; a tile with one version serves both (the cache keeps a second
+entry's piece under piece number 255).
 
 Voxel model impostors (`n64-models.md`) are pictures cooked as sprite
 versions into the same TEXL, after every tile; their 8-byte entries are in
@@ -135,17 +138,33 @@ only Cryptic Passage's star sky (4037-4052, 13 to 28 highlights each;
 clouds and mountains at most 3) qualifies: CP09's store 1,275,984 ->
 1,362,864 texel bytes (+86,880), 4 pieces per tile instead of 1.
 
+**Large skies** (Shadow Warrior only, `tools/cook/shadow/cart.py`
+`large_skies`; SwCook3, 2026-12-06): a sky tile, not a star field, whose
+surface version would be reduced (its cooked size below the period's,
+next power of two of width and height) keeps its sprite version at source
+size, in pieces (CI8 512 wide: 4 rows a piece; CI4: 8), filtered, as its
+first entry; the sky draws it piece by piece as it draws the star fields.
+When repeating surfaces also draw the tile it has its surface version as a
+second entry, whose row sets SKY_FIRST. SW's 512 x 300 and 1024 x 256/300
+skies were reduced to 128 x 64 (I4) or less: an enlarged blur
+(SwEngView, 2026-12-06).
+
 ## 3. Palettes and ramps: how a texel reaches the screen
 Texels keep **source palette indices**. CI8 texels are the source indices
 themselves; a CI4 tile's 16 codes map to 16 source indices through its
 index map (the medoids of the clusters `tilefmt` fits, measured against
 every palette swap the maps use with the tile; error limit 4 CIE76, D12).
 
-Lookup palettes (TPAL, resident), version 6, all offsets fixed:
+Lookup palettes (TPAL, resident), version 6. L is the lookup count of the
+header: 16 for Blood, 33 for Shadow Warrior (`pal` 0..32,
+`docs/specs/sw-data.md` 2; SwCook3, 2026-12-06); the offsets below are
+Blood's (L = 16) and in general 96, 96 + 4 L, 96 + 260 L, and the section
+holds 96 + 260 L + 512 L V bytes. The reader takes 16 <= L <= 64; a `pal`
+at or above L draws with lookup 0.
 
 | Offset | Bytes | Field |
 |---:|---:|---|
-| 0 | 16 | `B64P`, version, lookups (16), base palette variants V (1..16), u32 each |
+| 0 | 16 | `B64P`, version, lookups L (16 Blood, 33 Shadow Warrior), base palette variants V (1..16), u32 each |
 | 16 | 16 | per base palette id 0..15 (`docs/specs/blood-view.md` 4.1, the PAL resource id): the variant it draws, 0..V-1 |
 | 32 | 64 | per base palette id its **rectangle** (R, G, B, alpha 0..255; alpha 0: none), blended over the finished frame of a base palette that has no variant of its own |
 | 96 | 64 | per lookup 0..15 the colour its shade table ends in (R, G, B, 255) |
@@ -177,7 +196,27 @@ Brightness (version 5, M1Filter): per channel c,
 `round(248 * sum_i w_i colour(lookup[pal][s][i])_c / sum_i w_i colour(lookup[pal][0][i])_c)`,
 w_i the number of texels of source index i in the stored tiles (255
 excluded): the mean darkening of row s relative to row 0, which the TLUT
-holds. Row 63 of the tables that fade to black is 0. Table 0 is not
+holds. Shadow Warrior (`tools/cook/shadow/cart.py` `lookup_weights`;
+SwCook3, 2026-12-06): for every lookup but 0, w_i sums over every wall,
+floor, ceiling and visible sprite of the game's maps drawn with that `pal`
+the frequency of index i in its tile (opaque texels, summing to 1 per
+placed surface): a lookup that shifts hue as it darkens is judged on what
+it colours. `$SHRINE`'s walls (tile 2608, `pal` 11, level 12) were drawn
+(61, 59, 40) under the store's weights against the oracle's (56, 70, 38);
+(60, 68, 41) under these. The mean per-channel error of a placed surface's
+mean colour (SW maps, levels 0 to 31) is lower or equal in each of the 17
+lookups measured (1, 4-9, 11, 13, 14, 16-18, 20, 22, 25, 28; pal 11: 3.64
+to 2.06; 13: 4.80 to 2.95; 18: 4.27 to 1.93; 5 and 8 unchanged).
+The trade: one brightness row per lookup, weighted by the tiles the maps
+draw with it, cannot fit every tile under a hue-shifting `pal`; tiles
+unlike the bulk of its surfaces drift. Measured on the host against the
+oracle's `shrine/window` pose (SwEngView2): the 2608 border 139 -> 1 pixels
+off, but the translucent `pal` 11 sprite over the window (tile 890) turns
+greener (window region 1,223 -> 1,490 off; the pose 2,027 -> 2,276); the
+12 other picture poses within 4 pixels. Kept (Main, 2026-12-06): opaque
+world surfaces lit by a `pal` cover far more of the screen than such
+sprites.
+Row 63 of the tables that fade to black is 0. Table 0 is not
 grey-linear per channel: weighted over the E1M1, E2M7 and CP09 tiles,
 against `1 - s/64` blue is 2 to 22% brighter from level 36 on, green 2 to
 3% darker from level 8 to 44, red up to 5% brighter (4% darker at 56),
@@ -280,6 +319,36 @@ x, y; padded to 16); then `picanm` (count x 5 bytes: frames, x offset, y
 offset, speed | type << 6, view bits): the layouts `build_bind_tiles`
 binds (`include/b64/build.h`), used in place (the host swaps `tilesiz`).
 
+**Tile numbers past the set** (docs/specs/sw-sim.md 5.2). A game whose
+tile table is larger than the set's count declares it
+(`game_decl_t.tile_numbers`, `include/b64/game.h`; Shadow Warrior 6,144:
+its run-time mirror labels 6000-6063 lie above the ART files' last tile,
+5631). The boot then sizes the metadata room for `16 + pad16(4 N) + 5 N`
+bytes and `picsiz` and `gotpic` for N entries; the bind binds `numtiles`
+= max(count, N): `tilesiz` keeps its place, `picanm` moves up to
+`16 + pad16(4 N)`, and the entries from count up are 0 x 0 with no
+animation. The directory, the texel masks and the cache keep the set's
+count: a tile number past it has no picture (the texel query reads it as
+opaque) but its `picanm`, `tilesiz` and `gotpic` entries are the game's.
+Blood declares 0 (its tables as before). A declaration larger than the
+boot's tables (made after the tile cache booted) is fatal at the bind.
+
+**Live `picanm`** (sw-sim.md 5.1). The game may write `picanm` during play;
+every draw reads it then (walls, floors, ceilings, sky, sprites, the 2D
+layer, and each key of the cooked lists: `bkey_t.anim` is the cook's note
+only). The bind keeps the CRC-32 of the table as bound
+(`b64_tiles_anims_changed`); `b64_tiles_cooked` reads the set's TMET again
+into a caller's scratch for a save's records (`n64-save.md` 3.1).
+
+**`gotpic`** (sw-sim.md 5.2) is the renderer's: the bit of every tile it
+draws (after the animation; 0 x 0 tiles and tile numbers past the set
+too) is set where the surface's picture is chosen, in view, before its
+tile is looked up (`engine/render/rintern.h` `r_got`): walls, masked
+walls, floors, ceilings, sky columns, sprites (a voxel model's: the
+sprite's tile), each drawn key of the cooked lists, and every
+`eng_rotatesprite`. The cache's `b64_tile_use` no longer sets it. Mirror
+walls (drawn as reflected views) set none.
+
 ## 5. Sizes
 
 `--tiles used` stores the tiles of the named maps. E1M1 at version 2: 242
@@ -290,7 +359,63 @@ TPAL 12,368 bytes (+4,096: the brightness rows).
 The whole-game store (`--tiles all`, both tile sets): version 2
 23,402,016 bytes; version 3 20,642,448 bytes (5,267 cooked tiles, 926 surface versions: 687 CI4, 149 CI8, 223 I4, 9 IA4 over both sets; 12,331 pieces; pack 20,930,288 bytes); version 4 20,728,208 bytes, pack 21,016,048 bytes (CI tiles with transparent texels by tile number: 6,625 filtered, 550 point sampled).
 
-## 6. Intensity formats
+## 6. The half-resolution set (Shadow Warrior carts)
+
+A Shadow Warrior cart (`tools/cook/shadow/cart.py`; SwLowRes, 2026-12-06)
+carries a second directory per tile set, section 12 + 2t
+(`n64-pack.md` 2), and a second model section, 25, over the same TEXL. A
+console without an Expansion Pak (the stock pool table, architecture D28)
+binds them in place of TDIR and section 24 and so reads world textures at
+half resolution into a smaller tile row; with a Pak the full set is read.
+Without a Pak the full set is never read: a cart without the half set
+stops at boot, and a custom map (whose tile set is full resolution) is
+refused before anything loads ("custom maps need the Expansion Pak").
+
+- **What is halved.** Every version of every tile, the surface version
+  and the sprite version alike, and every voxel model view, except sky
+  tiles (any tile the maps draw as sky: star fields and large skies
+  included) and tiles (views) at most 32 texels wide and high
+  (`n64_tiles.HALF_KEEP`). A sprite version (or view) is the source
+  picture with each side halved, rounding up; a surface version is the
+  period of section 2 resampled to half the full set's one-load size in
+  each direction (powers of two; a side of 1 stays 1), so a halved surface
+  is exactly half its full version on each axis. Both are box filtered on
+  the displayed colours (lookup 0) and mapped back to the source indices
+  the tile already uses (`tools/cook/tilescale.py`), then cooked as any
+  tile of that version (CI4 index maps, CI8, I4/IA4 ramps, transparent
+  texels' colours, piece rectangles, point sampling all chosen again for
+  the halved picture). A reduction that leaves no opaque texel keeps the
+  full version.
+- **Entries.** A halved entry's size codes (section 1) give its cooked
+  size against the tile's source size (`tilesiz`): `0x81` for a sprite
+  version of an odd side, a power-of-two code otherwise; the renderer
+  scales texture coordinates by cooked size / source size as for any
+  reduced tile. A kept tile's entry is the full set's, at the same offset.
+  A view's halved entry has its size codes in bytes 6-7 of the view
+  (`n64-models.md`; 0 in section 24); the view's width field and the
+  record's rows stay the full picture's, which place the model.
+- **Which set a tile has.** The second-entry table's rows set bit 1
+  (`SECOND_HALF`) for a halved second entry, and after the table follows
+  the **HALF bitmap**: ceil(count / 8) bytes, bit (n & 7) of byte n >> 3
+  set when tile n's first entry is halved; then padding to 16. The section
+  is otherwise TDIR's format (version 7).
+- **The 2D layer** (HUD, fonts, menus, the weapon's panel sprites, every
+  `rotatesprite`) draws the full set's picture of a halved tile
+  (`B64_TILE_2D`): its 8-byte entry is read from TDIR by byte range (TDIR is
+  then stored as it is used, not compressed) into 256 direct-mapped slots
+  of the `tiles` row at its first draw after a bind, and its pieces are
+  cached under tile number + 0x8000.
+- **Cooked lists** (`n64-pack.md` 7) are baked against the full set. A
+  listed group whose tile is now the halved surface version (one wrapping
+  piece, each side the baked one or half of it) is drawn from its lists
+  with the RDP tile's coordinate shifts set (`b64_gpu_material_t.shift`):
+  the lists' texture coordinates address the halved texels unchanged.
+
+Sizes (SW cart, `--no-audio` cook): TEXL 18,518,560 B full set alone,
+23,079,264 B with the half set (+4,560,704 B, 24.6%); 3,311 first and 111
+second entries halved, 306 of 472 model views.
+
+## 7. Intensity formats
 
 I4 and IA4 are written for surface versions only (section 2), where the
 4 KiB of TMEM they may fill (no TLUT) lets a surface keep twice the texels

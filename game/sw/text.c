@@ -94,7 +94,7 @@ DisplaySummaryString(PLAYERp pp, short xs, short ys, short color, short shade, c
         nsp = pSpawnFullScreenSprite(pp, font_pic, PRI_FRONT_MAX, x, ys);
         nsp->shade = shade;
         SET(nsp->flags, PANF_SCALE_BOTTOM);
-        size = tilesizx[font_pic] + 1;
+        size = tilesiz[font_pic].x + 1;
         }
     }
 
@@ -163,7 +163,7 @@ StringTimer(PANEL_SPRITEp psp)
         }
     }
 
-void
+UNIT_CODE(mp) void
 PutStringTimer(PLAYERp pp, short x, short y, const char *string, short seconds)
     {
     int ndx, offset;
@@ -203,7 +203,7 @@ PutStringTimer(PLAYERp pp, short x, short y, const char *string, short seconds)
             nsp->PanelSpriteFunc = func;
             nsp->kill_tics = kill_tics;
             nsp->ID = id;
-            offset += tilesizx[ac];
+            offset += tilesiz[ac].x;
             }
         else if (c == asc_Space)
             offset += 4;                // Special case for space char
@@ -266,7 +266,7 @@ DisplayPanelNumber(PLAYERp pp, short xs, short ys, int number)
         psp = pSpawnFullScreenSprite(pp, PANEL_FONT_G + (*ptr - '0'), PRI_FRONT_MAX, x, ys);
         SET(psp->flags, PANF_SCALE_BOTTOM);
 
-        size = tilesizx[PANEL_FONT_G + (*ptr - '0')] + 1;
+        size = tilesiz[PANEL_FONT_G + (*ptr - '0')].x + 1;
         }
     }
 
@@ -296,7 +296,7 @@ DisplayMiniBarNumber(PLAYERp pp, short xs, short ys, int number)
             pic, 0, 0,
             ROTATE_SPRITE_SCREEN_CLIP | ROTATE_SPRITE_CORNER, 0, 0, xdim - 1, ydim - 1);
 
-        size = tilesizx[PANEL_FONT_G + (*ptr - '0')] + 1;
+        size = tilesiz[PANEL_FONT_G + (*ptr - '0')].x + 1;
         }
     }
 
@@ -353,7 +353,7 @@ DisplaySmString(PLAYERp pp, short xs, short ys, short pal, const char *buffer)
         }
     }
 
-VOID
+UNIT_CODE(mp) VOID
 DisplayFragString(PLAYERp pp, short xs, short ys, const char *buffer)
     {
     short size=4,x;
@@ -385,7 +385,7 @@ DisplayFragString(PLAYERp pp, short xs, short ys, const char *buffer)
         }
     }
 
-VOID
+UNIT_CODE(mp) VOID
 DisplayFragNumbers(PLAYERp pp)
     {
     char buffer[32];
@@ -412,7 +412,7 @@ DisplayFragNumbers(PLAYERp pp)
         // frag bar 0 or 1
         frag_bar = ((pnum)/4);
         // move y down according to frag bar number
-        ys = ys + (tilesizy[FRAG_BAR]-2) * frag_bar;
+        ys = ys + (tilesiz[FRAG_BAR].y-2) * frag_bar;
 
         // move x over according to the number of players
         xs = xoffs[MOD4(pnum)];
@@ -447,7 +447,7 @@ DisplayFragNames(PLAYERp pp)
         // frag bar 0 or 1
         frag_bar = ((pnum)/4);
         // move y down according to frag bar number
-        ys = ys + (tilesizy[FRAG_BAR]-2) * frag_bar;
+        ys = ys + (tilesiz[FRAG_BAR].y-2) * frag_bar;
 
         // move x over according to the number of players
         xs = xoffs[MOD4(pnum)];
@@ -462,54 +462,24 @@ DisplayFragNames(PLAYERp pp)
 short GlobInfoStringTime = TEXT_INFO_TIME;
 VOID PutStringInfo(PLAYERp pp, const char *string)
     {
-    if (pp-Player != myconnectindex)
-        return;
-
     if (!gs.Messages)
         return;
 
-    CON_ConMessage("%s", string); // Put it in the console too
     PutStringInfoLine(pp, string);
     }
 
+// b64: the game's message lines are the engine's (eng_msg_to, the front
+// end lays them out as Blood's), each on its own player's view (a local
+// match's players each had their own machine's myconnectindex); the
+// original drew them as panel letters at x 160 left-aligned (G11)
 VOID PutStringInfoLine(PLAYERp pp, const char *string)
     {
-    short x,y;
-    short w,h;
-
-    if (pp-Player != myconnectindex)
-        return;
-
-    MNU_MeasureString(string, &w, &h);
-
-    x = TEXT_XCENTER(w);
-    y = TEXT_INFO_LINE(0);
-
-    // Move lower on this level because of boss meters
-    //if ((Level == 20 && CommPlayers > 1) || CommPlayers > 4)
-    //    y += 20;
-    //if (CommPlayers > 1 && CommPlayers <= 4)
-    //    y+= 10;
-
-    PutStringTimer(pp, x, y, string, GlobInfoStringTime);
-    // when printing info line clear the second line
-    //PutStringInfoLine2(pp, "");
+    eng_msg_to((int32_t)(pp - Player), string, 0, 0);
     }
 
 VOID PutStringInfoLine2(PLAYERp pp, const char *string)
     {
-    short x,y;
-    short w,h;
-
-    if (pp-Player != myconnectindex)
-        return;
-
-    MNU_MeasureString(string, &w, &h);
-
-    x = TEXT_XCENTER(w);
-    y = TEXT_INFO_LINE(1);
-
-    PutStringTimer(pp, x, y, string, GlobInfoStringTime);
+    eng_msg_to((int32_t)(pp - Player), string, 0, 0);
     }
 
 void

@@ -15,6 +15,62 @@
 #include "engine/core/frame.h"
 static b64_state_t state;
 uint32_t b64_tick_due_us;
+extern void game_declare(game_decl_t *out) __attribute__((weak));
+/* The declaration (Blood's until b64_rate_boot), the engine ticks of the
+ * clock and the view fraction's state. */
+static game_decl_t decl={30u,GAME_PAD_BLOOD,0u,0u,NULL};
+#if B64_SW
+static uint32_t rate_n;
+static int rate_one;
+#endif
+void b64_rate_set(const game_decl_t *d)
+{
+#if B64_SW
+ if((d->tick_hz!=30u && d->tick_hz!=40u) || d->pad_layout>GAME_PAD_SW || d->packet_bytes>GAME_PACKET_MAX ||
+    d->tile_numbers>32256u)
+#else
+ /* frame.h: no schedule, Blood's pad table and no packets in this build */
+ if(d->tick_hz!=30u || d->pad_layout!=GAME_PAD_BLOOD || d->packet_bytes || d->tile_numbers>32256u)
+#endif
+  sys_error("game: declared rate %lu Hz, pad layout %lu, packet %lu bytes, tile numbers %lu",(unsigned long)d->tick_hz,
+            (unsigned long)d->pad_layout,(unsigned long)d->packet_bytes,(unsigned long)d->tile_numbers);
+#if B64_SW
+ decl=*d; rate_n=0;
+ b64_input_layout(d->pad_layout);
+#else
+ decl=*d;
+#endif
+}
+void b64_rate_boot(void)
+{
+ static int booted;
+ game_decl_t d={30u,GAME_PAD_BLOOD,0u,0u,NULL};
+ if(booted)return;
+ booted=1;
+ if(game_declare)game_declare(&d);
+ b64_rate_set(&d);
+ /* (Blood's declaration logs nothing: its logs stay as they were.) */
+ if(d.tick_hz!=30u || d.pad_layout!=GAME_PAD_BLOOD || d.packet_bytes || d.tile_numbers)
+  log_printf("game: rate %lu Hz pad %lu packet %lu tiles %lu\n",(unsigned long)d.tick_hz,(unsigned long)d.pad_layout,
+             (unsigned long)d.packet_bytes,(unsigned long)d.tile_numbers);
+}
+const game_decl_t *b64_game_decl(void) { return &decl; }
+#if B64_SW
+uint32_t b64_rate_step(void)
+{
+ ++rate_n;
+ return rate_n*decl.tick_hz/B64_TICK_HZ-(rate_n-1u)*decl.tick_hz/B64_TICK_HZ;
+}
+void b64_rate_restart(void) { rate_n=0; }
+void b64_rate_single(int on) { rate_one=on; }
+int32_t eng_view_frac(void)
+{
+ if(rate_one)return 0;
+ return (int32_t)(65536u*((decl.tick_hz*rate_n)%B64_TICK_HZ)/B64_TICK_HZ);
+}
+#else
+int32_t eng_view_frac(void) { return 0; }
+#endif
 static void be32(uint8_t *p, uint32_t x)
 { p[0]=(uint8_t)(x>>24); p[1]=(uint8_t)(x>>16); p[2]=(uint8_t)(x>>8); p[3]=(uint8_t)x; }
 void b64_eng_boot(void)

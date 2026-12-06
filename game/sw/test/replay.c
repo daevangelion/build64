@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Derived from Shadow Warrior src at befcdd0 (the port's own glue); see game/sw/LICENSE. */
 /* sw-host --replay: feed an oracle set's packets (docs/specs/sw-oracle-
- * fixtures.md 3) one per tick and compare the state hash of every tick
+ * fixtures.md 3) one per tick through game_tick as recorded packets
+ * (game_input_t.packet, sw-sim.md 2.2) and compare the state hash of every tick
  * with the set's .hashes (section 4, the rule of oracle-fixtures.md 8.4).
  * On the first mismatch the .trace is rebuilt up to that record and the
  * differing parts are printed. Written from the specs only. */
@@ -13,12 +14,29 @@
 
 void sw_player_fields(int pnum, int32_t *f);
 void sw_sprite_game(int i, int32_t *f);
-void sw_queue_packet(int pnum, int vel, int svel, int angvel, int aimvel, int32_t bits);
 unsigned sw_krand_draws(void);
-void sw_run_tick(void);
 
 typedef struct { int32_t count, vel, svel, angvel, aimvel, bits; } packet_t;
 typedef struct { packet_t *p; int n, at, left; } stream_t;
+
+/* A fixture packet in the game's portable bytes (sw-sim.md 2.1). */
+static void packet_input(const packet_t *p, game_input_t *in)
+{
+    uint32_t bits = (uint32_t)p->bits;
+
+    memset(in, 0, sizeof(*in));
+    in->packet_bytes = 10;
+    in->packet[0] = (uint8_t)p->vel;
+    in->packet[1] = (uint8_t)(p->vel >> 8);
+    in->packet[2] = (uint8_t)p->svel;
+    in->packet[3] = (uint8_t)(p->svel >> 8);
+    in->packet[4] = (uint8_t)p->angvel;
+    in->packet[5] = (uint8_t)p->aimvel;
+    in->packet[6] = (uint8_t)bits;
+    in->packet[7] = (uint8_t)(bits >> 8);
+    in->packet[8] = (uint8_t)(bits >> 16);
+    in->packet[9] = (uint8_t)(bits >> 24);
+}
 
 static int read_packets(const char *path, stream_t *s)
 {
@@ -301,6 +319,13 @@ static void state_diff(const state_t *a, const state_t *o)
 /* Negative control: every packet one tick late (the replay must fail). */
 int sw_replay_late;
 
+/* test/viewcheck.c: each player's view drawn after every tick (--view);
+ * nonzero when the view changed the state. */
+extern int sw_view_each_tick;
+int sw_view_frame(int players, long tick);
+/* test/saves.c: the save proof at the --save-at points (after the tick's check). */
+int sw_save_check(long tick);
+
 /* Returns the number of mismatching ticks (0 = every tick equal). */
 int sw_replay(const char *const *inputs, int players, const char *hashes, const char *trace, uint32_t draws_base)
 {
@@ -331,18 +356,33 @@ int sw_replay(const char *const *inputs, int players, const char *hashes, const 
             continue;
         if (tick > 0)
         {
+            game_input_t inputs[8];
+
             for (i = 0; i < players; i++)
             {
                 static const packet_t none;
                 const packet_t *p = sw_replay_late && tick == 1 ? &none : next_packet(&in[i]);
 
-                sw_queue_packet(i, p->vel, p->svel, p->angvel, p->aimvel, p->bits);
+                packet_input(p, &inputs[i]);
             }
-            sw_run_tick();
+            game_tick(inputs, players);
+        }
+        // a load (test/saves.c) keeps the draws since map start over the
+        // rebuilt base's count: the base moves with it
+        {
+            extern uint32_t sw_draws_base;
+            draws_base = sw_draws_base;
         }
         state_take(&me, (int32_t)tick, players, draws_base);
         checked++;
-        if (state_hash(&me) != want)
+        if (state_hash(&me) != game_state_hash())
+        {
+            printf("sw-replay: tick %ld game_state_hash %016llx, the harness's own %016llx\n", tick,
+                (unsigned long long)game_state_hash(), (unsigned long long)state_hash(&me));
+            bad++;
+            break;
+        }
+        if (game_state_hash() != want)
         {
             state_t o;
 
@@ -355,6 +395,18 @@ int sw_replay(const char *const *inputs, int players, const char *hashes, const 
                 printf("  (oracle record rebuilt: hash %016llx)\n", (unsigned long long)state_hash(&o));
                 state_diff(&me, &o);
             }
+            break;
+        }
+        // the tick's frame, drawn after the tick as the engine does; the
+        // next tick's state is checked against the oracle again
+        if (sw_view_each_tick && sw_view_frame(players, tick))
+        {
+            bad++;
+            break;
+        }
+        if (sw_save_check(tick))
+        {
+            bad++;
             break;
         }
     }

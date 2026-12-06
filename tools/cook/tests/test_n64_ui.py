@@ -112,6 +112,75 @@ class SectionTest(unittest.TestCase):
                                      ("L", n64_ui.LAYOUT, "L_COUNT"),
                                      ("S", [n for n, _ in n64_ui.STRINGS], "S_COUNT")):
             self.assertEqual(by_prefix[prefix], [f"{prefix}_{n}" for n in names] + [count])
+        # version 2: the appended ids start at the version 1 counts
+        for prefix, names, first, end in (("PX", n64_ui.EXT_PICTURES, "PIC_COUNT", "PX_END"),
+                                          ("SX", n64_ui.EXT_STYLES, "ST_COUNT", "SX_END"),
+                                          ("LX", n64_ui.EXT_LAYOUT, "L_COUNT", "LX_END"),
+                                          ("SS", n64_ui.EXT_STRINGS, "S_COUNT", "SS_END")):
+            self.assertEqual(by_prefix[prefix], [f"{prefix}_{names[0]}", first] +
+                             [f"{prefix}_{n}" for n in names[1:]] + [end])
+        self.assertEqual(by_prefix["FX"], [f"FX_{k.upper()}" for k in n64_ui.EXT_TABLES] + ["FX_COUNT"])
+
+
+class ExtensionTest(unittest.TestCase):
+    """Version 2 (n64-ui.md 6)."""
+
+    def test_version_2(self):
+        ext = {"names": [(n64_ui.NAME_EPISODE, 1, "Second", None, None, None),
+                         (n64_ui.NAME_LEVEL, 0, None, "$map", 55, 300)],
+               "layout": {"MSG_ALIGN": 1}, "strings": {"COMPLETED": "Completed"},
+               "menus": {"EPISODE": (-1, 5, n64_ui.MENU_LEFT, 1, 2, 3, 4, 30, 46, 32, 150, 17)},
+               "sounds": {"BACK": ("BACK.VOC", -100, 100, 200, 9), 12: ("CUE.VOC", 0, 0, 255, 1)},
+               "sequences": [(None, None, [(10, 50), (11, 50)]), (1, 12, [(12, 8), (13, 8)])],
+               "font_flags": {0: n64_ui.SKIPS}}
+        data, _ = build(ext=ext, strings=n64_ui.STRINGS[:-1] + (("MS", "@ ms"),))
+        head = n64_ui.HEADER.unpack_from(data)
+        self.assertEqual(head[1], n64_ui.VERSION_EXT)
+        self.assertEqual(head[3], 64)
+        self.assertEqual(head[6], len(n64_ui.PICTURES) + len(n64_ui.EXT_PICTURES))
+        self.assertEqual(head[8], len(n64_ui.STYLES) + len(n64_ui.EXT_STYLES))
+        self.assertEqual(head[10], len(n64_ui.LAYOUT) + len(n64_ui.EXT_LAYOUT))
+        self.assertEqual(head[12], len(n64_ui.STRINGS) + len(n64_ui.EXT_STRINGS))
+        tables = dict(zip(n64_ui.EXT_TABLES, zip(*[iter(n64_ui.EXT_HEADER.unpack_from(data, 32))] * 2)))
+        self.assertEqual({k: v[1] for k, v in tables.items()},
+                         {"menus": 3, "names": 2, "sounds": 13, "lines": 0, "sequences": 2, "frames": 4})
+        def text(at):
+            return data[at:data.index(b"\0", at)].decode()
+        kind, ep, title, mapname, best, par, _ = n64_ui.NAME.unpack_from(data, tables["names"][0])
+        self.assertEqual((kind, ep, text(title), mapname), (0, 1, "Second", n64_ui.NONE))
+        row = n64_ui.NAME.unpack_from(data, tables["names"][0] + n64_ui.NAME.size)
+        self.assertEqual((row[2], text(row[3]), row[4], row[5]), (n64_ui.NONE, "$map", 55, 300))
+        self.assertEqual(n64_ui.SOUND.unpack_from(data, tables["sounds"][0])[0], n64_ui.NONE)
+        self.assertEqual(n64_ui.SOUND.size, 8)
+        name, low, high, level, priority = n64_ui.SOUND.unpack_from(data, tables["sounds"][0] + 2 * n64_ui.SOUND.size)
+        self.assertEqual((text(name), low, high, level, priority), ("BACK.VOC", -100, 100, 200, 9))
+        menu = n64_ui.MENU.unpack_from(data, tables["menus"][0] + 2 * n64_ui.MENU.size)
+        self.assertEqual(menu[:12], (-1, 5, n64_ui.MENU_LEFT, 1, 2, 3, 4, 30, 46, 32, 150, 17))
+        self.assertEqual(n64_ui.SEQUENCE.unpack_from(data, tables["sequences"][0] + n64_ui.SEQUENCE.size),
+                         (2, 2, 1, 12, 0))
+        self.assertEqual(struct.unpack_from(">HBBBBBB", data, 64)[5], n64_ui.SKIPS)   # font 0 flags
+        self.assertEqual(data[64 + 104 + 6], 0)                                         # font 1 flags
+
+    def test_skipped_characters(self):
+        """A string may hold characters the item font lacks only when that
+        font skips them (n64-ui.md 6, G7)."""
+        styles = dict(STYLES, ITEM=(1, 0, 0, 0, 0, 0))
+        strings = n64_ui.STRINGS[:-1] + (("MS", "# ms"),)
+        with self.assertRaises(ValueError):
+            build(ext={}, styles=styles, strings=strings)
+        build(ext={"font_flags": {1: n64_ui.SKIPS}}, styles=styles, strings=strings)
+        with self.assertRaises(ValueError):     # over 40 characters
+            build(ext={}, strings=n64_ui.STRINGS[:-1] + (("MS", "A" * 41),))
+        build(ext={}, strings=n64_ui.STRINGS[:-1] + (("MS", "A" * 40),))
+
+    def test_match_only(self):
+        """Kind 3: the episodes from `episode` on are match-only; no text, map or times."""
+        data, _ = build(ext={"names": [(n64_ui.NAME_MATCH_ONLY, 2, None, None, None, None)]})
+        off = struct.unpack_from(">H", data, 32 + 4)[0]
+        self.assertEqual(n64_ui.NAME.unpack_from(data, off), (3, 2, n64_ui.NONE, n64_ui.NONE, n64_ui.NONE, n64_ui.NONE, 0))
+        for bad in ((3, 2, "Title", None, None, None), (3, 2, None, "tank", None, None), (3, 2, None, None, 1, 2)):
+            with self.assertRaises(ValueError):
+                build(ext={"names": [bad]})
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@
 #include "b64/limits.h"
 #include "engine/test/routeint.h"
 #include "engine/code/boot.h"
+#include "build_id.h"   /* B64_TEST: the test-only probes */
 /* Stream k covers route bytes [base, end); nothing held. */
 static void stream_set(unsigned k,uint32_t base,uint32_t end)
 {
@@ -35,7 +36,7 @@ static int game_block(const uint8_t *g,uint32_t *runs,uint32_t *flags,uint32_t *
  if(!length || length==16)return -1;
  for(i=length;i<16;++i)if(g[i])return -1;
  *runs=b64_be32(g+16); *flags=b64_be32(g+20); *session=b64_be32(g+24); *hash=b64_be32(g+28);
- base=*flags&~(B64_ROUTE_GAME_HASH|B64_ROUTE_GAME_EVERY|B64_ROUTE_GAME_PAD|B64_ROUTE_GAME_MATCH);
+ base=*flags&~(B64_ROUTE_GAME_HASH|B64_ROUTE_GAME_EVERY|B64_ROUTE_GAME_PAD|B64_ROUTE_GAME_MATCH|B64_ROUTE_GAME_PACKETS);
  if(base!=0 && base!=B64_ROUTE_GAME_PLAY && base!=(B64_ROUTE_GAME_PLAY|B64_ROUTE_GAME_FRONT) &&
     base!=(B64_ROUTE_GAME_PLAY|B64_ROUTE_GAME_START))return -1;
  /* The hash interval: flag 8, a play or front-end scene; 0 without it. */
@@ -44,6 +45,8 @@ static int game_block(const uint8_t *g,uint32_t *runs,uint32_t *flags,uint32_t *
  if((*flags&B64_ROUTE_GAME_EVERY) && !base)return -1;
  /* Scripted pad input: play scenes without input runs only. */
  if((*flags&B64_ROUTE_GAME_PAD) && (!base || *runs))return -1;
+ /* Packet runs: a trace or play scene on runs, not a front-end scene. */
+ if((*flags&B64_ROUTE_GAME_PACKETS) && (!*runs || (*flags&B64_ROUTE_GAME_FRONT)))return -1;
  if(*session && ((*session&~(B64_ROUTE_SESSION|0xff00u|GAME_SESSION_GOD|GAME_SESSION_GIVE1800|GAME_SESSION_NOEXIT)) ||
                  !(*session&B64_ROUTE_SESSION) || ((*session>>8)&0xffu)>4u || (*flags&B64_ROUTE_GAME_FRONT)))return -1;
  /* A match replaces the session. */
@@ -80,7 +83,8 @@ int init_route_open(void)
  /* `have` bytes in memory: the whole route, or the head of a longer one */
  if(!p || have<B64_ROUTE_HEADER || memcmp(p,"B64R",4) || (n=b64_be32(p+8))<have || n>B64_ROUTE_MAX)return -1;
  version=b64_be32(p+4); poses=b64_be32(p+28)>>16; probe=b64_be32(p+28)&0xffffu;
- if(probe>=B64_PROBE_COUNT || poses>B64_ROUTE_POSES ||
+ /* LEVEL_END, the last probe, is a test build's only */
+ if(probe>=(B64_TEST ? B64_PROBE_COUNT : B64_PROBE_LEVEL_END) || poses>B64_ROUTE_POSES ||
     !((version==B64_ROUTE_VERSION && !poses) || (version==B64_ROUTE_VERSION_POSES && poses) ||
       (version==B64_ROUTE_VERSION_GAME && !poses)))return -1;
  ticks=b64_be32(p+12); count=b64_be32(p+20);
@@ -96,7 +100,7 @@ int init_route_open(void)
  head=B64_ROUTE_HEADER+game+mb;
  if(have<n && (!game || have!=head))return -1;
  /* A trace with a match block is still a trace. */
- play=flags&~B64_ROUTE_GAME_MATCH;
+ play=flags&~(B64_ROUTE_GAME_MATCH|B64_ROUTE_GAME_PACKETS);
  if(count && game && !play)return -1;
  events=head+B64_ROUTE_RUN_BYTES*runs;
  if(!ticks || ticks>(play ? B64_ROUTE_PLAY_TICKS : B64_SCENE_TICKS_MAX) ||
@@ -117,17 +121,25 @@ int init_route_open(void)
   stream_set(0,head,n);
  } else crc=b64_crc32(0,p+32,n-32);
  if(crc!=b64_be32(p+24))return -1;
+ /* the map's name: [a-z][a-z0-9_-]*, or with a leading `$` (Shadow
+  * Warrior's map files, tools/routec/routec.py) */
+ if(p[32]=='$')++length;
  while(length<32 && p[32+length]) {
   uint8_t c=p[32+length];
-  if(!((c>='a' && c<='z') || (length && ((c>='0' && c<='9') || c=='_' || c=='-'))))return -1;
+  if(!((c>='a' && c<='z') || (length>(p[32]=='$') && ((c>='0' && c<='9') || c=='_' || c=='-'))))return -1;
   ++length;
  }
- if(length==32)return -1;
+ if(length==32 || (p[32]=='$' && length==1))return -1;
  for(i=length;i<32;++i)if(p[32+i])return -1;
  if(game && !length)return -1;
  for(i=0;i<runs;++i) {
   const uint8_t *e=route_at(r,0,head+B64_ROUTE_RUN_BYTES*i);
-  if(!b64_be32(e) || b64_be32(e)>(play || mb ? B64_ROUTE_PLAY_TICKS : B64_SCENE_TICKS_MAX) || e[21] || e[22] || e[23])return -1;
+  if(!b64_be32(e) || b64_be32(e)>(play || mb ? B64_ROUTE_PLAY_TICKS : B64_SCENE_TICKS_MAX))return -1;
+  /* A packet run: its byte count, then zero after the packet; otherwise 3 zero bytes after the weapon. */
+  if(flags&B64_ROUTE_GAME_PACKETS) {
+   if(e[4]!=B64_ROUTE_PACKET_BYTES)return -1;
+   for(k=5u+B64_ROUTE_PACKET_BYTES;k<B64_ROUTE_RUN_BYTES;++k)if(e[k])return -1;
+  } else if(e[21] || e[22] || e[23])return -1;
  }
  for(i=0;i<count;++i) {
   const uint8_t *e=route_at(r,0,events+12*i);
@@ -153,6 +165,7 @@ int init_route_open(void)
   last=t;
  }
  if((probe==B64_PROBE_SAVE_CUT || probe==B64_PROBE_SAVE_CORRUPT) && !(flags&B64_ROUTE_GAME_FRONT))return -1;
+ if(B64_TEST && probe==B64_PROBE_LEVEL_END && !(flags&B64_ROUTE_GAME_FRONT))return -1;
  if(probe==B64_PROBE_NET_RETIRED)return -1;
  r->map=length ? (const char *)p+32 : NULL;
  r->ticks=ticks; r->seed=b64_be32(p+16); r->count=count; r->probe=probe; r->poses=poses;

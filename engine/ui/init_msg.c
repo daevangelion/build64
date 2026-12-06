@@ -20,7 +20,8 @@ void init_msg_begin(void)
  q->font=NULL;
  if(!s) { log_printf("msg: the pack has no UI section: messages are logged, not drawn\n"); return; }
  bytes=be16(s+6); fonts=be16(s+10); styles=be16(s+18); layout=be16(s+22);
- if(memcmp(s,"B64U",4) || be16(s+4)!=1u || bytes>b64_ui.section_bytes || styles<=ST_MESSAGE || layout<=L_MSG_SHADE_SPREAD ||
+ if(memcmp(s,"B64U",4) || (be16(s+4)!=1u && (!B64_UI_EXT || be16(s+4)!=2u)) || bytes>b64_ui.section_bytes ||
+    styles<=ST_MESSAGE || layout<=L_MSG_SHADE_SPREAD ||
     be16(s+16)+STYLE*styles>bytes || be16(s+20)+2u*layout>bytes || be16(s+8)+FONT*fonts>bytes)
   sys_error("msg: bad UI section for messages");
  st=s+be16(s+16)+STYLE*ST_MESSAGE; lay=s+be16(s+20);
@@ -30,6 +31,9 @@ void init_msg_begin(void)
 #define L(id) ((int32_t)(int16_t)be16(lay+2u*(id)))
  q->x=L(L_MSG_X); q->y=L(L_MSG_Y); q->lines=L(L_MSG_LINES); q->time=L(L_MSG_TIME);
  q->top=L(L_MSG_SHADE_TOP); q->step=L(L_MSG_SHADE_STEP); q->spread=L(L_MSG_SHADE_SPREAD);
+#if B64_UI_EXT
+ q->align=layout>LX_MSG_ALIGN && be16(lay+2u*LX_MSG_ALIGN)==1u;
+#endif
 #undef L
  if(q->lines<1 || q->lines>(int32_t)MSG_LINES_MAX || q->time<1 || q->spread<0)sys_error("msg: bad UI section for messages");
  log_printf("msg: font first=%lu lines=%ld time=%ld at %ld,%ld\n",(unsigned long)be16(q->font),(long)q->lines,(long)q->time,

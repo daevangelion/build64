@@ -627,7 +627,7 @@ ACTOR_ACTION_SET MiniSumoActionSet =
   };
 
 
-int
+UNIT_CODE(ai_sumo) int
 SetupSumo(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -675,7 +675,7 @@ SetupSumo(short SpriteNum)
     return(0);
 }
 
-int NullSumo(short SpriteNum)
+UNIT_CODE(ai_sumo) int NullSumo(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -690,7 +690,7 @@ int NullSumo(short SpriteNum)
     return(0);
 }
 
-int DoSumoMove(short SpriteNum)
+UNIT_CODE(ai_sumo) int DoSumoMove(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -738,7 +738,7 @@ int DoSumoRumble(short SpriteNum)
     return(0);
 }
 
-int InitSumoFart(short SpriteNum)
+UNIT_CODE(ai_sumo) int InitSumoFart(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     extern int InitSumoNapalm(short SpriteNum);
@@ -753,7 +753,7 @@ int InitSumoFart(short SpriteNum)
     return(0);
 }
 
-int InitSumoStomp(short SpriteNum)
+UNIT_CODE(ai_sumo) int InitSumoStomp(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     extern int InitSumoStompAttack(short SpriteNum);
@@ -765,7 +765,7 @@ int InitSumoStomp(short SpriteNum)
     return(0);
 }
 
-int InitSumoClap(short SpriteNum)
+UNIT_CODE(ai_sumo) int InitSumoClap(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     extern int InitMiniSumoClap(short SpriteNum);
@@ -778,7 +778,7 @@ int InitSumoClap(short SpriteNum)
     return(0);
 }
 
-int DoSumoDeathMelt(short SpriteNum)
+UNIT_CODE(ai_sumo) int DoSumoDeathMelt(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -1002,26 +1002,18 @@ BossHealthMeter(void)
 
 #include "saveable.h"
 
-static saveable_code saveable_sumo_code[] = {
+static const saveable_code saveable_sumo_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupSumo),
 	SAVE_CODE(NullSumo),
 	SAVE_CODE(DoSumoMove),
 	//SAVE_CODE(InitSumoCharge),
-	SAVE_CODE(DoSumoRumble),
 	SAVE_CODE(InitSumoFart),
 	SAVE_CODE(InitSumoStomp),
 	SAVE_CODE(InitSumoClap),
 	SAVE_CODE(DoSumoDeathMelt),
 };
 
-static saveable_data saveable_sumo_data[] = {
-	SAVE_DATA(SumoBattle),
-	SAVE_DATA(SumoOffense),
-	SAVE_DATA(SumoBroadcast),
-	SAVE_DATA(SumoSurprised),
-	SAVE_DATA(SumoEvasive),
-	SAVE_DATA(SumoLostTarget),
-	SAVE_DATA(SumoCloseRange),
+static const saveable_data saveable_sumo_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(SumoPersonality),
 
@@ -1050,7 +1042,7 @@ static saveable_data saveable_sumo_data[] = {
 	SAVE_DATA(MiniSumoActionSet),
 };
 
-saveable_module saveable_sumo = {
+const saveable_module saveable_sumo SAVEABLE_RODATA = {
 	// code
 	saveable_sumo_code,
 	SIZ(saveable_sumo_code),

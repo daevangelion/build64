@@ -40,7 +40,8 @@ void init_res_boot(void)
  if(res_booted())return;
  memset(counts,0,sizeof(counts));
  for(type=0;type<ENG_RES_COUNT;++type) {
-  if(!b64_pack_has(RES_ID+type))continue;
+  /* Types 6 and 7 are none: their section ids are the UI's and the cutscenes'. */
+  if((type>ENG_RES_INI && type<ENG_RES_PALETTE) || !b64_pack_has(RES_ID+type))continue;
   b64_pack_find(RES_ID+type,&file);
   if(type!=ENG_RES_QAV) {
    room=file.room;

@@ -7,7 +7,9 @@ a start state and at most 20 seconds of recorded input, with observables).
     scene NAME            artifact name ([A-Za-z0-9_-], at most 48)
     start boot            the only start state so far
     map NAME              optional; requires a linked map loader. Without it
-                          the scene is the boot card.
+                          the scene is the boot card. [a-z][a-z0-9_-], or
+                          with a leading `$` (Shadow Warrior's map files,
+                          `$bullet`)
     ticks N               1..600 simulation ticks (30 Hz)
     seed N
     at TICK pad BUTTONS X Y   input from that tick on (X, Y in -80..80)
@@ -45,6 +47,18 @@ a start state and at most 20 seconds of recorded input, with observables).
                           FILE (as `game NAME input FILE`, up to 2720 runs):
                           drawn as `play`; `at T pad` events are
                           not allowed (`at T shot` is)
+    game NAME packets FILE
+    game NAME play packets FILE
+                          as `input`, on a packet file: the game's own
+                          recorded packets (Shadow Warrior:
+                          docs/specs/sw-oracle-fixtures.md section 3, lines
+                          `count vel svel angvel aimvel bits`, i16 i16 i8 i8
+                          i32, '#' comments), one per game tick from game
+                          tick 1, replayed unchanged (docs/specs/sw-sim.md
+                          2.2); a match's `input P FILE` lines are then
+                          packet files too. The keyword, not the file,
+                          selects the form: a 12-field script is refused
+                          here, a packet file under `input`
     session SKILL [god] [give1800] [noexit]
                           game scenes but front-end ones: the game's session
                           settings (include/b64/game.h game_session), SKILL
@@ -103,8 +117,9 @@ poses; version 2 has at least one; version 3 is a game trace: a 32-byte game
 block (name, run count, flags: 1 = play, 2 = front end, 4 = start picture,
 8 = a hash interval, 16 = one frame per tick, 32 = the events script the
 pad (a play scene with `at T pad` events), 64 = a match block follows;
-session word; hash interval), the 80-byte match block (a match or `pads`)
-and 24-byte input runs,
+128 = every run is a packet run; session word; hash interval), the 80-byte
+match block (a match or `pads`) and 24-byte input runs (a packet run: ticks,
+byte count 10, the packet of docs/specs/sw-sim.md 2.1 little-endian, zeros),
 then the events. At most 65,536 bytes (include/b64/limits.h
 B64_ROUTE_MAX).
 """
@@ -119,7 +134,7 @@ import zlib
 # 9 was the retired milestone-1 link scene's ("net"): reserved, never reused.
 PROBES = {"none": 0, "unloaded": 1, "pool": 2, "highmem": 3, "heap": 4, "clock-wrap": 5,
           "save-cut": 6, "save-corrupt": 7, "check": 8,
-          "null-load": 10, "bad-store": 11, "net-fault": 12, "assert": 13}
+          "null-load": 10, "bad-store": 11, "net-fault": 12, "assert": 13, "level-end": 14}
 PLAY_TICKS = 20000        # include/b64/route.h B64_ROUTE_PLAY_TICKS
 PLAY_EVENTS = 4096        # include/b64/route.h B64_ROUTE_PLAY_EVENTS
 PLAY_RUNS = 2720          # include/b64/route.h B64_ROUTE_PLAY_RUNS (a 4-player 3,000-tick session: up to 2,669)
@@ -142,33 +157,38 @@ MATCH_KEYS = [("episode", 255), ("level", 255), ("skill", 4), ("monsters", 2), (
 # block words 18 on, include/b64/route.h)
 MATCH_TAIL = [("drop_packs", 1)]
 EVENT_PORT_SHIFT = 8      # include/b64/route.h B64_ROUTE_EVENT_PORT
+GAME_PACKETS = 128        # include/b64/route.h B64_ROUTE_GAME_PACKETS
+PACKET_BYTES = 10         # include/b64/route.h B64_ROUTE_PACKET_BYTES
 
 
-def game_input(path, ticks, limit=GAME_RUNS):
-    """An oracle input script as runs of game input (count, forward, strafe,
-    turn, look, buttons, weapon) covering game ticks 1..ticks: equal
-    neighbours merged, the script clipped at `ticks`; ticks the script does
-    not reach get zero input at run time. At most `limit` runs."""
+def fixture_path(path):
     p = pathlib.Path(path)
     if not p.is_absolute():
         p = pathlib.Path(os.environ.get("B64_FIXTURES", FIXTURES)) / p
-    runs, left = [], ticks
+    return p
+
+
+def script_lines(p):
+    """The integer lines of an input file ('#' starts a comment; blank lines skipped)."""
     for number, line in enumerate(p.read_text(encoding="ascii").splitlines(), 1):
-        if not line.strip() or line.lstrip().startswith("#"):
+        line = line.split("#", 1)[0]
+        if not line.strip():
             continue
         try:
-            v = [int(word, 10) for word in line.split()]
+            yield number, [int(word, 10) for word in line.split()]
         except ValueError:
             raise ValueError(f"{p}:{number}: input line is not integers") from None
-        if len(v) != 12 or v[0] < 1 or not all(-2048 <= x <= 2048 for x in v[1:3]) or \
-                not all(-2 ** 31 <= x < 2 ** 31 for x in v[3:5]) or not all(x in (0, 1) for x in v[5:10] + v[11:]) or \
-                not 0 <= v[10] <= 12:
-            raise ValueError(f"{p}:{number}: input line needs 12 integers in range (oracle-fixtures.md 4)")
+
+
+def merged_runs(p, records, ticks, limit):
+    """(count, record) pairs as runs covering game ticks 1..ticks: equal
+    neighbours merged, clipped at `ticks`; at most `limit` runs."""
+    runs, left = [], ticks
+    for count, record in records:
         if not left:
             break
-        count = min(v[0], left)
+        count = min(count, left)
         left -= count
-        record = (v[1], v[2], v[3], v[4], sum(bit for column, bit in GAME_IN.items() if v[column + 1]), v[10])
         if runs and runs[-1][1:] == record:
             runs[-1] = (runs[-1][0] + count,) + record
         else:
@@ -178,12 +198,50 @@ def game_input(path, ticks, limit=GAME_RUNS):
     return runs
 
 
+def game_input(path, ticks, limit=GAME_RUNS):
+    """An oracle input script as runs of game input (count, forward, strafe,
+    turn, look, buttons, weapon) covering game ticks 1..ticks: equal
+    neighbours merged, the script clipped at `ticks`; ticks the script does
+    not reach get zero input at run time. At most `limit` runs."""
+    p = fixture_path(path)
+    records = []
+    for number, v in script_lines(p):
+        if len(v) != 12 or v[0] < 1 or not all(-2048 <= x <= 2048 for x in v[1:3]) or \
+                not all(-2 ** 31 <= x < 2 ** 31 for x in v[3:5]) or not all(x in (0, 1) for x in v[5:10] + v[11:]) or \
+                not 0 <= v[10] <= 12:
+            raise ValueError(f"{p}:{number}: input line needs 12 integers in range (oracle-fixtures.md 4)")
+        records.append((v[0], (v[1], v[2], v[3], v[4], sum(bit for column, bit in GAME_IN.items() if v[column + 1]), v[10])))
+    return merged_runs(p, records, ticks, limit)
+
+
+def packet_input(path, ticks, limit=GAME_RUNS):
+    """A packet file (docs/specs/sw-oracle-fixtures.md 3: `count vel svel
+    angvel aimvel bits`) as runs (count, vel, svel, angvel, aimvel, bits)
+    covering game ticks 1..ticks, merged and clipped as game_input; ticks
+    the file does not reach get a zero packet at run time."""
+    p = fixture_path(path)
+    records = []
+    for number, v in script_lines(p):
+        if len(v) != 6 or v[0] < 1 or not all(-2 ** 15 <= x < 2 ** 15 for x in v[1:3]) or \
+                not all(-128 <= x < 128 for x in v[3:5]) or not -2 ** 31 <= v[5] < 2 ** 31:
+            raise ValueError(f"{p}:{number}: packet line needs 6 integers in range (sw-oracle-fixtures.md 3)")
+        records.append((v[0], tuple(v[1:])))
+    return merged_runs(p, records, ticks, limit)
+
+
+def pack_run(run, packets):
+    """One 24-byte run (include/b64/route.h)."""
+    if packets:
+        return struct.pack(">IB", run[0], PACKET_BYTES) + struct.pack("<hhbbi", *run[1:]).ljust(19, b"\0")
+    return struct.pack(">IhhiiIB3x", *run)
+
+
 def parse(path):
     p = pathlib.Path(path)
     if p.stat().st_size > SOURCE_MAX:
         raise ValueError("scene exceeds 256 KiB")
     meta, events, observables, poses, game, shots = {}, [], [], [], None, []
-    session, start_shot, play_input, match, inputs, pads = 0, None, False, None, {}, None
+    session, start_shot, play_input, match, inputs, pads, packets = 0, None, False, None, {}, None, False
     for number, line in enumerate(p.read_text(encoding="ascii").splitlines(), 1):
         words = shlex.split(line, comments=True)
         if not words:
@@ -254,18 +312,18 @@ def parse(path):
                 if key in meta:
                     raise ValueError("duplicate directive")
                 meta[key] = args[0]
-            elif key == "game" and len(args) == 3 and args[1] == "input":
+            elif key == "game" and len(args) == 3 and args[1] in ("input", "packets"):
                 if game is not None:
                     raise ValueError("duplicate directive")
                 if not re.fullmatch(r"[a-z][a-z0-9_-]{0,14}", args[0]):
                     raise ValueError("invalid game name")
-                game = (args[0], args[2])
-            elif key == "game" and len(args) == 4 and args[1:3] == ["play", "input"]:
+                game, packets = (args[0], args[2]), args[1] == "packets"
+            elif key == "game" and len(args) == 4 and args[1] == "play" and args[2] in ("input", "packets"):
                 if game is not None:
                     raise ValueError("duplicate directive")
                 if not re.fullmatch(r"[a-z][a-z0-9_-]{0,14}", args[0]):
                     raise ValueError("invalid game name")
-                game, play_input = (args[0], args[3]), True
+                game, play_input, packets = (args[0], args[3]), True, args[2] == "packets"
             elif key == "session" and args:
                 if session or not re.fullmatch(r"[0-4]", args[0]) or len(set(args[1:])) != len(args) - 1 or \
                         not all(a in SESSION_FLAGS for a in args[1:]):
@@ -302,7 +360,7 @@ def parse(path):
     if probe not in PROBES:
         raise ValueError("unknown production-path probe")
     name = meta.pop("map", None)
-    if name is not None and not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", name):
+    if name is not None and not re.fullmatch(r"\$?[a-z][a-z0-9_-]{0,30}", name):
         raise ValueError("invalid map name")
     extra_maps = meta.pop("maps", [])
     front = meta.pop("front", False)
@@ -323,6 +381,8 @@ def parse(path):
         raise ValueError("render every-tick belongs to play scenes")
     if probe in ("save-cut", "save-corrupt") and not front:
         raise ValueError("save probes belong to front-end scenes")
+    if probe == "level-end" and not front:
+        raise ValueError("the level-end probe belongs to front-end scenes")
     if extra_maps and not game:
         raise ValueError("maps belong to game scenes")
     if shots and (not play or len(shots) > 100):
@@ -377,7 +437,7 @@ def parse(path):
     if game and game[1] is not None:
         files = [game[1]] + [inputs[k] for k in sorted(inputs)]
         for k, f in enumerate(files):
-            got = game_input(f, ticks, PLAY_RUNS if play_input or match else GAME_RUNS)
+            got = (packet_input if packets else game_input)(f, ticks, PLAY_RUNS if play_input or match else GAME_RUNS)
             runs += got
             per_player[k] = len(got)
         if len(runs) > (PLAY_RUNS if play_input or match else GAME_RUNS):
@@ -387,10 +447,11 @@ def parse(path):
     block = struct.pack(">16sIIII", game[0].encode("ascii"), len(runs),
                         (1 if play else 0) | (2 if front else 0) | (4 if start_shot else 0) |
                         (8 if hash_every is not None else 0) | (16 if every_tick else 0) |
-                        (32 if play and events else 0) | (64 if block_match else 0), session,
+                        (32 if play and events else 0) | (64 if block_match else 0) |
+                        (GAME_PACKETS if packets else 0), session,
                         hash_every or 0) + (struct.pack(">20I", *block_match) if block_match else b"") if game else b""
     payload = (name or "").encode("ascii").ljust(32, b"\0") + block + b"".join(
-        struct.pack(">IhhiiIB3x", *run) for run in runs) + b"".join(
+        pack_run(run, packets) for run in runs) + b"".join(
         struct.pack(">IHbbI", t, b, x, y, flag) for t, b, x, y, flag in merged) + b"".join(
         struct.pack(">IiiiIihHI", q["tick"], q["x"], q["y"], q["z"], q["ang"], q["horiz"], q["sect"],
                     (1 if q["shot"] else 0) | (2 if q["sharp"] else 0), 0) for q in poses)
@@ -406,6 +467,7 @@ def parse(path):
     meta["game_play"] = play
     meta["game_front"] = front
     meta["game_runs"] = runs
+    meta["game_packets"] = packets
     meta["shots"] = ([start_shot] if start_shot else []) + [s[1] for s in shots]
     meta["session"] = session
     meta["hash_every"] = 1 if hash_every is None else hash_every

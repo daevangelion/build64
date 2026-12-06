@@ -70,7 +70,41 @@ void b64_render_set_hooks(const b64_render_hooks_t *h) { if(h)hooks=*h; else mem
 static uint16_t *slot_of;   /* [numsectors]: 1 + index into vis[] this frame, else 0 */
 static uint8_t *wall_seen;  /* bit per wall */
 static uint16_t *link_of;   /* [2 * numsectors]: floor, ceiling: 1 + index into the map's links, else 0 */
-static uint8_t *mirror_bits; /* bit per wall: a mirror (a link with B64_LINK_MIRROR) */
+static uint8_t *mirror_bits; /* bit per wall: a mirror or a window (a link with B64_LINK_MIRROR, _WINDOW) */
+#if B64_SW
+/* 1 on a version 5 (Shadow Warrior) map: the flood stops at a mirror or
+ * window wall although it has a sector behind it (sw-view.md 5.2). 0 on
+ * Blood's version 4 maps, whose flood is unchanged (E2M4's mirror wall
+ * 3838 has `cstat` 0 and no oracle evidence that it closes). */
+static uint8_t mirrors_close;
+/* link_of's value for a floor or ceiling the overlap view draws nothing of
+ * (sw-view.md 3.2 step 4): no view through it, no flat, no sky. */
+#define LINK_NONE 0xffffu
+/* Table values the frame's game view changed for the views they apply to,
+ * restored in reverse order (sw-view.md 3.6, 4.4): surface overrides and
+ * the overlap view's far surfaces. The simulation never sees them: they
+ * are written and restored within b64_render_frame. The store comes from
+ * the map pool at its first use (a Blood map never takes it). */
+#define SAVE_MAX 64u
+typedef struct { int16_t sect; uint16_t link; int16_t picnum, heinum; uint16_t stat, ceiling; int32_t z; } saved_t;
+static saved_t *saved;
+static uint32_t nsaved;
+/* The overlap view the frame's own view needs: the columns of the openings
+ * of its side it sees (none: lo >= hi). */
+static struct { int16_t lo,hi; } over;
+#else
+#define mirrors_close 0   /* a build without Shadow Warrior: Blood's maps only */
+#endif
+#if B64_TILE_VIEWS
+/* Tiles drawn by the game's tile views (TV cameras, sw-view.md 5.4): each
+ * a B64_GPU_TARGET square picture from the map pool (8 KiB, at its first
+ * view), shown for the tile from then on. `drawing`: the one being drawn
+ * (a view does not show its own picture), -1 none. */
+#define TARGET_MAX 4u
+static struct { int16_t tile; uint16_t *pixels; } targets[TARGET_MAX];
+uint32_t r_ntargets;
+static int32_t drawing=-1;
+#endif
 /* The sector the last frame's flood started in (-1 none yet on this map),
  * and whether this map has logged a camera found in no sector. */
 static int16_t last_start;
@@ -387,13 +421,20 @@ void b64_render_map(void)
  memset(link_of,0,4u*(uint32_t)numsectors);
  memset(mirror_bits,0,bitmap_size((uint32_t)numwalls));
  rf.map=b64_map_current();
+#if B64_SW
+ mirrors_close=rf.map->flatstat!=0;
+ saved=NULL; nsaved=0;
+#endif
  last_start=-1; start_logged=0;
+#if B64_TILE_VIEWS
+ r_ntargets=0; drawing=-1;
+#endif
  r_reach_reset(); r_hold_reset();
  r_flat_live_map();
  r_split.map=NULL;   /* a split frame resets every view's governor */
  for(i=0;i<rf.map->linkcount;++i) {
   const b64_link_t *l=&rf.map->links[i];
-  if(l->ceiling==B64_LINK_MIRROR)mirror_bits[l->target>>3]|=(uint8_t)(1u<<(l->target&7));
+  if(l->ceiling>=B64_LINK_MIRROR)mirror_bits[l->target>>3]|=(uint8_t)(1u<<(l->target&7));
   else link_of[2*l->sector+l->ceiling]=(uint16_t)(i+1u);
  }
 #ifdef B64_BAKE
@@ -583,7 +624,8 @@ static void flood(int32_t start,int32_t lo,int32_t hi)
    wall_seen[w>>3]|=(uint8_t)(1u<<(w&7));
    if(wall[w].nextsector<0)continue;
    if((c->state>>1)==2u)
-    c->state=(uint8_t)(1u|(unsigned)(p.sect==free_start ? !(wall[w].cstat&CSTAT_WALL_1WAY) : r_wall_open(p.sect,w))<<1);
+    c->state=(uint8_t)(1u|(unsigned)(!(mirrors_close && (mirror_bits[w>>3]&(1u<<(w&7)))) &&
+                                    (p.sect==free_start ? !(wall[w].cstat&CSTAT_WALL_1WAY) : r_wall_open(p.sect,w)))<<1);
    if(c->state>>1)push(wall[w].nextsector,left,right,near_bin(&wall[w]));
   }
  }
@@ -599,6 +641,9 @@ static void flood(int32_t start,int32_t lo,int32_t hi)
 __attribute__((noinline)) static unsigned ask(const rsurf_t *s)
 {
  unsigned piece,first=256u,missing=0;
+#if B64_TILE_VIEWS
+ if(s->tile.format==R_TILE_TARGET)return 0;   /* a tile view's picture: always there */
+#endif
  for(piece=0;piece<s->tile.pieces && piece<256u;++piece)
   if(s->mask[piece>>5]&(1u<<(piece&31u))) {
    if(!warming) {
@@ -696,7 +741,7 @@ __attribute__((noinline,cold)) static void mirror(int32_t w,const vis_t *v)
  if(right>hi)right=hi;
  if(left>=right)return;
  for(i=0;i<(int32_t)rf.map->linkcount;++i)
-  if(rf.map->links[i].ceiling==B64_LINK_MIRROR && rf.map->links[i].target==w) {
+  if(rf.map->links[i].ceiling>=B64_LINK_MIRROR && rf.map->links[i].target==w) {
    openings[nopenings].link=(uint16_t)i; openings[nopenings].lo=(int16_t)left; openings[nopenings].hi=(int16_t)right;
    ++nopenings;
    return;
@@ -833,7 +878,13 @@ static void collect(int through)
     add(K_FLAT,(uint32_t)sect,(uint32_t)k,0,&s,0);
     if(nitems>at)items[at].h=columns_of(&vis[i]);
    }
-   else if(sky_sect<0 && ((k ? sec->ceilingstat : sec->floorstat)&CSTAT_SECTOR_PARALLAX)) { sky_sect=sect; sky_ceiling=k; }
+#if B64_SW
+   else if(sky_sect<0 && ((k ? sec->ceilingstat : sec->floorstat)&CSTAT_SECTOR_PARALLAX) && r_sky_shows(sect,k)) {
+#else
+   else if(sky_sect<0 && ((k ? sec->ceilingstat : sec->floorstat)&CSTAT_SECTOR_PARALLAX)) {
+#endif
+    sky_sect=sect; sky_ceiling=k;
+   }
   }
   for(w=sec->wallptr;w<sec->wallptr+sec->wallnum;++w) {
 #ifdef B64_BAKE
@@ -1058,26 +1109,153 @@ __attribute__((noinline,cold)) static void vp_scissor(int l,int t,int r,int b)
  l=l<0 ? 0 : l>w ? w : l; r=r<l ? l : r>w ? w : r; t=t<0 ? 0 : t>h ? h : t; b=b<t ? t : b>h ? h : b;
  b64_gpu_scissor(rf.vp_x0+l,rf.vp_y0+t,rf.vp_x0+r,rf.vp_y0+b);
 }
+#if B64_SW
+/* ---- The game's view of the frame (Shadow Warrior, sw-view.md 3, 4) ----
+ * Out of line and cold: a Blood frame runs none of it. */
+/* Save a floor's or ceiling's drawn values before they are changed: 0 when
+ * the store is full (the change is then not made). */
+__attribute__((noinline,cold)) static int keep(int32_t sect,int ceiling)
+{
+ const sectortype *s=&sector[sect]; saved_t *v;
+ if(!saved)saved=b64_map_alloc(SAVE_MAX*sizeof(*saved));
+ if(nsaved==SAVE_MAX)return 0;
+ v=&saved[nsaved++];
+ v->sect=(int16_t)sect; v->ceiling=(uint16_t)ceiling; v->link=link_of[2*sect+ceiling];
+ v->picnum=ceiling ? s->ceilingpicnum : s->floorpicnum; v->heinum=ceiling ? s->ceilingheinum : s->floorheinum;
+ v->stat=ceiling ? s->ceilingstat : s->floorstat; v->z=ceiling ? s->ceilingz : s->floorz;
+ return 1;
+}
+/* Put back what was saved after `mark`, the last change first. */
+__attribute__((noinline,cold)) static void restore(uint32_t mark)
+{
+ while(nsaved>mark) {
+  const saved_t *v=&saved[--nsaved]; sectortype *s=&sector[v->sect];
+  if(v->ceiling) { s->ceilingpicnum=v->picnum; s->ceilingheinum=v->heinum; s->ceilingstat=v->stat; s->ceilingz=v->z; }
+  else { s->floorpicnum=v->picnum; s->floorheinum=v->heinum; s->floorstat=v->stat; s->floorz=v->z; }
+  link_of[2*v->sect+v->ceiling]=v->link;
+ }
+}
+/* The game's surface overrides of the views `views` names (4.4). */
+__attribute__((noinline,cold)) static void surfaces(const game_view_t *g,unsigned views)
+{
+ int32_t i;
+ for(i=0;i<g->surf_count;++i) {
+  const game_surface_t *f=&g->surfs[i]; sectortype *s; int c=f->ceiling!=0;
+  if(!(f->views&views) || f->sector<0 || f->sector>=numsectors || !keep(f->sector,c))continue;
+  s=&sector[f->sector];
+  if(c) {
+   if(f->picnum>=0)s->ceilingpicnum=f->picnum;
+   s->ceilingstat=(uint16_t)((s->ceilingstat&~f->stat_clear)|f->stat_set);
+  } else {
+   if(f->picnum>=0)s->floorpicnum=f->picnum;
+   s->floorstat=(uint16_t)((s->floorstat&~f->stat_clear)|f->stat_set);
+  }
+ }
+}
+/* Whether a GAME_SURFACE_MAIN override names this floor or ceiling. */
+static int overridden(const game_view_t *g,int32_t sect,int ceiling)
+{
+ int32_t i;
+ for(i=0;i<g->surf_count;++i)
+  if(g->surfs[i].sector==sect && (g->surfs[i].ceiling!=0)==ceiling && (g->surfs[i].views&GAME_SURFACE_MAIN))return 1;
+ return 0;
+}
+/* After the frame's own collection (its overrides applied): the columns of
+ * the openings of the overlap view's side it sees, floors or ceilings that
+ * face the camera and show an empty tile or an override (3.3, 3.4: the
+ * engine's flood replaces the original's previous-frame test). */
+__attribute__((noinline,cold)) static void over_find(const game_view_t *g)
+{
+ int ceiling=g->over_side==GAME_OVER_CEILING; uint32_t i; int32_t j,lo=INT16_MAX,hi=INT16_MIN;
+ for(i=0;i<nvis;++i) {
+  int32_t sect=vis[i].sect,z,pic; b64_tile_t t;
+  z=ceiling ? getceilzofslope((int16_t)sect,rf.view.x,rf.view.y) : getflorzofslope((int16_t)sect,rf.view.x,rf.view.y);
+  if(ceiling ? rf.view.z<=z : rf.view.z>=z)continue;
+  pic=ceiling ? sector[sect].ceilingpicnum : sector[sect].floorpicnum;
+  if(b64_tile_info(pic,1,&t) && !overridden(g,sect,ceiling))continue;
+  for(j=0;j<vis[i].n;++j) {
+   if(vis[i].lo[j]<lo)lo=vis[i].lo[j];
+   if(vis[i].hi[j]>hi)hi=vis[i].hi[j];
+  }
+ }
+ over.lo=(int16_t)lo; over.hi=(int16_t)hi;
+}
+/* The overlap view (3.3 step 1), before the views through links, mirrors
+ * and windows: from the game's start sector (forced) and camera, the far
+ * level's near surfaces moved to over_z, flat, drawing nothing, in the
+ * openings' columns on their side of the horizon. */
+__attribute__((noinline,cold)) static void overlap(const b64_view_t *main,int32_t row)
+{
+ const game_view_t *g=main->game; uint32_t first=nitems,sprites=nsprites,mark=nsaved;
+ int ceiling=g->over_side==GAME_OVER_CEILING,k=!ceiling;   /* k: the far surfaces, floors (0) of a ceiling view */
+ int top=ceiling ? 0 : row<0 ? 0 : row>rf.vp_h ? rf.vp_h : row;
+ int bottom=ceiling ? (row+1<0 ? 0 : row+1>rf.vp_h ? rf.vp_h : row+1) : rf.vp_h;
+ int sc[4]={over.lo,top,over.hi,bottom}; int32_t i;
+ if(g->over_sect<0 || g->over_sect>=numsectors)return;
+ if(rf.tilted ? !rolled_scissor(over.lo,over.hi,(unsigned)ceiling,row,sc) : top>=bottom)return;
+ for(i=0;i<g->over_count;++i) {
+  int32_t s=g->over_sects[i];
+  if(s<0 || s>=numsectors || !keep(s,k))continue;
+  if(k) { sector[s].ceilingz=g->over_z; sector[s].ceilingheinum=0; }
+  else { sector[s].floorz=g->over_z; sector[s].floorheinum=0; }
+  link_of[2*s+k]=LINK_NONE;
+ }
+ rf.view.x=g->over_x; rf.view.y=g->over_y; rf.view.sect=g->over_sect; rf.view.pass=GAME_VIEW_OVERLAP;
+ vp_scissor(sc[0],sc[1],sc[2],sc[3]);
+#ifdef B64_BAKE
+ {
+  uint32_t bmark=r_bake_count();
+  flood(g->over_sect,over.lo,over.hi);
+  collect(1); sort(first,nitems); submit(first,nitems,SUBMIT_ALL);
+  r_bake_truncate(bmark); bake_first=0;
+ }
+#else
+ flood(g->over_sect,over.lo,over.hi);
+ collect(1); sort(first,nitems); submit(first,nitems,SUBMIT_ALL);
+#endif
+ restore(mark);
+ nitems=first; nsprites=sprites; rf.view=*main; ++rf.stats->portals;
+}
+#endif
 /* Views through the linked surfaces and mirrors the main view found
  * (build-render.md section 10; docs/design/render.md 3). A linked surface's
  * view is drawn from the camera moved by the link's displacement, starting
  * in the linked sector, flooded only through the columns the opening
  * covers, and kept to the opening's side of the horizon; a mirror's from
  * the reflected camera, starting in the mirror's sector, in the columns the
- * wall covers. The main view is drawn over them afterwards with the depth
+ * wall covers; a window's (Shadow Warrior, sw-view.md 5.3) from the camera
+ * moved by the link's displacement, not flipped, starting in the link's
+ * forced sector, in the columns the wall covers. The overlap view comes
+ * first, with the depth cleared after it when another view follows.
+ * The main view is drawn over them afterwards with the depth
  * cleared; the linked surface or mirror wall itself draws nothing, so the
  * view through it stays visible there. */
 static void through_openings(void)
 {
  b64_view_t main=rf.view; uint32_t first=nitems,sprites=nsprites,k; int32_t row=rf.horizon_q8>>8,c=rf.cosine,s=rf.sine,start;
+#if B64_SW
+ if(over.lo<over.hi) {
+  overlap(&main,row);
+  if(nopenings && rf.stats->portals) { vp_scissor(0,0,B64_WIDTH,rf.vp_h); b64_gpu_clear_depth(); r_material_reset(); }
+ }
+#endif
  for(k=0;k<nopenings;++k) {
   const b64_link_t *l=&rf.map->links[openings[k].link];
   int top=l->ceiling!=0u ? 0 : row<0 ? 0 : row>rf.vp_h ? rf.vp_h : row;
   int bottom=l->ceiling==1u ? (row+1<0 ? 0 : row+1>rf.vp_h ? rf.vp_h : row+1) : rf.vp_h;
   int sc[4]={openings[k].lo,top,openings[k].hi,bottom};
   if(rf.tilted ? !rolled_scissor(openings[k].lo,openings[k].hi,l->ceiling,row,sc) : top>=bottom)continue;
-  if(l->ceiling==B64_LINK_MIRROR) { reflect(&main,l->target,l->sector); start=l->sector; }
-  else { rf.view.x=main.x+l->dx; rf.view.y=main.y+l->dy; rf.view.z=main.z+l->dz; rf.view.sect=l->target; start=l->target; }
+  if(l->ceiling==B64_LINK_MIRROR) { reflect(&main,l->target,l->sector); start=l->sector; rf.view.pass=GAME_VIEW_MIRROR; }
+#if B64_SW
+  else if(l->ceiling==B64_LINK_WINDOW) {
+   rf.view.x=main.x+l->dx; rf.view.y=main.y+l->dy; rf.view.z=main.z+l->dz; rf.view.sect=l->pad; start=l->pad;
+   rf.view.pass=GAME_VIEW_WINDOW;
+  }
+#endif
+  else {
+   rf.view.x=main.x+l->dx; rf.view.y=main.y+l->dy; rf.view.z=main.z+l->dz; rf.view.sect=l->target; start=l->target;
+   rf.view.pass=GAME_VIEW_LINK;
+  }
   vp_scissor(sc[0],sc[1],sc[2],sc[3]);
 #ifdef B64_BAKE
   {
@@ -1142,7 +1320,7 @@ static inline __attribute__((always_inline)) int16_t view_setup(const b64_view_t
  int16_t start=(int16_t)view->sect;
  if(!rf.map || !slot_of)sys_error("render: no map");
  memset(stats,0,sizeof(*stats));
- rf.view=*view; rf.stats=stats;
+ rf.view=*view; rf.view.pass=GAME_VIEW_MAIN; rf.stats=stats;
  /* The flood starts in the sector that holds the camera: the sector given
   * may have stopped holding it when the game moved wall points (E1M1's
   * start: the grave's sector 30 shrinks to 4 units at tick 0 and the
@@ -1165,6 +1343,65 @@ static inline __attribute__((always_inline)) int16_t view_setup(const b64_view_t
  if(view->tilt&2047)roll_setup(view->tilt&2047);
  return start;
 }
+#if B64_TILE_VIEWS
+int r_target_tile(int32_t picnum,b64_tile_t *tile)
+{
+ uint32_t i;
+ for(i=0;i<r_ntargets;++i)
+  if(targets[i].tile==picnum && (int32_t)i!=drawing) {
+   memset(tile,0,sizeof(*tile));
+   tile->format=R_TILE_TARGET; tile->width=tile->height=B64_GPU_TARGET; tile->rows=B64_GPU_TARGET_ROWS;
+   tile->pieces=B64_GPU_TARGET/B64_GPU_TARGET_ROWS;
+   return 1;
+  }
+ return 0;
+}
+const uint16_t *r_target_pixels(int32_t picnum)
+{
+ uint32_t i;
+ for(i=0;i<r_ntargets;++i)if(targets[i].tile==picnum)return targets[i].pixels;
+ sys_error("render: tile %ld has no target",(long)picnum);
+ return NULL;
+}
+/* The game's tile views of the frame (sw-view.md 5.4), drawn before the
+ * frame's own view (b64_gpu_target): each a whole view from its camera,
+ * flooded from its sector (searched as for the frame), without views
+ * through links, mirrors or windows, sprites through the hook with pass
+ * GAME_VIEW_TILE; then the frame's own view set up again. */
+__attribute__((noinline,cold)) static int16_t tile_views(const b64_view_t *view,b64_render_stats_t *stats)
+{
+ const game_view_t *g=view->game; b64_render_stats_t ts; int32_t i;
+ nsaved=0; if(g->surf_count)surfaces(g,GAME_SURFACE_ALL);
+ for(i=0;i<g->tile_count && i<GAME_TILE_VIEWS;++i) {
+  const game_tile_view_t *t=&g->tiles[i]; b64_view_t v=*view; uint32_t k; int16_t start;
+  if(t->tile<0 || t->tile>=numtiles || t->sect<0 || t->sect>=numsectors)continue;
+  for(k=0;k<r_ntargets && targets[k].tile!=t->tile;++k) {}
+  if(k==r_ntargets) {
+   if(k==TARGET_MAX) {
+    log_printf("render: tile view of tile %ld: more than %lu tiles drawn by views\n",(long)t->tile,(unsigned long)TARGET_MAX);
+    continue;
+   }
+   targets[k].pixels=(uint16_t *)(((uintptr_t)b64_map_alloc(B64_GPU_TARGET_BYTES+63u)+63u)&~(uintptr_t)63u);
+   targets[k].tile=(int16_t)t->tile;
+   ++r_ntargets;
+  }
+  v.x=t->x; v.y=t->y; v.z=t->z; v.ang_q16=t->ang_q16; v.horiz_q16=t->horiz_q16; v.sect=t->sect;
+  v.tilt=0; v.palette=0; v.tint_a=0;
+  drawing=(int32_t)k;
+  start=view_setup(&v,&ts);
+  rf.view.pass=GAME_VIEW_TILE;
+  b64_gpu_target(targets[k].pixels,rf.horizon_q8);
+  r_material_reset();
+  nitems=nsprites=nopenings=0;
+  flood(start,161-rf.span_h,159+rf.span_h); collect(1); sort(0,nitems); submit(0,nitems,SUBMIT_ALL);
+  b64_gpu_target(NULL,0);
+  r_material_reset();
+  drawing=-1;
+ }
+ restore(0);
+ return view_setup(view,stats);
+}
+#endif
 /* A split frame's view k, every view's world drawn: its 2D layer on the
  * screen's own projection (draw2d maps it into the view), timed. */
 __attribute__((noinline,cold)) void r_split_overlay(uint32_t k,b64_render_stats_t *stats)
@@ -1181,12 +1418,21 @@ __attribute__((noinline,cold)) void r_split_overlay(uint32_t k,b64_render_stats_
 __attribute__((noinline,cold)) void b64_render_warm(const b64_view_t *view)
 {
  b64_render_stats_t stats; int16_t start=view_setup(view,&stats);
+#if B64_SW
+ const game_view_t *g=view->game;
+#endif
  b64_io_drain();   /* the audio streams' reads: a synchronous read needs none pending */
  nitems=nsprites=nopenings=0; warming=1; r_walls_frame();
 #ifdef B64_BAKE
  r_bake_frame(1);
 #endif
+#if B64_SW
+ nsaved=0; if(g && g->surf_count)surfaces(g,GAME_SURFACE_ALL|GAME_SURFACE_MAIN);
  flood(start,161-rf.span_h,159+rf.span_h); collect(0);
+ restore(0);
+#else
+ flood(start,161-rf.span_h,159+rf.span_h); collect(0);
+#endif
 #ifdef B64_BAKE
  gov_us=estimate(nvis,stats.items,stats.items,stats.sprites_culled);
 #else
@@ -1230,13 +1476,40 @@ void b64_render_frame(const b64_view_t *view,b64_render_stats_t *stats)
  if(!split) { gv.horizon_q8=rf.horizon_q8; gv.clear=1; b64_gpu_frame_begin(&gv); }
  r_material_reset();
  if(split) { b64_gpu_viewport(rf.vp_x0,rf.vp_y0,rf.vp_shift,rf.horizon_q8); vp_scissor(0,0,B64_WIDTH,rf.vp_h); }
+#if B64_TILE_VIEWS
+ if(world && !split && view->game && view->game->tile_count)start=tile_views(view,stats);
+#endif
  if(world) {
+#if B64_SW
+  /* The game's surface overrides (sw-view.md 4.4): those of every view
+   * for the whole frame, the frame's own view's around its collection
+   * and its submission (not the overlap view's, the mirrors' or the
+   * windows'). */
+  const game_view_t *g=view->game; uint32_t every=0;
+  int sw=g && (g->surf_count || g->over_side);
+#endif
   nitems=nsprites=nopenings=0;
+#if B64_SW
+  over.lo=over.hi=0; nsaved=0;
+  if(sw && g->surf_count) { surfaces(g,GAME_SURFACE_ALL); every=nsaved; surfaces(g,GAME_SURFACE_MAIN); }
+#endif
   t[0]=sys_profile_ticks(); flood(start,161-rf.span_h,159+rf.span_h);
   t[1]=sys_profile_ticks(); collect(0);
+#if B64_SW
+  if(sw && g->over_side)over_find(g);
+#endif
   t[2]=sys_profile_ticks(); sort(0,nitems);
   /* The sky first, then the views through linked surfaces, then the world. */
-  t[3]=sys_profile_ticks(); submit(0,nitems,SUBMIT_SKY); through_openings(); submit(0,nitems,SUBMIT_WORLD);
+  t[3]=sys_profile_ticks(); submit(0,nitems,SUBMIT_SKY);
+#if B64_SW
+  if(!sw) { through_openings(); submit(0,nitems,SUBMIT_WORLD); }
+  else {
+   restore(every); through_openings();
+   surfaces(g,GAME_SURFACE_MAIN); submit(0,nitems,SUBMIT_WORLD); restore(0);
+  }
+#else
+  through_openings(); submit(0,nitems,SUBMIT_WORLD);
+#endif
   t[4]=sys_profile_ticks();
   stats->flood_us=sys_profile_us(t[1]-t[0]); stats->collect_us=sys_profile_us(t[2]-t[1]);
   stats->sort_us=sys_profile_us(t[3]-t[2]); stats->submit_us=sys_profile_us(t[4]-t[3]);

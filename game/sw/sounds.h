@@ -61,7 +61,8 @@ typedef enum
 } Voc3D_Flags;
 
 struct VOCstruct;
-typedef struct VOCstruct VOC_INFO, *VOC_INFOp;
+typedef struct VOCstruct VOC_INFO;
+typedef const VOC_INFO *VOC_INFOp;
 struct VOC3Dstruct;
 typedef struct VOC3Dstruct VOC3D_INFO, *VOC3D_INFOp;
 struct ambientstruct;
@@ -136,20 +137,20 @@ typedef enum
 //struct STATEstruct;
 //typedef struct VOCstruct VOC_INFO, *VOC_INFOp;
 
+// b64: the table is read only and holds what the game reads while it plays
+// (8 bytes an entry). The file names are read once, by the transient unit
+// gstart at game_init (SwVocResolve), into voc_sample; the PC's sound cache
+// (data, datalen, lock, playing) and the unused voc_num are gone.
 struct VOCstruct
     {
-    char name[14];                      // name of voc file on disk
-    BYTEp data;                         // pointer to voc data
-    int datalen;                        // length of voc data
     SHORT pitch_lo;                     // lo pitch value
     SHORT pitch_hi;                     // hi pitch value
+    SHORT voc_dist8;                    // Sound's distance effectiveness / 8 (VOC_DISTANCE)
     BYTE priority;                      // priority at which vocs are played
-    SHORT voc_num;                      // Backward reference to parent sound
-    int voc_distance;                   // Sound's distance effectiveness
-    Voc_Flags voc_flags;                // Various allowable flag settings for voc
-    BYTE lock;                          // locking byte for caching
-    BYTE playing;                       // number of this type of sound currently playing
+    BYTE voc_flags;                     // Various allowable flag settings for voc (Voc_Flags)
     };
+// Every distance of the table is a multiple of 8 within 8 x 32767.
+#define VOC_DISTANCE(vp) ((int)(vp)->voc_dist8 * 8)
 
 
 // JIMSOUND3D(tm) variables section //////////////////////////////////////////
@@ -179,6 +180,20 @@ struct VOC3Dstruct
     BOOL FX_Ok;                         // Did this sound play ok?
     };
 
-extern VOC_INFO voc[];
+extern const VOC_INFO voc[];
+// The pack's sample of each entry (eng_snd_sample of its file name), -1 for
+// none; filled at game_init.
+extern int16_t voc_sample[];
+void SwVocResolve(void);
+
+// b64: the sound layer (sounds.c; docs/specs/sw-audio.md, PORT.md 4).
+int PlaySoundGate(int *gate, int num, int *x, int *y, int *z, Voc3D_Flags flags);
+BOOL SoundGateActive(int gate);
+void StopSoundGate(int *gate);
+void PlaySoundListener(int num);
+void SwSoundMapStart(void);
+void SwSoundLoaded(void);
+void SwSoundTick(void);
+void SwSoundLevelEnd(void);
 
 #endif

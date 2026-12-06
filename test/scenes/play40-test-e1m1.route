@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# The game rate schedule (docs/specs/sw-sim.md 1.2) on the engine path: the
+# synthetic test game built to declare 40 Hz (make B64_TEST=1 B64_GAME=test
+# B64_TEST_RATE=40) in a real-time play scene on trace-test-e1m1's input,
+# so its engine ticks run 1, 1, 2 game ticks, from the start again after
+# each map load (the exit to e1m2 after game tick 200, its restart). Input
+# comes per game tick: the state hash of every game tick must equal
+# trace-test-e1m1's in the same build (one game tick per scene tick):
+#   test/run/trace.sh --reference <trace-test-e1m1's host trace.txt> this
+scene play40-test-e1m1
+start boot
+map e1m1
+maps e1m2
+ticks 600
+seed 0
+game test play input input/e1m1-walk.txt
+observe pools
+observe trace

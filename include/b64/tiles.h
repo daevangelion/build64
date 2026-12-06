@@ -2,6 +2,7 @@
 #ifndef B64_TILES_H
 #define B64_TILES_H
 #include <stdint.h>
+#include "b64/build.h"   /* picanm_t */
 /* Tile store and tile cache (docs/formats/n64-tiles.md, docs/design/tile-cache.md).
  * A tile is a chain of pieces: full-width row strips that fit TMEM. Pieces
  * are read on demand from the cart by one DMA each into the `tiles` pool
@@ -57,6 +58,11 @@ typedef struct {
   * (tools/cook/carts.py). Must stay 0; the first few are logged
   * ("res-miss: tile"). */
  uint32_t absent;
+#if B64_SW
+ /* Since boot: full-resolution entries the 2D layer read from the cart
+  * (the half-resolution set bound, n64-tiles.md 6). */
+ uint32_t layer_reads;
+#endif
 } b64_tile_stats_t;
 /* Boot, after the pack is mounted: the lookup palettes and every table the
  * cache needs, from the `tiles` pool; the rest of the pool is the arena. */
@@ -67,15 +73,27 @@ void b64_tiles_bind(uint32_t tileset);
 uint32_t b64_tiles_bound(void);
 /* 0 when the tile has nothing to draw (empty, absent, out of range). With
  * surface set, the surface version when the tile has one; else (or when it
- * has only a surface version) the other. */
+  * has only a surface version) the other. Surface 2 (B64_TILE_SKY): the
+  * sky's version, as 1 except the first entry when the second entry's row
+  * sets SKY_FIRST (a large sky, n64-tiles.md 1 and 2). */
+#define B64_TILE_SKY 2
+/* Surface 3 (B64_TILE_2D): the 2D layer's version, the first entry of the
+ * full-resolution set even when the cache reads the half-resolution set
+ * (n64-tiles.md 6; a build without Shadow Warrior: as 0). */
+#if B64_SW
+#define B64_TILE_2D 3
+#else
+#define B64_TILE_2D 0
+#endif
 int b64_tile_info(int32_t tile, int surface, b64_tile_t *out);
 /* 1 when the bound store has an entry for the tile (drawable or empty). */
 int b64_tile_stored(int32_t tile);
 /* Once per frame, before any use: publish finished reads, start the
  * frame's accounting. */
 void b64_tiles_frame(uint32_t frame);
-/* Mark a piece drawn this frame (sets the tile's drawn flag), request it
- * if it is absent, and return its texels and the palette of `pal`.
+/* Mark a piece drawn this frame (it is not evicted in this frame; the
+ * renderer sets the tile's gotpic bit, docs/specs/sw-sim.md 5.2), request
+ * it if it is absent, and return its texels and the palette of `pal`.
  * Returns 1 when resident, 0 when the caller draws the stand-in. With
  * `out` NULL it only marks and requests (no palette is made). */
 int b64_tile_use(int32_t tile, unsigned version, unsigned piece, unsigned pal, b64_tile_piece_t *out);
@@ -107,12 +125,26 @@ int b64_tile_preload(int32_t tile);
 #define B64_TILE_KEEP_BYTES 65536u
 int b64_tile_keep(int32_t tile);
 void b64_tiles_stats(b64_tile_stats_t *out);
+/* The bound tile set's picanm as cooked (docs/specs/sw-sim.md 5.1: a save
+ * carries the records the game changed): its metadata read from the pack
+ * into `scratch` (16-byte aligned, at least b64_tiles_cooked_room() bytes;
+ * no read may be pending), *count its entries (tile numbers past them are
+ * 0 x 0 with no animation). NULL when no set is bound or the scratch does
+ * not fit. b64_tiles_cooked_room: 0 when no set is bound. */
+#if B64_SW
+uint32_t b64_tiles_cooked_room(void);
+const picanm_t *b64_tiles_cooked(uint8_t *scratch, uint32_t bytes, uint32_t *count);
+/* 1 when the live picanm table differs from the cooked one (by CRC-32 of
+ * the whole table against the bind's; no pack read): a save with nothing
+ * to carry and a load with nothing to write back skip the read above. */
+int b64_tiles_anims_changed(void);
+#endif
 /* Lend the whole arena to engine/save (a save or load holds the game's
  * stream, hundreds of KiB, while the map stays resident). Between frames
  * only (fatal inside one, before boot, or twice): the piece reads in flight
  * land first, then every resident piece is dropped. Until b64_tiles_return
  * the cache reads nothing: b64_tile_use and b64_tile_preload return 0 (the
- * draw uses stand-ins) and gotpic is not marked. Returns the arena (16-byte
+ * draw uses stand-ins). Returns the arena (16-byte
  * aligned) and its size. */
 uint8_t *b64_tiles_borrow(uint32_t *bytes);
 /* Take the arena back, empty (between frames; fatal without a borrow). */
@@ -139,7 +171,8 @@ const uint8_t *b64_tiles_base(unsigned palette);
  * the model seen along the model-relative angle v * 256, cooked like a
  * sprite tile and cached and drawn as tile number
  * B64_TILE_MODEL_BASE + 8 m + v (above every tile set's tile numbers; no
- * gotpic bit) through b64_tile_info / b64_tile_use / b64_tile_preload. */
+ * gotpic bit: the sprite's own tile has it) through b64_tile_info /
+ * b64_tile_use / b64_tile_preload. */
 #define B64_TILE_MODEL_BASE 0x7e00
 #define B64_TILE_MODELS 64
 typedef struct {
@@ -148,6 +181,11 @@ typedef struct {
  int32_t anchor16;    /* texels * 16 from the picture's left edge to the column of the model's pivot */
  int32_t middle16;    /* rows * 16 from the top to the model's vertical middle (zsiz / 2) */
  int32_t foot16;      /* the same for a sprite that is not centred (zsiz / 2 + zpivot) */
+#if B64_SW
+ /* the picture's own size: texels across, rows; the cooked tile's may be
+  * halved (the half-resolution set, n64-tiles.md 6) */
+ int32_t width, height;
+#endif
 } b64_tile_model_t;
 /* 0 when the pack has no model section, the model has no record, or the
  * view draws nothing. */

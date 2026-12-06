@@ -31,6 +31,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "names2.h"
 //#include "panel.h"
 #include "game.h"
+#include "swentry.h"
 #include "tags.h"
 #include "mathutil.h"
 #include "weapon.h"
@@ -115,7 +116,7 @@ int DoWallMove(SPRITEp sp)
             if (TEST(wallp->extra, WALLFX_SECTOR_OBJECT))
                 {
                 SECTOR_OBJECTp sop;
-                sop = DetectSectorObjectByWall(wallp);
+                sop = SW_ENTRY(DetectSectorObjectByWall)(wallp);
                 ASSERT(sop);
                 SOwallmove(sop, sp, wallp, dist, &nx, &ny);
 
@@ -216,13 +217,13 @@ int DoWallMoveMatch(short match)
 
 #include "saveable.h"
 
-static saveable_code saveable_wallmove_code[] = {
+static const saveable_code saveable_wallmove_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(DoWallMove),
 	SAVE_CODE(CanSeeWallMove),
 	SAVE_CODE(DoWallMoveMatch),
 };
 
-saveable_module saveable_wallmove = {
+const saveable_module saveable_wallmove SAVEABLE_RODATA = {
 	// code
 	saveable_wallmove_code,
 	SIZ(saveable_wallmove_code),

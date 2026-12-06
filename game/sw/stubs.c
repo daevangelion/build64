@@ -12,61 +12,28 @@
 #include "demo.h"
 #include "parent.h"
 #include "sounds.h"
+#include "swunit.h"
 
-/* ---- 3.1 Renderer and video state (engine: game_view, game_view_sprites,
- * game_draw_2d; S5-S9) ---- */
-int32_t xdim = 320, ydim = 200, xdimen = 320, ydimen = 200, bpp = 8, fullscreen, vidoption, numpages = 1;
+/* ---- 3.1 Video state the game's code still names (the view is
+ * b64view.c: game_view, game_view_sprites, game_draw_2d) ---- */
+int32_t xdim = 320, ydim = 200, numpages = 1;
 int32_t windowx1, windowy1, windowx2 = 319, windowy2 = 199;
-intptr_t frameplace;
-int16_t pskyoff[MAXPSKYTILES], pskybits;
-int32_t parallaxyoffs, parallaxyscale, visibility, parallaxvisibility;
+int32_t parallaxyoffs, parallaxyscale, visibility;
 uint8_t parallaxtype;
 int16_t startumost[MAXXDIM], startdmost[MAXXDIM];
 int32_t widescreen, pixelaspect;
-spritetype tsprite[MAXSPRITESONSCREEN];
-int32_t spritesortcnt;
-uint8_t palette[768];
-uint8_t *palookup[256];
-int16_t numpalookups;
 intptr_t waloff[MAXTILES];
-uint8_t walock[MAXTILES];
 int32 ScreenHeight = 200, ScreenWidth = 320, ScreenMode, ScreenDisplay, ScreenBPP = 8;
 unsigned char palette_data[256][3];
-ParentalStruct aVoxelArray[MAXTILES];
 
-void drawrooms(int32_t x, int32_t y, int32_t z, int16_t ang, int32_t horiz, int16_t sectnum)
-{ (void)x; (void)y; (void)z; (void)ang; (void)horiz; (void)sectnum; }
-void drawmasks(void) { }
-void drawmapview(int32_t x, int32_t y, int32_t zoom, int16_t ang) { (void)x; (void)y; (void)zoom; (void)ang; }
-void rotatesprite(int32_t sx, int32_t sy, int32_t z, int16_t a, int16_t picnum, int8_t dashade,
-    uint8_t dapalnum, uint8_t dastat, int32_t cx1, int32_t cy1, int32_t cx2, int32_t cy2)
-{
-    (void)sx; (void)sy; (void)z; (void)a; (void)picnum; (void)dashade; (void)dapalnum; (void)dastat;
-    (void)cx1; (void)cy1; (void)cx2; (void)cy2;
-}
-void nextpage(void) { }
-void flushperms(void) { }
-void clearview(int32_t col) { (void)col; }
 void setview(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
 { windowx1 = x1; windowy1 = y1; windowx2 = x2; windowy2 = y2; }
-void setviewtotile(int16_t tilenume, int32_t xsiz, int32_t ysiz) { (void)tilenume; (void)xsiz; (void)ysiz; }
-void setviewback(void) { }
-void squarerotatetile(int16_t tilenume) { (void)tilenume; }
-void preparemirror(int32_t dax, int32_t day, int32_t daz, int16_t daang, int32_t dahoriz, int16_t dawall,
-    int16_t dasector, int32_t *tposx, int32_t *tposy, int16_t *tang)
-{
-    (void)daz; (void)dahoriz; (void)dawall; (void)dasector;
-    *tposx = dax; *tposy = day; *tang = daang;
-}
-void completemirror(void) { }
 void printext256(int32_t xpos, int32_t ypos, int16_t col, int16_t backcol, const char *name, char fontsize)
 { (void)xpos; (void)ypos; (void)col; (void)backcol; (void)name; (void)fontsize; }
 void makepalookup(int32_t palnum, uint8_t *remapbuf, int8_t r, int8_t g, int8_t b, uint8_t dastat)
 { (void)palnum; (void)remapbuf; (void)r; (void)g; (void)b; (void)dastat; }
 void setbrightness(int8_t dabrightness, uint8_t *dapal, char noapply) { (void)dabrightness; (void)dapal; (void)noapply; }
 void COVERsetbrightness(int bright, unsigned char *pal) { (void)bright; (void)pal; }
-void SetFadeAmt(PLAYERp pp, short damage, unsigned char startcolor) { (void)pp; (void)damage; (void)startcolor; }
-void DoPaletteFlash(PLAYERp pp) { (void)pp; }
 void loadtile(int16_t tilenume) { (void)tilenume; }
 void allocache(void **newhandle, int32_t newbytes, uint8_t *newlockptr) { (void)newbytes; (void)newlockptr; *newhandle = NULL; }
 int setgamemode(char davidoption, int32_t daxdim, int32_t daydim, int32_t dabpp)
@@ -81,7 +48,6 @@ void clearbufbyte(void *d, int32_t c, int32_t a)
         p[i] = (uint8_t)(a >> ((i & 3) * 8));
 }
 void VideoRestart(void) { }
-void drawoverheadmap(int cposx, int cposy, int czoom, short cang) { (void)cposx; (void)cposy; (void)czoom; (void)cang; }
 
 /* ---- 3.2 Front end, menus, messages (engine/ui, eng_msg; S14) ---- */
 BOOL UsingMenus, MenuInputMode, ForceMenus, SpriteInfo;
@@ -92,7 +58,7 @@ void MNU_DrawMenu(void) { }
 void MNU_DrawSmallString(short x, short y, const char *string, short shade, short pal)
 { (void)x; (void)y; (void)string; (void)shade; (void)pal; }
 void MNU_MeasureSmallString(const char *string, short *w, short *h) { (void)string; *w = 0; *h = 0; }
-void MNU_MeasureString(const char *string, short *w, short *h) { (void)string; *w = 0; *h = 0; }
+UNIT_CODE(mp) void MNU_MeasureString(const char *string, short *w, short *h) { (void)string; *w = 0; *h = 0; }
 VOID ResetMenuInput(VOID) { }
 VOID StatScreen(PLAYERp mpp) { (void)mpp; }
 void TerminateGame(void) { sys_error("sw: TerminateGame"); }
@@ -105,17 +71,13 @@ VOID MenuLevel(VOID) { }
 /* ---- 3.3 Demos and the PC sync check (not ported) ---- */
 BOOL DemoMode, DemoDone, DemoEdit, DemoInitOnce, DemoPlaying, DemoRecording, DemoDebugMode;
 char DemoFileName[16], DemoLevelName[16];
-SW_PACKET DemoBuffer[DEMO_BUFFER_MAX];
-int DemoRecCnt;
 short DemoDebugBufferMax;
 void DemoDebugWrite(void) { }
 void DemoPlayBack(void) { }
-void DemoPlaySetup(void) { }
+UNIT_CODE(gstart) void DemoPlaySetup(void) { }
 void DemoTerm(void) { }
 void DemoWriteBuffer(void) { }
 short NumSyncBytes = 1;
-CHAR sync_first[MAXSYNCBYTES][60];
-int sync_found, syncstate;
 void getsyncstat(void) { }
 void SyncStatMessage(void) { }
 void GetSyncInfoFromPacket(BYTEp packbuf, int packbufleng, int *j, int otherconnectindex)
@@ -136,6 +98,9 @@ int NumVoices = 8, NumChannels = 2, NumBits = 16, MixRate = 22050, MusicDevice, 
 void *MusicParams;
 unsigned char lumplockbyte[1];
 char cachedebug;
+/* What the simulation still asks the sound library: "not playing", "no
+ * voice" (sw-audio.md R1). The sound itself is sounds.c's sound layer on
+ * b64/snd.h, which never calls these. */
 int FX_SoundActive(void) { return 0; }
 int FX_StopSound(void) { return 0; }
 int FX_StopAllSounds(void) { return 0; }

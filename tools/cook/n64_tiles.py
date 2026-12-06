@@ -65,7 +65,10 @@ RECT = struct.Struct(">4H")   # a piece's rectangle: x0, y0, x1, y1 (cooked texe
 RECT_AT = {FMT_CI8: 8, FMT_CI4: 16}   # its offset in the head
 MARGIN = 1               # texels kept around the opaque ones: the filter mixes a texel with its neighbours
 ENTRY = struct.Struct(">IHBB")
-SECOND = struct.Struct(">H2xIHBB")
+SECOND = struct.Struct(">HHIHBB")
+SECOND_SKY_FIRST = 1     # second-entry row bit: the sky draws the tile's first entry (its sprite version)
+SECOND_HALF = 2          # second-entry row bit, half-resolution directories only: the entry is a halved version
+HALF_KEEP = 32           # half-resolution set (n64-tiles.md 6): a tile at most this wide and high keeps its size
 DIR_HEADER = struct.Struct(">4sIII")
 PAL_HEADER = struct.Struct(">4sIII")
 ERROR_LIMIT = 4.0
@@ -587,14 +590,19 @@ def _entry(item, flags=0):
             size_code(c.width, c.src_width), size_code(c.height, c.src_height))
 
 
-def directory(count, entries, store_bytes, seconds=None, point=()):
+def directory(count, entries, store_bytes, seconds=None, point=(), sky_first=(), halved=None):
     """entries: {tile number: (offset, Cooked) or EMPTY}, each tile's first
     version (its sprite version when it has one). seconds: {tile number:
     (offset, Cooked)}, the surface version of a tile that also has a sprite
     version. point: tile numbers drawn point sampled besides those cooked
     so (the frames of an animation one of whose frames is). The TDIR
-    section."""
+    section. sky_first: tiles with a second entry whose sky draws the first
+    entry (a large sky tile at source size, n64-tiles.md 2). halved: a
+    half-resolution directory (n64-tiles.md 6): (tile numbers whose first
+    entry, tile numbers whose second entry is a halved version); their
+    second rows set SECOND_HALF and the HALF bitmap follows the table."""
     seconds = seconds or {}
+    half_first, half_second = halved if halved is not None else ((), ())
     out = bytearray(DIR_HEADER.pack(b"B64T", VERSION, count, store_bytes))
     for num in range(count):
         item = entries.get(num)
@@ -608,7 +616,13 @@ def directory(count, entries, store_bytes, seconds=None, point=()):
     out += struct.pack(">II", len(seconds), 0)
     for num in sorted(seconds):
         assert entries.get(num) not in (None, EMPTY), num
-        out += SECOND.pack(num, *_entry(seconds[num], FLAG_POINT if num in point else 0))
+        out += SECOND.pack(num, (SECOND_SKY_FIRST if num in sky_first else 0) | (SECOND_HALF if num in half_second else 0),
+                           *_entry(seconds[num], FLAG_POINT if num in point else 0))
+    if halved is not None:
+        bits = bytearray((count + 7) // 8)
+        for num in half_first:
+            bits[num >> 3] |= 1 << (num & 7)
+        out += bits
     return bytes(out) + bytes(-len(out) % 16)
 
 
@@ -674,14 +688,16 @@ def base_rectangle(base, target):
     return best
 
 
-def palettes(colours, weights, count=16, bases=BASE_VARIANTS):
+def palettes(colours, weights, count=16, bases=BASE_VARIANTS, pal_weights=None):
     """The TPAL section (n64-tiles.md 3): per base palette id the variant it
     draws and the rectangle blended over it (alpha 0: none), per lookup the
     colour its shade table ends in and the vertex colour of each of its 64
     shade levels (brightness), then per base palette variant and lookup the
     RGBA5551 colour of every index at shade 0 (index 255: alpha 0): base
     palette[lookup row 0[index]]. weights: (256,) how often the stored
-    tiles use each source index."""
+    tiles use each source index. pal_weights: {pal: (256,)} the weights of
+    a lookup's brightness in place of `weights` (Shadow Warrior: the tiles
+    the maps draw with that pal; n64-tiles.md 3)."""
     assert bases[0] == 0 and len(set(bases)) == len(bases) and all(0 <= b < BASE_IDS for b in bases)
     out = bytearray(PAL_HEADER.pack(b"B64P", VERSION, count, len(bases)))
     out += bytes(bases.index(b) if b in bases else 0 for b in range(BASE_IDS))
@@ -702,7 +718,7 @@ def palettes(colours, weights, count=16, bases=BASE_VARIANTS):
         source = pal if pal in colours.lookups else 0
         last = colours.base[colours.lookups[source][-1]].astype(np.float64)
         fades += bytes(int(v) for v in np.rint(last[:TRANSPARENT].mean(axis=0))) + b"\xff"
-        rgb = brightness(colours, source, weights)
+        rgb = brightness(colours, source, (pal_weights or {}).get(source, weights))
         assert len(rgb) == 64
         levels += np.concatenate((rgb, np.full((64, 1), 255, np.uint8)), axis=1).tobytes()
     out += fades + levels + tables

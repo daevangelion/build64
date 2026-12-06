@@ -48,6 +48,21 @@ static int describe(int32_t sect,int ceiling,flat_t *f)
 static flat_t kept;
 static int32_t kept_sect=-1;
 static int kept_ceiling;
+#if B64_SW
+/* Stat bits 7 and 8 (rf.map->flatstat): 1 masked (texel 255 transparent),
+ * 2 translucent, 3 the other translucency level (build-render.md 3.2;
+ * r_blend). Shadow Warrior's table takes 0.29 of one index's colour and
+ * 0.71 of the other's (least-squares fit of transluc.bin); level 3 is the
+ * one that shows the surface at 0.29: the water (tile 780, code 3) of the
+ * oracle's pic/bullet/water-above shows the pool floor through it. */
+__attribute__((noinline,cold)) static void flat_blend(rsurf_t *s,int32_t stat)
+{
+ switch((stat>>7)&3) {
+ case 1: if(s->tile.flags&B64_TILE_MASKED)s->pass=PASS_CUTOUT; break;
+ default: s->pass=PASS_BLEND; s->blend=r_blend(((stat>>7)&3)==3); break;
+ }
+}
+#endif
 int r_flat_surface(int32_t sect,int ceiling,rsurf_t *s,int listed)
 {
  flat_t *f=&kept; int32_t z;
@@ -59,10 +74,14 @@ int r_flat_surface(int32_t sect,int ceiling,rsurf_t *s,int listed)
   z=ceiling ? getceilzofslope((int16_t)sect,rf.view.x,rf.view.y) : getflorzofslope((int16_t)sect,rf.view.x,rf.view.y);
   if(ceiling ? rf.view.z<=z : rf.view.z>=z)return 0;
  }
+ r_got(f->picnum);
  r_surf_clear(s);
  if(!b64_tile_info(f->picnum,1,&s->tile))return 0;
  s->picnum=f->picnum; s->pal=ceiling ? sector[sect].ceilingpal : sector[sect].floorpal;
  s->pass=PASS_OPAQUE; s->repeat_s=s->repeat_t=REPEAT_WRAP;
+#if B64_SW
+ if((f->stat&0x180) && rf.map->flatstat)flat_blend(s,f->stat);
+#endif
  r_all_pieces(s);
  if(!listed)return 1;   /* the collection takes the key and pieces only */
  s->shade=ceiling ? sector[sect].ceilingshade : sector[sect].floorshade;

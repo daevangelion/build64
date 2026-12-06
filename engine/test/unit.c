@@ -48,6 +48,9 @@ static const char *const unit_engine[]={"test"};
 /* The step-aside's planted pointer: resident data pointing into unit test. */
 extern uint32_t b64_unit_test(uint32_t);
 static uint32_t (*volatile planted)(uint32_t);
+/* A packet route (b64/route.h flag 128), opened in the parent, replayed by
+ * operation 33 under Blood's declaration (packet_bytes 0). */
+static b64_route_t packet_route;
 /* Run one operation in a child; it must die through sys_error (exit 1) with
  * the stated reason on stderr. */
 static int operation_rejected(int operation,const char *reason)
@@ -68,7 +71,7 @@ static int operation_rejected(int operation,const char *reason)
   case 6: code_loading_begin();code_load("test");(void)code_call("test",UINT32_MAX);break;
   case 7: code_loading_begin();code_set_frame_handler(double_load_frame,NULL);code_loading_end();code_frame(0);break;
   case 8: code_frame(1000);code_loading_begin();code_load("init");break;
-  case 9: (void)eng_game_state_alloc(B64_BYTES_state+1u);break;
+  case 9: (void)eng_game_state_alloc(B64_POOL_BYTES(state)+1u);break;
   case 10: (void)b64_mem_alloc(B64_MEM_fb,16);break;
   case 11: mem_library_claim(B64_MEM_map);(void)b64_mem_alloc(B64_MEM_map,16);break;
   case 12: mem_boot_carve((void *)(uintptr_t)4096,1);break;
@@ -84,6 +87,8 @@ static int operation_rejected(int operation,const char *reason)
   case 30: code_loading_begin();code_load("test");planted=b64_unit_test;code_aside(unit_engine,1);break;
   case 31: code_loading_begin();code_aside(unit_engine,1);code_aside(unit_engine,1);break;
   case 32: code_map_log("e6m5",B64_BYTES_code/4096u+1u);break;
+  case 33: { game_decl_t blood={30u,GAME_PAD_BLOOD,0u,0u,NULL}; game_input_t gi; b64_rate_set(&blood);
+   b64_route_game_input(&packet_route,0,1,&gi); break; }
   /* The tile arena lent to engine/save: never inside a frame, before boot, or returned unlent. */
   case 26: { b64_gpu_view_t v; uint32_t n; v.horizon_q8=120*256; v.clear=1; b64_gpu_frame_begin(&v); (void)b64_tiles_borrow(&n); break; }
   case 27: { uint32_t n; (void)b64_tiles_borrow(&n); break; }
@@ -98,6 +103,12 @@ static int operation_rejected(int operation,const char *reason)
   case 24: code_loading_begin();code_closure(unit_a,1,0);code_closure(unit_a,1,31);break;
   case 25: code_loading_begin();code_closure(unit_a,1,0);code_unload("tgame_a");break;
   case 29: (void)eng_code_run("test",0);break;
+  /* The game's save unit (docs/architecture.md 6) runs beside no match:
+   * refused while split is loaded; without it the run goes past the guard
+   * (the planted fatal after it). */
+  case 34: case 35: { game_decl_t d={30u,GAME_PAD_BLOOD,0u,0u,"tgame_a"}; b64_rate_set(&d);
+   if(operation==34) { code_loading_begin(); code_load("split"); code_loading_end(); }
+   (void)eng_code_run("tgame_a",0); sys_error("save unit ran"); break; }
 #endif
   default:
    /* One byte more than the row, for every pool that is an arena. */
@@ -119,15 +130,32 @@ static int operation_rejected(int operation,const char *reason)
 }
 static void seal(uint8_t *route,uint32_t size) { wr(route+24,b64_crc32(0,route+32,size-32)); }
 static void seal_table(uint8_t *table,uint32_t size) { wr(table+20,b64_crc32(b64_crc32(0,table,20),table+32,size-32)); }
+/* The build table's PAK rows (include/b64/mem.h B64_PAK): outside the low
+ * carve when the boot's table is that one (B64_PAK_TABLE). */
+static const uint8_t pak_row[]={
+#define B64_POOL(id, kib, kind) B64_##kind == B64_PAK,
+#include B64_POOLS_DEF
+#undef B64_POOL
+};
 int b64_selftest(void)
 {
- unsigned checks=0,i; uint32_t total=0,rng=1,bitmap[32]; uint8_t *end=NULL;
+ unsigned checks=0,i; uint32_t total=0,pak=0,rng=1,bitmap[32]; uint8_t *end=NULL;
  b64_mem_stats_t p; mem_slots_t slots; void *first,*second;
  uint8_t route[B64_ROUTE_HEADER+12]={0}; b64_route_t r; b64_input_t in;
  for(i=0;i<B64_MEM_COUNT;++i) {
-  b64_mem_stats((int)i,&p); total+=p.budget; CHECK(p.used<=p.budget);
+  b64_mem_stats((int)i,&p); CHECK(p.used<=p.budget);
+  if(B64_PAK_TABLE && pak_row[i]) { pak+=p.budget; continue; }
+  total+=p.budget;
   if(p.kind==B64_CARVE) { if(end)CHECK(end==p.base); end=p.base+p.budget; }
  }
+#ifdef B64_POOLS_STOCK_DEF
+ /* Shadow Warrior's two tables (include/b64/pools-sw*.def): the low rows
+  * fill the stock 4 MiB less the reserve in both, the PAK rows fit the
+  * Pak's two rooms, and a stock fb row holds the stock display. */
+ CHECK(B64_MEM_COUNT==15 && total==4082u*1024u && pak<=B64_PAK_ROOM0_BYTES+B64_PAK_ROOM1_BYTES);
+ CHECK(mem_pak() ? pak && !B64_POOL_BYTES(fb) && !B64_POOL_BYTES(zbuf) :
+       !pak && B64_POOL_BYTES(fb)==2u*B64_WIDTH*B64_HEIGHT*2u && B64_POOL_BYTES(zbuf)==B64_WIDTH*B64_HEIGHT*2u);
+#else
  /* docs/architecture.md section 4.1, row by row. */
  CHECK(B64_BYTES_image==704u*1024u && B64_BYTES_code==128u*1024u && B64_BYTES_stack==64u*1024u);
  CHECK(B64_BYTES_fb==300u*1024u && B64_BYTES_zbuf==150u*1024u && B64_BYTES_gpu==144u*1024u);
@@ -135,8 +163,9 @@ int b64_selftest(void)
  CHECK(B64_BYTES_tiles==1056u*1024u && B64_BYTES_lists==128u*1024u);
  CHECK(B64_BYTES_state==256u*1024u && B64_BYTES_io==48u*1024u);
  CHECK(B64_BYTES_gameres==112u*1024u && B64_BYTES_render==196u*1024u);
- CHECK(B64_MEM_COUNT==15 && total==4082u*1024u && B64_RDRAM_BYTES-total==14u*1024u);
+ CHECK(B64_MEM_COUNT==15 && total==4082u*1024u && B64_RDRAM_BYTES-total==14u*1024u && !pak);
  CHECK(B64_BYTES_fb==2u*B64_WIDTH*B64_HEIGHT*2u && B64_BYTES_zbuf==B64_WIDTH*B64_HEIGHT*2u);
+#endif
  CHECK(sizeof(void *)==4);
  {
   /* The pacer across the clock's wrap: ticks due by the clock, at most a
@@ -314,7 +343,8 @@ int b64_selftest(void)
   wr(g+84,B64_ROUTE_GAME_PLAY|B64_ROUTE_GAME_HASH);seal(g,sizeof(g));CHECK(!b64_route_open(&v,g,sizeof(g)) && !v.every);
   wr(g+84,B64_ROUTE_GAME_EVERY);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0);
   wr(g+84,B64_ROUTE_GAME_PLAY|B64_ROUTE_GAME_PAD);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0); /* pad events beside runs */
-  wr(g+84,B64_ROUTE_GAME_PLAY|128u);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0);
+  wr(g+84,B64_ROUTE_GAME_PLAY|256u);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0);
+  wr(g+84,B64_ROUTE_GAME_PLAY|B64_ROUTE_GAME_PACKETS);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0); /* runs not packets */
   wr(g+84,B64_ROUTE_GAME_PLAY|B64_ROUTE_GAME_MATCH);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0); /* no match block */
   wr(g+84,B64_ROUTE_GAME_HASH);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0);
   wr(g+84,B64_ROUTE_GAME_START);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0);
@@ -357,6 +387,54 @@ int b64_selftest(void)
   wr(g+88,B64_ROUTE_SESSION|2u<<8);seal(g,sizeof(g));CHECK(b64_route_open(&v,g,sizeof(g))<0);wr(g+88,0); /* and a session */
   seal(g,sizeof(g));CHECK(!b64_route_open(&v,g,sizeof(g)) && !split_route(&v,&m));
  }
+#if B64_SW
+ /* (a build without Shadow Warrior, B64_SW 0, has no packet runs:
+  * engine/test/route.c) */
+ {
+  /* Packet runs (flag 128, docs/specs/sw-sim.md 2.2): a trace of packet A
+   * for 3 ticks and B for 2, then zero packets. */
+  static uint8_t g[B64_ROUTE_HEADER+B64_ROUTE_GAME_BLOCK+2*B64_ROUTE_RUN_BYTES];
+  static const uint8_t pa[10]={0x09,0x03,0xda,0xfc,0xe4,0x05,0x00,0x00,0x04,0x80}; /* 777 -806 -28 5 -2147221504 */
+  static const uint8_t pb[10]={0x01,0x00,0x00,0x00,0x7f,0x80,0x00,0x00,0x01,0x00}; /* 1 0 127 -128 65536 */
+  static const uint8_t zero[GAME_PACKET_MAX];
+  uint8_t *runs=g+B64_ROUTE_HEADER+B64_ROUTE_GAME_BLOCK; b64_route_t v; game_input_t gi;
+  game_decl_t saved=*b64_game_decl(),sw={40u,GAME_PAD_SW,B64_ROUTE_PACKET_BYTES,6144u,NULL};
+  uint32_t size=sizeof(g),k;
+  memcpy(g,"B64R",4);wr(g+4,B64_ROUTE_VERSION_GAME);wr(g+8,size);wr(g+12,10);memcpy(g+32,"e1m1",5);
+  memcpy(g+64,"sw",3);wr(g+80,2);wr(g+84,B64_ROUTE_GAME_PACKETS);
+  wr(runs,3);runs[4]=B64_ROUTE_PACKET_BYTES;memcpy(runs+5,pa,10);
+  wr(runs+24,2);runs[28]=B64_ROUTE_PACKET_BYTES;memcpy(runs+29,pb,10);seal(g,size);
+  CHECK(!b64_route_open(&packet_route,g,size) && !packet_route.play && packet_route.runs==2);
+  /* Blood declares no packet: replaying one is fatal. */
+  CHECK(operation_rejected(33,"route: packet runs of 10 bytes, the game declares 0"));
+  b64_rate_set(&sw);
+  for(k=1;k<=7;++k) {
+   const uint8_t *want=k<=3 ? pa : k<=5 ? pb : zero;
+   b64_route_game_input(&packet_route,0,k,&gi);
+   CHECK(gi.packet_bytes==B64_ROUTE_PACKET_BYTES && !memcmp(gi.packet,want,10) && !memcmp(gi.packet+10,zero,GAME_PACKET_MAX-10) &&
+         !gi.forward && !gi.strafe && !gi.turn && !gi.look && !gi.buttons && !gi.weapon && !gi.item);
+  }
+  b64_route_game_input(&packet_route,0,2,&gi);CHECK(!memcmp(gi.packet,pa,10));   /* an earlier tick again */
+  b64_route_game_input(&packet_route,0,0,&gi);CHECK(!gi.packet_bytes && !memcmp(gi.packet,zero,10));
+  /* Negative control: the same bytes without the flag are game_input_t fields, no packet. */
+  wr(g+84,0);seal(g,size);CHECK(!b64_route_open(&v,g,size));
+  b64_route_game_input(&v,0,1,&gi);CHECK(!gi.packet_bytes && gi.forward==0x0a09 && gi.strafe==0x03da);
+  wr(g+84,B64_ROUTE_GAME_PACKETS);
+  /* The check: the byte count is 10, the bytes after the packet zero. */
+  runs[28]=9;seal(g,size);CHECK(b64_route_open(&v,g,size)<0);
+  runs[28]=GAME_PACKET_MAX+1;seal(g,size);CHECK(b64_route_open(&v,g,size)<0);runs[28]=B64_ROUTE_PACKET_BYTES;
+  runs[15]=1;seal(g,size);CHECK(b64_route_open(&v,g,size)<0);runs[15]=0;
+  runs[24+23]=1;seal(g,size);CHECK(b64_route_open(&v,g,size)<0);runs[24+23]=0;
+  seal(g,size);CHECK(!b64_route_open(&v,g,size));
+  /* The flag needs runs and is not a front-end scene's (controls: without it they open). */
+  wr(g+80,0);size-=2*B64_ROUTE_RUN_BYTES;wr(g+8,size);
+  wr(g+84,B64_ROUTE_GAME_PLAY|B64_ROUTE_GAME_PACKETS);seal(g,size);CHECK(b64_route_open(&v,g,size)<0);
+  wr(g+84,B64_ROUTE_GAME_PLAY);seal(g,size);CHECK(!b64_route_open(&v,g,size));
+  wr(g+84,B64_ROUTE_GAME_PLAY|B64_ROUTE_GAME_FRONT|B64_ROUTE_GAME_PACKETS);seal(g,size);CHECK(b64_route_open(&v,g,size)<0);
+  wr(g+84,B64_ROUTE_GAME_PLAY|B64_ROUTE_GAME_FRONT);seal(g,size);CHECK(!b64_route_open(&v,g,size));
+  b64_rate_set(&saved);
+ }
+#endif
  {
   /* A 3-player play scene on pad events by port: tick 0 ports 0 and 2,
    * tick 3 port 1; a port holds until its next event. */
@@ -439,6 +517,8 @@ int b64_selftest(void)
  CHECK(operation_rejected(24,"code: the closure keeps 2 frames"));
  CHECK(operation_rejected(25,"code unit tgame_a belongs to the game's closure"));
  CHECK(operation_rejected(29,"eng_code_run: code unit test is the engine's, not a game unit"));
+ CHECK(operation_rejected(34,"eng_code_run: the game's save unit tgame_a in a match or online"));
+ CHECK(operation_rejected(35,"save unit ran"));
 #endif
  {
   /* docs/controls.md: jump and use are separate buttons. A held jumps and
@@ -456,6 +536,54 @@ int b64_selftest(void)
   p.buttons=B64_PAD_RIGHT;b64_input_game(p,0,&gi);CHECK((gi.buttons&ju)==GAME_IN_NEXTWEAPON);
   p.buttons=0;b64_input_game(p,B64_PAD_A|B64_PAD_B|B64_PAD_L,&gi);CHECK(gi.buttons==GAME_IN_RUN);
  }
+#if B64_SW
+ /* (a build without Shadow Warrior, B64_SW 0, has one schedule and pad
+  * table: engine/core/eng.c b64_rate_set refuses another) */
+ {
+  /* docs/specs/sw-sim.md 1.2 and 1.4: at 40 Hz engine ticks run 1, 1, 2
+   * game ticks, from 1 again after a restart, and the view fraction
+   * repeats 21845, 43690, 0 (0 in a scene drawn after every game tick);
+   * 2.3 and 2.4: GAME_PAD_SW, a press acts on the first game tick of an
+   * engine tick only. Blood's declaration is the control. */
+  static const game_decl_t sw={40u,GAME_PAD_SW,10u,6144u,NULL},blood={30u,GAME_PAD_BLOOD,0u,0u,NULL};
+  b64_input_t p={0,0,0}; game_input_t gi; uint32_t n,k[6],sum=0;
+  b64_rate_set(&sw); b64_rate_single(0);
+  for(n=0;n<6;++n)k[n]=b64_rate_step();
+  CHECK(k[0]==1 && k[1]==1 && k[2]==2 && k[3]==1 && k[4]==1 && k[5]==2 && eng_view_frac()==0);
+  CHECK(b64_rate_step()==1 && eng_view_frac()==21845 && b64_rate_step()==1 && eng_view_frac()==43690);
+  b64_rate_restart(); CHECK(b64_rate_step()==1 && eng_view_frac()==21845);
+  b64_rate_single(1); CHECK(eng_view_frac()==0); b64_rate_single(0);
+  b64_rate_restart(); for(n=0;n<3000;++n)sum+=b64_rate_step();
+  CHECK(sum==4000);
+  p.buttons=B64_PAD_A;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_JUMP && !gi.item && !gi.packet_bytes);
+  p.buttons=B64_PAD_B;b64_input_game(p,B64_PAD_B,&gi);CHECK(gi.buttons==GAME_IN_USE);
+  p.buttons=B64_PAD_R|B64_PAD_A;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.buttons==GAME_IN_RUNLOCK);
+  b64_input_game(p,p.buttons,&gi);CHECK(gi.buttons==0);
+  p.buttons=B64_PAD_R|B64_PAD_L;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.buttons==GAME_IN_CRAWLLOCK);
+  p.buttons=B64_PAD_UP;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_WEAPONMODE);
+  b64_input_game(p,B64_PAD_UP,&gi);CHECK(gi.buttons==0);
+  p.buttons=B64_PAD_R|B64_PAD_UP;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.buttons==GAME_IN_SPIN180);
+  p.buttons=B64_PAD_R|B64_PAD_DOWN;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.buttons==GAME_IN_HOLSTER);
+  p.buttons=B64_PAD_R|B64_PAD_LEFT;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.buttons==GAME_IN_PREVITEM);
+  p.buttons=B64_PAD_DOWN;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_USEITEM);
+  p.buttons=B64_PAD_R|B64_PAD_C_LEFT;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.item==1 && !gi.strafe);
+  b64_input_game(p,p.buttons,&gi);CHECK(!gi.item);
+  p.buttons=B64_PAD_R|B64_PAD_C_RIGHT;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.item==3 && !gi.strafe);
+  p.buttons=B64_PAD_C_LEFT;b64_input_game(p,0,&gi);CHECK(gi.strafe==2048 && !gi.buttons);
+  p.buttons=B64_PAD_C_UP;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_AIMUP && !gi.look);
+  p.buttons=B64_PAD_C_UP|B64_PAD_C_DOWN;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_LOOKCENTER);
+  p.buttons=B64_PAD_R|B64_PAD_C_DOWN;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_LOOKDOWN);
+  p.buttons=B64_PAD_R|B64_PAD_Z;b64_input_game(p,B64_PAD_R|B64_PAD_Z,&gi);CHECK(gi.buttons==GAME_IN_FIRE);
+  p.buttons=0;p.x=80;p.y=-80;b64_input_game(p,0,&gi);CHECK((gi.turn>>16)==28 && gi.forward==-2048 && !gi.buttons);
+  p.x=5;p.y=6;b64_input_game(p,0,&gi);CHECK(!gi.turn && !gi.forward);
+  p.x=p.y=0;
+  b64_rate_set(&blood);
+  p.buttons=B64_PAD_A;b64_input_game(p,0,&gi);CHECK(gi.buttons==(GAME_IN_JUMP|GAME_IN_RUN));
+  p.buttons=B64_PAD_UP;b64_input_game(p,0,&gi);CHECK(gi.buttons==(GAME_IN_PREVITEM|GAME_IN_RUN));
+  b64_rate_restart(); for(n=0,sum=0;n<6;++n)sum+=b64_rate_step();
+  CHECK(sum==6 && eng_view_frac()==0);
+ }
+#endif
  {
   /* File table: 32-byte header, two 24-byte entries (one stored as used,
    * one compressed), sections after it. */

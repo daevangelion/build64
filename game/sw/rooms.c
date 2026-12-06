@@ -43,6 +43,7 @@ void FAF_DrawRooms(int posx, int posy, int posz, short ang, int horiz, short cur
 
 
 #define ZMAX 400
+#ifdef SW_PC_FRONTEND /* b64: the tables moved and restored around the overlap view; FAF_OverlapView instead */
 typedef struct
     {
     LONG zval[ZMAX];
@@ -53,6 +54,7 @@ typedef struct
     } SAVE, *SAVEp;
 
 SAVE save;
+#endif
 
 BOOL FAF_DebugView = 0;
 
@@ -657,6 +659,7 @@ FAF_ConnectFloor(short sectnum)
 
 
 // doesn't work for blank pics
+#ifdef SW_PC_FRONTEND /* b64: the engine draws the overlap view when it sees an opening (sw-view.md 3.4) */
 BOOL
 PicInView(short tile_num, BOOL reset)
     {
@@ -670,8 +673,9 @@ PicInView(short tile_num, BOOL reset)
 
     return (FALSE);
     }
+#endif
 
-VOID
+UNIT_CODE(gspawn) VOID
 SetupMirrorTiles(VOID)
     {
     short i, nexti;
@@ -876,6 +880,7 @@ GetUpperLowerSector(short match, int x, int y, short *upper, short *lower)
         }
     }
 
+#ifdef SW_PC_FRONTEND /* b64: the PC overlap view; FAF_OverlapView below gives the engine its choice */
 BOOL
 FindCeilingView(short match, LONGp x, LONGp y, LONG z, SHORTp sectnum)
     {
@@ -1149,5 +1154,121 @@ DrawOverlapRoom(int tx, int ty, int tz, short tang, int thoriz, short tsectnum)
 
             }
         }
+    }
+#endif
+
+/* b64: DrawOverlapRoom's choice of the overlap view for a frame's camera
+ * (sw-view.md 3.2), handed to the engine (3.6) instead of drawn: no table
+ * is moved, the far sectors are listed. Differences, per the spec's
+ * recommendations: no previous-frame test of the opening tile (the engine
+ * draws the view only when it sees an opening), and no view when the
+ * marker across (B) is missing or the start sector is not found (the
+ * original then draws from an unrelated or undefined place). */
+static SPRITEp
+OverlapMarker(short kind, short match)
+    {
+    short i, nexti;
+
+    TRAVERSE_SPRITE_STAT(headspritestat[STAT_FAF], i, nexti)
+        {
+        if (sprite[i].hitag == kind && sprite[i].lotag == match)
+            return &sprite[i];
+        }
+    return NULL;
+    }
+
+// ViewSectorInScene without its previous-frame test
+static short
+OverlapMatch(short cursectnum, short level)
+    {
+    short i, nexti;
+    SPRITEp sp;
+
+    TRAVERSE_SPRITE_STAT(headspritestat[STAT_FAF], i, nexti)
+        {
+        sp = &sprite[i];
+
+        if (sp->hitag == level && cursectnum == sp->sectnum)
+            {
+            // ignore case if sprite is pointing up
+            if (sp->ang == 1536)
+                continue;
+
+            return sp->lotag;
+            }
+        }
+
+    return -1;
+    }
+
+void
+FAF_OverlapView(int tx, int ty, int tz, short tsectnum, game_view_t *out, short *sects, int max)
+    {
+    short match, i, nexti, far_level, upper = -1, lower = -1, sect;
+    SPRITEp a, b;
+    int side, x, y, F, pix_diff, newz, n = 0;
+
+    match = OverlapMatch(tsectnum, VIEW_LEVEL1);
+    if (match != -1)
+        {
+        side = GAME_OVER_CEILING;
+        a = OverlapMarker(VIEW_THRU_CEILING, match);
+        b = OverlapMarker(VIEW_THRU_FLOOR, match);
+        far_level = VIEW_LEVEL2;
+        }
+    else
+        {
+        match = OverlapMatch(tsectnum, VIEW_LEVEL2);
+        if (match == -1)
+            return;
+        side = GAME_OVER_FLOOR;
+        a = OverlapMarker(VIEW_THRU_FLOOR, match);
+        b = OverlapMarker(VIEW_THRU_CEILING, match);
+        far_level = VIEW_LEVEL1;
+        }
+
+    if (!b)
+        return;
+
+    // the offset from the near marker (0 when it is missing, as the original)
+    x = b->x + (a ? tx - a->x : 0);
+    y = b->y + (a ? ty - a->y : 0);
+
+    GetUpperLowerSector(match, x, y, &upper, &lower);
+    sect = side == GAME_OVER_CEILING ? upper : lower;
+    if (sect < 0)
+        return;
+
+    // move the far level's near surfaces a multiple of 128 so that the wall tiles line up
+    if (side == GAME_OVER_CEILING)
+        {
+        F = sector[b->sectnum].floorz;
+        pix_diff = abs(tz - F) >> 8;
+        newz = F + ((pix_diff / 128) + 1) * Z(128);
+        }
+    else
+        {
+        F = sector[b->sectnum].ceilingz;
+        pix_diff = abs(tz - F) >> 8;
+        newz = F - ((pix_diff / 128) + 1) * Z(128);
+        }
+
+    TRAVERSE_SPRITE_STAT(headspritestat[STAT_FAF], i, nexti)
+        {
+        if (sprite[i].lotag == match && sprite[i].hitag == far_level)
+            {
+            if (n == max)
+                sys_error("sw view: overlap view match %d moves more than %d sectors", match, max);
+            sects[n++] = sprite[i].sectnum;
+            }
+        }
+
+    out->over_side = side;
+    out->over_sect = sect;
+    out->over_x = x;
+    out->over_y = y;
+    out->over_z = newz;
+    out->over_count = n;
+    out->over_sects = sects;
     }
 

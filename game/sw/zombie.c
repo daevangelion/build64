@@ -975,23 +975,15 @@ int DoZombiePain(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_zombie_code[] = {
+static const saveable_code saveable_zombie_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupZombie),
-	SAVE_CODE(SpawnZombie),
 	SAVE_CODE(SpawnZombie2),
 	SAVE_CODE(DoZombieMove),
 	SAVE_CODE(NullZombie),
 	SAVE_CODE(DoZombiePain),
 };
 
-static saveable_data saveable_zombie_data[] = {
-	SAVE_DATA(ZombieBattle),
-	SAVE_DATA(ZombieOffense),
-	SAVE_DATA(ZombieBroadcast),
-	SAVE_DATA(ZombieSurprised),
-	SAVE_DATA(ZombieEvasive),
-	SAVE_DATA(ZombieLostTarget),
-	SAVE_DATA(ZombieCloseRange),
+static const saveable_data saveable_zombie_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(ZombiePersonality),
 
@@ -1003,25 +995,15 @@ static saveable_data saveable_zombie_data[] = {
 	SAVE_DATA(sg_ZombieStand),
 	SAVE_DATA(s_ZombiePain),
 	SAVE_DATA(sg_ZombiePain),
-	SAVE_DATA(s_ZombieNuke),
-	SAVE_DATA(sg_ZombieNuke),
-	SAVE_DATA(s_ZombieRocket),
-	SAVE_DATA(sg_ZombieRocket),
 	SAVE_DATA(s_ZombieRail),
 	SAVE_DATA(sg_ZombieRail),
-	SAVE_DATA(s_ZombieGrenade),
-	SAVE_DATA(sg_ZombieGrenade),
-	SAVE_DATA(s_ZombieFlashBomb),
-	SAVE_DATA(sg_ZombieFlashBomb),
-	SAVE_DATA(s_ZombieUzi),
-	SAVE_DATA(sg_ZombieUzi),
 	SAVE_DATA(s_ZombieFall),
 	SAVE_DATA(sg_ZombieFall),
 
 	SAVE_DATA(ZombieActionSet),
 };
 
-saveable_module saveable_zombie = {
+const saveable_module saveable_zombie SAVEABLE_RODATA = {
 	// code
 	saveable_zombie_code,
 	SIZ(saveable_zombie_code),

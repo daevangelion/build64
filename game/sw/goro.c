@@ -118,7 +118,7 @@ ATTRIBUTE GoroAttrib =
 
 ANIMATOR DoGoroMove,NullGoro,DoActorDebris,NullAnimator,InitEnemyFireball;
 
-STATE s_GoroRun[5][4] =
+const STATE s_GoroRun[5][4] UNIT_RODATA(ai_goro) =
     {
     {
     {GORO_RUN_R0 + 0, GORO_RUN_RATE|SF_TIC_ADJUST, DoGoroMove, &s_GoroRun[0][1]},
@@ -153,7 +153,7 @@ STATE s_GoroRun[5][4] =
     };
 
 
-STATEp sg_GoroRun[] =
+STATEp const sg_GoroRun[] UNIT_RODATA(ai_goro) =
     {
     &s_GoroRun[0][0],
     &s_GoroRun[1][0],
@@ -172,7 +172,7 @@ STATEp sg_GoroRun[] =
 ANIMATOR InitActorDecide;
 ANIMATOR InitGoroChop;
 
-STATE s_GoroChop[5][7] =
+const STATE s_GoroChop[5][7] UNIT_RODATA(ai_goro) =
     {
     {
     {GORO_CHOP_R0 + 0, GORO_CHOP_RATE, NullGoro    , &s_GoroChop[0][1]},
@@ -222,7 +222,7 @@ STATE s_GoroChop[5][7] =
     };
 
 
-STATEp sg_GoroChop[] =
+STATEp const sg_GoroChop[] UNIT_RODATA(ai_goro) =
     {
     &s_GoroChop[0][0],
     &s_GoroChop[1][0],
@@ -241,7 +241,7 @@ STATEp sg_GoroChop[] =
 #define GORO_SPELL_RATE 6
 #define GORO_SPELL_PAUSE 30
 
-STATE s_GoroSpell[5][10] =
+const STATE s_GoroSpell[5][10] UNIT_RODATA(ai_goro) =
     {
     {
     {GORO_SPELL_R0 + 0, GORO_SPELL_PAUSE, NullGoro    ,      &s_GoroSpell[0][1]},
@@ -306,7 +306,7 @@ STATE s_GoroSpell[5][10] =
     };
 
 
-STATEp sg_GoroSpell[] =
+STATEp const sg_GoroSpell[] UNIT_RODATA(ai_goro) =
     {
     &s_GoroSpell[0][0],
     &s_GoroSpell[1][0],
@@ -323,7 +323,7 @@ STATEp sg_GoroSpell[] =
 
 #define GORO_STAND_RATE 12
 
-STATE s_GoroStand[5][1] =
+const STATE s_GoroStand[5][1] UNIT_RODATA(ai_goro) =
     {
     {
     {GORO_STAND_R0 + 0, GORO_STAND_RATE, DoGoroMove, &s_GoroStand[0][0]},
@@ -343,7 +343,7 @@ STATE s_GoroStand[5][1] =
     };
 
 
-STATEp sg_GoroStand[] =
+STATEp const sg_GoroStand[] UNIT_RODATA(ai_goro) =
     {
     s_GoroStand[0],
     s_GoroStand[1],
@@ -361,7 +361,7 @@ STATEp sg_GoroStand[] =
 #define GORO_PAIN_RATE 12
 ANIMATOR DoGoroPain;
 
-STATE s_GoroPain[5][1] =
+const STATE s_GoroPain[5][1] UNIT_RODATA(ai_goro) =
     {
     {
     {GORO_PAIN_R0 + 0, GORO_PAIN_RATE, DoGoroPain, &s_GoroPain[0][0]},
@@ -381,7 +381,7 @@ STATE s_GoroPain[5][1] =
     };
 
 
-STATEp sg_GoroPain[] =
+STATEp const sg_GoroPain[] UNIT_RODATA(ai_goro) =
     {
     s_GoroPain[0],
     s_GoroPain[1],
@@ -398,7 +398,7 @@ STATEp sg_GoroPain[] =
 
 #define GORO_DIE_RATE 16
 
-STATE s_GoroDie[] =
+const STATE s_GoroDie[] UNIT_RODATA(ai_goro) =
     {
     {GORO_DIE + 0, GORO_DIE_RATE, NullGoro, &s_GoroDie[1]},
     {GORO_DIE + 1, GORO_DIE_RATE, NullGoro, &s_GoroDie[2]},
@@ -413,17 +413,17 @@ STATE s_GoroDie[] =
     {GORO_DEAD,    GORO_DIE_RATE, DoActorDebris, &s_GoroDie[10]},
     };
 
-STATE s_GoroDead[] =
+const STATE s_GoroDead[] UNIT_RODATA(ai_goro) =
     {
     {GORO_DEAD, GORO_DIE_RATE, DoActorDebris, &s_GoroDead[0]},
     };
 
-STATEp sg_GoroDie[] =
+STATEp const sg_GoroDie[] UNIT_RODATA(ai_goro) =
     {
     s_GoroDie
     };
 
-STATEp sg_GoroDead[] =
+STATEp const sg_GoroDead[] UNIT_RODATA(ai_goro) =
     {
     s_GoroDead
     };
@@ -479,7 +479,7 @@ ACTOR_ACTION_SET GoroActionSet =
   NULL
   };
 
-int
+UNIT_CODE(ai_goro) int
 SetupGoro(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -511,7 +511,7 @@ SetupGoro(short SpriteNum)
     return(0);
 }
 
-int NullGoro(short SpriteNum)
+UNIT_CODE(ai_goro) int NullGoro(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -526,7 +526,7 @@ int NullGoro(short SpriteNum)
     return(0);
 }
 
-int DoGoroPain(short SpriteNum)
+UNIT_CODE(ai_goro) int DoGoroPain(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -539,7 +539,7 @@ int DoGoroPain(short SpriteNum)
     return(0);
 }
 
-int DoGoroMove(short SpriteNum)
+UNIT_CODE(ai_goro) int DoGoroMove(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -564,21 +564,14 @@ int DoGoroMove(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_goro_code[] = {
+static const saveable_code saveable_goro_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupGoro),
 	SAVE_CODE(NullGoro),
 	SAVE_CODE(DoGoroPain),
 	SAVE_CODE(DoGoroMove),
 };
 
-static saveable_data saveable_goro_data[] = {
-	SAVE_DATA(GoroBattle),
-	SAVE_DATA(GoroOffense),
-	SAVE_DATA(GoroBroadcast),
-	SAVE_DATA(GoroSurprised),
-	SAVE_DATA(GoroEvasive),
-	SAVE_DATA(GoroLostTarget),
-	SAVE_DATA(GoroCloseRange),
+static const saveable_data saveable_goro_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(GoroPersonality),
 
@@ -602,7 +595,7 @@ static saveable_data saveable_goro_data[] = {
 	SAVE_DATA(GoroActionSet),
 };
 
-saveable_module saveable_goro = {
+const saveable_module saveable_goro SAVEABLE_RODATA = {
 	// code
 	saveable_goro_code,
 	SIZ(saveable_goro_code),

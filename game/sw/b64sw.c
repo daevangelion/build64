@@ -3,27 +3,19 @@
 /* The older forms of engine calls the game is written against, on the
  * engine's own (b64/build.h). See b64sw.h. */
 #include "b64sw.h"
+#include "swunit.h"
 #undef hitscan
 #undef neartag
 #undef rotatepoint
 #undef dragpoint
 #undef setsprite
 
-int16_t sw_tilesizx[MAXTILES], sw_tilesizy[MAXTILES];
-
-void sw_tiles_bound(void)
+/* game_init's (gstart's boot op) */
+UNIT_CODE(gstart) void sw_tiles_bound(void)
 {
-    int32_t i;
-
-    if (numtiles > MAXTILES)
-        sys_error("sw: %ld tiles, the game's tables hold %d", (long)numtiles, MAXTILES);
-    memset(sw_tilesizx, 0, sizeof(sw_tilesizx));
-    memset(sw_tilesizy, 0, sizeof(sw_tilesizy));
-    for (i = 0; i < numtiles; i++)
-    {
-        sw_tilesizx[i] = tilesiz[i].x;
-        sw_tilesizy[i] = tilesiz[i].y;
-    }
+    if (numtiles != MAXTILES)
+        sys_error("sw: %ld tiles bound, the game's tile numbers run to %d (sw-sim.md 5.2)", (long)numtiles,
+            MAXTILES - 1);
 }
 
 int32_t sw_hitscan(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int32_t vx, int32_t vy, int32_t vz,
@@ -83,23 +75,6 @@ int32_t sw_setsprite(int16_t spritenum, int32_t x, int32_t y, int32_t z)
     pos.y = y;
     pos.z = z;
     return setsprite(spritenum, &pos);
-}
-
-/* Stub (PORT.md section 3): the engine has no setspritez. Taken as setsprite
- * with the sector found by updatesectorz from the sprite's sector. */
-int32_t setspritez(int16_t spritenum, int32_t x, int32_t y, int32_t z)
-{
-    int16_t sect = sprite[spritenum].sectnum;
-
-    sprite[spritenum].x = x;
-    sprite[spritenum].y = y;
-    sprite[spritenum].z = z;
-    updatesectorz(x, y, z, &sect);
-    if (sect < 0)
-        return -1;
-    if (sect != sprite[spritenum].sectnum)
-        changespritesect(spritenum, sect);
-    return 0;
 }
 
 /* The approximate distances of docs/specs/sw-support.md 1: 32-bit wrapping

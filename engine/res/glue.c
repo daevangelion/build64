@@ -15,6 +15,7 @@
 #include "b64/render.h"
 #include "engine/core/sys.h"
 #include "engine/core/log.h"
+#include "engine/core/frame.h"
 #include "engine/code/boot.h"
 #include "engine/res/glue.h"
 #include "engine/res/mapload.h"
@@ -35,16 +36,39 @@ static const char *const aside_units[]={"split",
 /* The frames the front end loads on top of a loaded map (engine/ui/ui.c):
  * a single player's menus, front and save; in a match (unit split) or
  * online (unit net) front, or save alone while a match's settings record
- * is written (the settings swap). */
+ * is written (the settings swap). A single player's save or load runs the
+ * game's save unit (game_decl_t.save_unit, docs/architecture.md 6) beside
+ * save with front unloaded: save + the larger of front and it. A match or
+ * the online client never runs it (eng_code_run: fatal). */
+#if B64_SW && defined(B64_HOST)
+uint32_t b64_plant_save_pages;
+#endif
 static uint32_t pause_need(void)
 {
  uint32_t front=code_pages("front"),save=code_pages("save");
+#if B64_SW
+ const char *unit=b64_game_decl()->save_unit; uint32_t own=0;
+ if(unit) {
+  if(code_is_engine(unit))sys_error("game: save unit %s is an engine unit",unit);
+  own=code_pages(unit);   /* (an unknown name is fatal here) */
+ }
+#ifdef B64_HOST
+ if(b64_plant_save_pages) {
+  if(!unit)sys_error("--plant-save-unit: the game declares no save unit");
+  own=b64_plant_save_pages;
+ }
+#endif
+ if(code_is_loaded("split") || code_is_loaded("net"))return front>save ? front : save;
+ return save+(own>front ? own : front);
+#else
  if(code_is_loaded("split") || code_is_loaded("net"))return front>save ? front : save;
  return front+save;
+#endif
 }
 /* Both boots: code unit `init` (engine/res/init_glue.c, engine/code/init.c). */
 void b64_tables_bind(void) { (void)code_run("init",INIT_OP_TABLES_BIND); }
-void b64_game_boot(void) { (void)code_run("init",INIT_OP_GAME_BOOT); }
+/* The game's declaration (game_declare) first: it is read before game_init. */
+void b64_game_boot(void) { b64_rate_boot(); (void)code_run("init",INIT_OP_GAME_BOOT); }
 void b64_game_loading(int on) { loading=on; }
 void b64_game_map_start(const game_map_t *map,void (*start)(const game_map_t *))
 {
@@ -73,11 +97,26 @@ void b64_game_map_start(const game_map_t *map,void (*start)(const game_map_t *))
 void eng_code_units(const char *const *names,uint32_t count)
 {
  if(!starting)sys_error("eng_code_units outside game_map_start");
+#if B64_SW
+ {
+  /* the game's save unit is never kept during play (docs/architecture.md 6) */
+  const char *unit=b64_game_decl()->save_unit; uint32_t i;
+  for(i=0;unit && i<count;++i)if(!strcmp(names[i],unit))sys_error("eng_code_units: %s is the game's save unit",unit);
+ }
+#endif
  code_closure(names,count,ENG_CODE_FRAMES_FREE);
 }
 uint32_t eng_code_run(const char *unit,uint32_t arg)
 {
  if(code_is_engine(unit))sys_error("eng_code_run: code unit %s is the engine's, not a game unit",unit);
+#if B64_SW
+ /* The game's save unit runs in a single player's save or load only: a
+  * match's or the online client's pause need does not count it
+  * (docs/architecture.md 6). */
+ if(b64_game_decl()->save_unit && !strcmp(unit,b64_game_decl()->save_unit) &&
+    (code_is_loaded("split") || code_is_loaded("net")))
+  sys_error("eng_code_run: the game's save unit %s in a match or online",unit);
+#endif
  return code_run(unit,arg);
 }
 void b64_game_map(const char *name,game_map_t *out)
@@ -91,9 +130,8 @@ void b64_game_map(const char *name,game_map_t *out)
  (void)code_run("mapload",MAPLOAD_OP_GAME_MAP);
 }
 void *eng_map_alloc(uint32_t bytes) { return b64_map_alloc(bytes); }
-/* The tile cache has no read-only request: b64_tile_use also marks the tile
- * in `gotpic`, which the game reads. During play the renderer requests a
- * tile when it draws it, so a hint outside loading state reads nothing. */
+/* During play the renderer requests a tile when it draws it, so a hint
+ * outside loading state reads nothing. */
 void eng_tile_hint(int32_t tile)
 {
  b64_tile_stats_t s;

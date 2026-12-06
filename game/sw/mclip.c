@@ -37,7 +37,7 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 #include "mclip.h"
 
 #if 0
-int MultiClipMove(PLAYERp pp, int z, int floor_dist)
+UNIT_CODE(sobj) int MultiClipMove(PLAYERp pp, int z, int floor_dist)
     {
     int i;
     int ox[MAX_CLIPBOX],oy[MAX_CLIPBOX];
@@ -364,7 +364,7 @@ int MultiClipMove(PLAYERp pp, int z, int floor_dist)
     return(min_ret);
     }
 
-short MultiClipTurn(PLAYERp pp, short new_ang, int z, int floor_dist)
+UNIT_CODE(sobj) short MultiClipTurn(PLAYERp pp, short new_ang, int z, int floor_dist)
     {
     int i;
     SECTOR_OBJECTp sop = pp->sop;
@@ -402,7 +402,7 @@ short MultiClipTurn(PLAYERp pp, short new_ang, int z, int floor_dist)
     return(TRUE);
     }
 
-int testquadinsect(int *point_num, int qx[], int qy[], short sectnum)
+UNIT_CODE(sobj) int testquadinsect(int *point_num, int qx[], int qy[], short sectnum)
     {
     int i,next_i;
 
@@ -439,7 +439,7 @@ int testquadinsect(int *point_num, int qx[], int qy[], short sectnum)
 
 
    //Ken gives the tank clippin' a try...
-int RectClipMove(PLAYERp pp, int *qx, int *qy)
+UNIT_CODE(sobj) int RectClipMove(PLAYERp pp, int *qx, int *qy)
     {
     int i, x[4], y[4];
     int point_num;
@@ -496,7 +496,7 @@ int RectClipMove(PLAYERp pp, int *qx, int *qy)
     return(FALSE);
     }
 
-int testpointinquad(int x, int y, int *qx, int *qy)
+UNIT_CODE(sobj) int testpointinquad(int x, int y, int *qx, int *qy)
 {
     int i, cnt, x1, y1, x2, y2;
 
@@ -517,7 +517,7 @@ int testpointinquad(int x, int y, int *qx, int *qy)
     return(cnt>>31);
 }
 
-short RectClipTurn(PLAYERp pp, short new_ang, int *qx, int *qy, int *ox, int *oy)
+UNIT_CODE(sobj) short RectClipTurn(PLAYERp pp, short new_ang, int *qx, int *qy, int *ox, int *oy)
     {
     int i, x[4], y[4];
     SECTOR_OBJECTp sop = pp->sop;

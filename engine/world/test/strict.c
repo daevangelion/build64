@@ -54,8 +54,21 @@ static const char *const expected[] = {
  "getzrange:", "hitscan:", "clipmove:", "clipmove:",
  "sector 0 box differs from its walls", "sector 0 grid differs from its walls",
  "passive status 5 declared while a map is bound", "passive status 1024 outside",
- "getzrange skipped sprite 1 of passive status 3", "after its sprite list ends: a list or status write"
+ "getzrange skipped sprite 1 of passive status 3", "after its sprite list ends: a list or status write",
+ "sprite pool full: insertsprite with all 8 slots live (8 sprites)"
 };
+
+/* An empty one-sector world of an 8-slot pool, head lists, in `variant`;
+ * then inserts until one fails: the count of successful inserts. */
+static int fill_pool(int variant)
+{
+ int n = 0;
+ tw_variant = variant; tw_discipline = BUILD_LISTS_HEAD;
+ tw_world_new(1, 4, 0, 8, 4, TW_MINLINES);
+ tw_variant = BUILD_VARIANT_BLOOD; tw_discipline = BUILD_LISTS_TAIL;
+ while (n < 100 && insertsprite(0, 0) >= 0) ++n;
+ return n;
+}
 
 static void operation(int number)
 {
@@ -70,6 +83,8 @@ static void operation(int number)
  /* Passive statuses are declared before a map is bound. */
  if (number == 39) build_sprite_passive_status(1024);
  if (number >= 40) build_sprite_passive_status(3);
+ /* The SW variant's full sprite pool. */
+ if (number == 42) { (void)fill_pool(BUILD_VARIANT_SW); return; }
  small_world();
  switch (number) {
  case 1: build_set_spritelists(BUILD_LISTS_HEAD); break;
@@ -166,6 +181,9 @@ int main(void)
  build_bind_texel(opaque_texel);
  outside = build_texel_outside();
  if (build_texel_transparent(0, 5, 5) != 0 || build_texel_outside() != outside + 1) { fprintf(stderr, "world-strict FAIL: texel outside\n"); return 1; }
- printf("world-strict: %d of %d fatal paths stop with their message; texel outside a tile is not fatal\n", ok, count);
+ /* The control of the SW variant's full pool: Blood's variant returns -1. */
+ if (fill_pool(BUILD_VARIANT_BLOOD) != 8 || Numsprites != 8) { fprintf(stderr, "world-strict FAIL: Blood's full pool\n"); return 1; }
+ printf("world-strict: %d of %d fatal paths stop with their message; texel outside a tile is not fatal; "
+        "a full sprite pool returns -1 in Blood's variant\n", ok, count);
  return ok != count;
 }

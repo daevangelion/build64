@@ -22,7 +22,33 @@ $(error B64_GAME=test needs B64_TEST=1)
 endif
 B64_SOURCES += engine/test/testgame.c engine/test/tgame_a.c engine/test/tgame_b.c engine/test/tgame_c.c
 B64_CODE_UNIT_FRAGMENTS += engine/test/units.def
+# B64_TEST_RATE=40: the test game declares 40 game ticks a second (testgame.c).
+COMMON += $(if $(B64_TEST_RATE),-DB64_TEST_RATE=$(B64_TEST_RATE)u)
 endif
+# The build's pool table (include/b64/mem.h B64_POOLS_DEF; the size gate
+# reads B64_POOLS, test/run/scene.py picks it by B64_GAME): Shadow Warrior's
+# own rows (docs/specs/sw-sim.md 6.2), the Expansion Pak's, with the stock
+# 4 MiB table the boot takes without a Pak (B64_POOLS_STOCK_DEF); every
+# other game Blood's include/b64/pools.def. A build directory keeps one
+# game's objects.
+ifeq ($(B64_GAME),sw)
+COMMON += -DB64_POOLS_DEF='"b64/pools-sw.def"' -DB64_POOLS_STOCK_DEF='"b64/pools-sw-stock.def"'
+B64_POOLS_SRC := include/b64/pools-sw.def
+B64_POOLS_STOCK_SRC := include/b64/pools-sw-stock.def
+B64_POOLS := $(B64_POOLS_SRC)
+else
+B64_POOLS_SRC := include/b64/pools.def
+endif
+# B64_SW: 1 when the build can run Shadow Warrior (B64_GAME=sw, the
+# synthetic test game, or no game: engine scenes and host harnesses); 0 in
+# another game's build (Blood), which compiles out the engine paths only
+# Shadow Warrior uses (its view of the frame, pad table, 40 Hz schedule,
+# picanm save records, gotpic, blend levels, large skies, packet runs).
+# B64_TILE_VIEWS: the render-to-tile path (TV cameras, sw-view.md 5.4),
+# kept in the source but off in every build (no game uses it).
+B64_SW := $(if $(filter-out sw test,$(B64_GAME)),0,1)
+B64_TILE_VIEWS ?= 0
+COMMON += -DB64_SW=$(B64_SW) -DB64_TILE_VIEWS=$(B64_TILE_VIEWS)
 B64_GENERATED_HEADERS += $(GEN)/game_select.h
 # FORCE: a change of B64_GAME rewrites the header; the same value leaves it alone.
 GAME_SELECT = '\#define B64_GAME_NAME "$(B64_GAME)"\n\#define B64_GAME_IS_TEST $(if $(filter test,$(B64_GAME)),1,0)\n'

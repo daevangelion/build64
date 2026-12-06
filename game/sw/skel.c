@@ -116,7 +116,7 @@ ANIMATOR DoSkelMove,NullSkel,DoActorDebris,NullSkel,DoSuicide,InitSkelSpell;
 
 // +4 on frame #3 to add character
 
-STATE s_SkelRun[5][6] =
+const STATE s_SkelRun[5][6] UNIT_RODATA(ai_skel) =
     {
     {
     {SKEL_RUN_R0 + 0, SKEL_RUN_RATE+4, DoSkelMove, &s_SkelRun[0][1]},
@@ -161,7 +161,7 @@ STATE s_SkelRun[5][6] =
     };
 
 
-STATEp sg_SkelRun[] =
+STATEp const sg_SkelRun[] UNIT_RODATA(ai_skel) =
     {
     &s_SkelRun[0][0],
     &s_SkelRun[1][0],
@@ -180,7 +180,7 @@ STATEp sg_SkelRun[] =
 ANIMATOR InitActorDecide;
 ANIMATOR InitSkelSlash;
 
-STATE s_SkelSlash[5][7] =
+const STATE s_SkelSlash[5][7] UNIT_RODATA(ai_skel) =
     {
     {
     {SKEL_SLASH_R0 + 0, SKEL_SLASH_RATE, NullSkel, &s_SkelSlash[0][1]},
@@ -230,7 +230,7 @@ STATE s_SkelSlash[5][7] =
     };
 
 
-STATEp sg_SkelSlash[] =
+STATEp const sg_SkelSlash[] UNIT_RODATA(ai_skel) =
     {
     &s_SkelSlash[0][0],
     &s_SkelSlash[1][0],
@@ -248,7 +248,7 @@ STATEp sg_SkelSlash[] =
 
 #define SKEL_SPELL_RATE 20
 
-STATE s_SkelSpell[5][7] =
+const STATE s_SkelSpell[5][7] UNIT_RODATA(ai_skel) =
     {
     {
     {SKEL_SPELL_R0 + 0, SKEL_SPELL_RATE+9, NullSkel, &s_SkelSpell[0][1]},
@@ -298,7 +298,7 @@ STATE s_SkelSpell[5][7] =
     };
 
 
-STATEp sg_SkelSpell[] =
+STATEp const sg_SkelSpell[] UNIT_RODATA(ai_skel) =
     {
     &s_SkelSpell[0][0],
     &s_SkelSpell[1][0],
@@ -316,7 +316,7 @@ STATEp sg_SkelSpell[] =
 #define SKEL_PAIN_RATE 38
 ANIMATOR DoSkelPain;
 
-STATE s_SkelPain[5][1] =
+const STATE s_SkelPain[5][1] UNIT_RODATA(ai_skel) =
     {
     {
     {SKEL_PAIN_R0 + 0, SKEL_PAIN_RATE, DoSkelPain, &s_SkelPain[0][0]},
@@ -335,7 +335,7 @@ STATE s_SkelPain[5][1] =
     }
     };
 
-STATEp sg_SkelPain[] =
+STATEp const sg_SkelPain[] UNIT_RODATA(ai_skel) =
     {
     &s_SkelPain[0][0],
     &s_SkelPain[1][0],
@@ -356,7 +356,7 @@ ANIMATOR DoSkelInitTeleport, DoSkelTeleport, DoSkelTermTeleport;
 
 #define SKEL_TELEPORT_RATE 20
 
-STATE s_SkelTeleport[] =
+const STATE s_SkelTeleport[] UNIT_RODATA(ai_skel) =
     {
     {SKEL_TELEPORT + 0,  1,                  NullAnimator, &s_SkelTeleport[1]},
     {SKEL_TELEPORT + 0,  0|SF_QUICK_CALL,    DoSkelInitTeleport, &s_SkelTeleport[2]},
@@ -379,7 +379,7 @@ STATE s_SkelTeleport[] =
     {SKEL_TELEPORT + 0,  SKEL_TELEPORT_RATE, DoSkelMove, &s_SkelTeleport[16]},
     };
 
-STATEp sg_SkelTeleport[] =
+STATEp const sg_SkelTeleport[] UNIT_RODATA(ai_skel) =
     {
     s_SkelTeleport,
     s_SkelTeleport,
@@ -396,7 +396,7 @@ STATEp sg_SkelTeleport[] =
 
 #define SKEL_STAND_RATE 12
 
-STATE s_SkelStand[5][1] =
+const STATE s_SkelStand[5][1] UNIT_RODATA(ai_skel) =
     {
     {
     {SKEL_RUN_R0 + 0, SKEL_STAND_RATE, DoSkelMove, &s_SkelStand[0][0]},
@@ -416,7 +416,7 @@ STATE s_SkelStand[5][1] =
     };
 
 
-STATEp sg_SkelStand[] =
+STATEp const sg_SkelStand[] UNIT_RODATA(ai_skel) =
     {
     s_SkelStand[0],
     s_SkelStand[1],
@@ -433,7 +433,7 @@ STATEp sg_SkelStand[] =
 
 #define SKEL_DIE_RATE 25
 
-STATE s_SkelDie[] =
+const STATE s_SkelDie[] UNIT_RODATA(ai_skel) =
     {
     {SKEL_DIE + 0, SKEL_DIE_RATE, NullAnimator, &s_SkelDie[1]},
     {SKEL_DIE + 1, SKEL_DIE_RATE, NullAnimator, &s_SkelDie[2]},
@@ -443,7 +443,7 @@ STATE s_SkelDie[] =
     {SKEL_DIE + 5, SKEL_DIE_RATE, DoSuicide,   &s_SkelDie[5]},
     };
 
-STATEp sg_SkelDie[] =
+STATEp const sg_SkelDie[] UNIT_RODATA(ai_skel) =
     {
     s_SkelDie
     };
@@ -499,7 +499,7 @@ ACTOR_ACTION_SET SkelActionSet =
   NULL
   };
 
-int
+UNIT_CODE(ai_skel) int
 SetupSkel(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -532,7 +532,7 @@ SetupSkel(short SpriteNum)
     return(0);
 }
 
-int DoSkelInitTeleport(short SpriteNum)
+UNIT_CODE(ai_skel) int DoSkelInitTeleport(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
 
@@ -543,7 +543,7 @@ int DoSkelInitTeleport(short SpriteNum)
     return(0);
 }
 
-int DoSkelTeleport(short SpriteNum)
+UNIT_CODE(ai_skel) int DoSkelTeleport(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     int x,y;
@@ -576,7 +576,7 @@ int DoSkelTeleport(short SpriteNum)
     return(0);
 }
 
-int DoSkelTermTeleport(short SpriteNum)
+UNIT_CODE(ai_skel) int DoSkelTermTeleport(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
 
@@ -585,7 +585,7 @@ int DoSkelTermTeleport(short SpriteNum)
     return(0);
 }
 
-int NullSkel(short SpriteNum)
+UNIT_CODE(ai_skel) int NullSkel(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -598,7 +598,7 @@ int NullSkel(short SpriteNum)
     return(0);
 }
 
-int DoSkelPain(short SpriteNum)
+UNIT_CODE(ai_skel) int DoSkelPain(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -610,7 +610,7 @@ int DoSkelPain(short SpriteNum)
     return(0);
 }
 
-int DoSkelMove(short SpriteNum)
+UNIT_CODE(ai_skel) int DoSkelMove(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -632,7 +632,7 @@ int DoSkelMove(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_skel_code[] = {
+static const saveable_code saveable_skel_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupSkel),
 	SAVE_CODE(DoSkelInitTeleport),
 	SAVE_CODE(DoSkelTeleport),
@@ -642,14 +642,7 @@ static saveable_code saveable_skel_code[] = {
 	SAVE_CODE(DoSkelMove),
 };
 
-static saveable_data saveable_skel_data[] = {
-	SAVE_DATA(SkelBattle),
-	SAVE_DATA(SkelOffense),
-	SAVE_DATA(SkelBroadcast),
-	SAVE_DATA(SkelSurprised),
-	SAVE_DATA(SkelEvasive),
-	SAVE_DATA(SkelLostTarget),
-	SAVE_DATA(SkelCloseRange),
+static const saveable_data saveable_skel_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(SkelPersonality),
 
@@ -673,7 +666,7 @@ static saveable_data saveable_skel_data[] = {
 	SAVE_DATA(SkelActionSet),
 };
 
-saveable_module saveable_skel = {
+const saveable_module saveable_skel SAVEABLE_RODATA = {
 	// code
 	saveable_skel_code,
 	SIZ(saveable_skel_code),

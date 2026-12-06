@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# The tile tables to 6143, the drawn-tile bits and the live picanm of
+# docs/specs/sw-sim.md 5 on the host (engine/render/test/tiletables.c):
+#   python3 -m tools.cook.n64_pack --data $B64_WORK/data/blood --maps e1m1 --tiles used --game --lists -o PACK
+#   B64_GAME=blood B64_PACK=PACK B64_SCENE_TEST_SOURCES=engine/render/test/tiletables.c \
+#     test/run/scene.sh --host engine/render/test/tiletables.route
+# Without the scene-test source the log line is absent and the scene fails.
+scene tiletables
+start boot
+map e1m1
+ticks 1
+seed 1
+observe log "^tiletables: checks=[0-9]+ failed=0$"

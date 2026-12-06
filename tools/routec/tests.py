@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix="routec-", dir=os.environ["TMPDIR"]) as 
     assert struct.unpack_from(">7I", data, 4) == (1, 76, 8, 1, 1, zlib.crc32(data[32:]), 0)
     assert data[32:64] == bytes(32) and struct.unpack_from(">IHbbI", data, 64) == (0, 1, 16, -16, 0)
     for name, number in routec.PROBES.items():
-        if name.startswith("save-"):
+        if name.startswith("save-") or name == "level-end":
             continue
         path.write_text(good + f"probe {name}\n")
         assert struct.unpack_from(">I", routec.parse(path)[1], 28)[0] == number
@@ -106,7 +106,7 @@ with tempfile.TemporaryDirectory(prefix="routec-", dir=os.environ["TMPDIR"]) as 
     path.write_text(front.replace("at 0 pad 1 2 3\nat 5 pad 0 0 0\n", "at 2 shot title\n"))
     meta, data = routec.parse(path)
     assert struct.unpack_from(">IIII", data, 80) == (0, 3, 0, 0) and struct.unpack_from(">IHbbI", data, 96) == (2, 0, 0, 0, 1)
-    for name in ("save-cut", "save-corrupt"):
+    for name in ("save-cut", "save-corrupt", "level-end"):
         path.write_text(front + f"probe {name}\n")
         assert struct.unpack_from(">I", routec.parse(path)[1], 28)[0] == routec.PROBES[name]
         for bad in (play + f"probe {name}\n", good + f"probe {name}\n"):
@@ -300,6 +300,72 @@ with tempfile.TemporaryDirectory(prefix="routec-", dir=os.environ["TMPDIR"]) as 
         except ValueError:
             continue
         raise AssertionError("malformed match scene escaped: " + bad)
+    # Packet routes (flag 128): a Shadow Warrior packet file (sw-oracle-fixtures.md 3), runs of
+    # ticks, byte count 10, vel svel i16 LE, angvel aimvel i8, bits i32 LE, zeros.
+    packet = pathlib.Path(temp) / "packets-p0.txt"
+    packet.write_text("# sw packets: count vel svel angvel aimvel bits\n2 0 0 0 0 0\n1 0 0 0 0 0  # merged\n"
+                      "3 777 -806 -28 5 -2147221504\n\n5 1 0 127 -128 65536\n")
+    sw = trace.replace(f"game test input {script}", f"game sw packets {packet}")
+    path.write_text(sw)
+    meta, data = routec.parse(path)
+    assert meta["game_packets"] and meta["game_runs"] == [(3, 0, 0, 0, 0, 0), (3, 777, -806, -28, 5, -2147221504),
+                                                          (2, 1, 0, 127, -128, 65536)]
+    assert struct.unpack_from(">II", data, 80) == (3, 128) and len(data) == 64 + 32 + 3 * 24
+    assert data[96 + 24:96 + 48] == struct.pack(">IB", 3, 10) + bytes.fromhex("0903dafce405") + \
+        (-2147221504).to_bytes(4, "little", signed=True) + bytes(9)
+    assert data[96 + 48:96 + 72] == bytes.fromhex("00000002" "0a" "0100" "0000" "7f80" "00000100") + bytes(9)
+    path.write_text(sw.replace("game sw packets", "game sw play packets"))
+    assert struct.unpack_from(">II", routec.parse(path)[1], 80) == (3, 1 | 128)
+    path.write_text(sw.replace("game sw packets", "game sw input"))
+    try:
+        routec.parse(path)
+        raise AssertionError("a packet file under `input` escaped")
+    except ValueError:
+        pass
+    # Over the trace's 128 runs: refused in a trace, compiled in a play scene.
+    packet.write_text("".join(f"1 {i % 2} 0 0 0 0\n" for i in range(129)))
+    for words, ok in (("game sw packets", False), ("game sw play packets", True)):
+        path.write_text(sw.replace("ticks 8", "ticks 129").replace("game sw packets", words))
+        try:
+            assert len(routec.parse(path)[0]["game_runs"]) == 129 and ok, words
+        except ValueError:
+            assert not ok, words
+    # A 2-player packet match: `input 1 FILE` is a packet file too.
+    packet.write_text("8 0 0 0 0 0\n")
+    second_packet = pathlib.Path(temp) / "packets-p1.txt"
+    second_packet.write_text("4 0 -1120 0 0 0\n4 0 -2240 0 0 65536\n")
+    sw_duo = sw + f"match bloodbath 2 respawn 1\ninput 1 {second_packet}\n"
+    path.write_text(sw_duo)
+    meta, data = routec.parse(path)
+    assert struct.unpack_from(">II", data, 80) == (3, 64 | 128) and struct.unpack_from(">4I", data, 96 + 56) == (1, 2, 0, 0)
+    assert data[176 + 48:176 + 48 + 15] == struct.pack(">IB", 4, 10) + struct.pack("<hhbbi", 0, -2240, 0, 0, 65536)
+    packet_lines = ["1 0 0 0 0\n", "1 0 0 0 0 0 0\n", "0 0 0 0 0 0\n", "-1 0 0 0 0 0\n", "1 32768 0 0 0 0\n",
+                    "1 0 -32769 0 0 0\n", "1 0 0 128 0 0\n", "1 0 0 0 -129 0\n", "1 0 0 0 0 2147483648\n",
+                    "1 0 0 0 0 -2147483649\n", "1 0 0 0 0 0x10\n", "1 0 0 0 0 0 0 0 0 0 0 0\n"]
+    for line in packet_lines:
+        packet.write_text("2 0 0 0 0 0\n" + line)
+        path.write_text(sw)
+        try:
+            routec.parse(path)
+        except ValueError:
+            continue
+        raise AssertionError("malformed packet line escaped: " + line)
+    packet.write_text("8 0 0 0 0 0\n")
+    path.write_text(sw)
+    routec.parse(path)  # control: the file the cases below misuse is good
+    packet_misuse = [sw + "at 0 pad 1 0 0\n", sw.replace("game sw packets", "game sw play packets") + "at 0 pad 1 0 0\n",
+                     sw.replace("game sw packets", "game sw front packets"),
+                     sw.replace(f"game sw packets {packet}", "game sw play packets"),
+                     sw.replace("game sw packets", "game sw packet"), sw + f"game sw packets {packet}\n",
+                     sw_duo.replace(str(second_packet), str(script)), sw.replace("map e1m1\n", "")]
+    for bad in packet_misuse:
+        path.write_text(bad)
+        try:
+            routec.parse(path)
+        except ValueError:
+            continue
+        raise AssertionError("packet keyword misuse escaped: " + bad)
 print(f"routec PASS (valid synthetic routes and a game trace, {len(routec.PROBES)} probes, "
       f"{len(cases)} rejected inputs, {len(game_cases) + line_cases} rejected game traces, "
-      f"3 match scenes, {len(match_cases)} rejected)")
+      f"3 match scenes, {len(match_cases)} rejected, 4 packet routes, {len(packet_lines)} rejected packet lines, "
+      f"{len(packet_misuse)} packet misuses)")

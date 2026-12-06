@@ -95,7 +95,7 @@ int gametext(int x,int y,char *t,char s,short dabits)
 
             if(*t >= '0' && *t <= '9')
                 newx += 8;
-            else newx += tilesizx[ac];
+            else newx += tilesiz[ac].x;
             t++;
         }
 
@@ -115,7 +115,7 @@ int gametext(int x,int y,char *t,char s,short dabits)
 
         if(*t >= '0' && *t <= '9')
             x += 8;
-        else x += tilesizx[ac];
+        else x += tilesiz[ac].x;
 
         t++;
     }
@@ -145,7 +145,7 @@ int minigametext(int x,int y,char *t,char s,short dabits)
 
             if (*t > asc_Space && *t < 127)
             {
-                newx += tilesizx[ac];
+                newx += tilesiz[ac].x;
             } else
                 x += 4;
 
@@ -166,7 +166,7 @@ int minigametext(int x,int y,char *t,char s,short dabits)
         if (*t > asc_Space && *t < 127)
         {
         rotatesprite(x<<16,y<<16,65536L,0,ac,-128,17,dabits,0,0,xdim-1,ydim-1);
-        x += tilesizx[ac];
+        x += tilesiz[ac].x;
         } else
             x += 4;
 
@@ -187,7 +187,7 @@ int minitext(int x,int y,char *t,char p,char sb)
         else ac = *t - '!' + MINIFONT;
 
         rotatesprite(x<<16,y<<16,65536L,0,ac,0,p,sb,0,0,xdim-1,ydim-1);
-        x += 4; // tilesizx[ac]+1;
+        x += 4; // tilesiz[ac].x+1;
 
         t++;
     }
@@ -205,7 +205,7 @@ int minitextshade(int x,int y,char *t,char s,char p,char sb)
         else ac = *t - '!' + MINIFONT;
 
         rotatesprite(x<<16,y<<16,65536L,0,ac,s,p,sb,0,0,xdim-1,ydim-1);
-        x += 4; // tilesizx[ac]+1;
+        x += 4; // tilesiz[ac].x+1;
 
         t++;
     }
@@ -409,9 +409,9 @@ static int fdmatrix[13][13] =
    {1024, 512, 128, 128,2560, 512,2560,1024, 128,2560,1024,1024,1024},   //HEART
 };
 
-static int goalx[MAX_SW_PLAYERS_REG], goaly[MAX_SW_PLAYERS_REG], goalz[MAX_SW_PLAYERS_REG];
-static int goalsect[MAX_SW_PLAYERS_REG], goalwall[MAX_SW_PLAYERS_REG], goalsprite[MAX_SW_PLAYERS_REG];
-static int goalplayer[MAX_SW_PLAYERS_REG], clipmovecount[MAX_SW_PLAYERS_REG];
+static int goalx[SW_PLAYER_SLOTS], goaly[SW_PLAYER_SLOTS], goalz[SW_PLAYER_SLOTS];
+static int goalsect[SW_PLAYER_SLOTS], goalwall[SW_PLAYER_SLOTS], goalsprite[SW_PLAYER_SLOTS];
+static int goalplayer[SW_PLAYER_SLOTS], clipmovecount[SW_PLAYER_SLOTS];
 short searchsect[MAXSECTORS], searchparent[MAXSECTORS];
 char dashow2dsector[(MAXSECTORS+7)>>3];
 

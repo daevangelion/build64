@@ -135,8 +135,12 @@ void sys_memory_boot(void)
  __asm__ volatile("move %0,$sp":"=r"(sp));
  if(get_memory_size()!=B64_RDRAM_BYTES || sp<sys_stack_base() || sp>=0x80400000u)
   sys_error("pool stack placement outside stock RDRAM");
+#ifdef B64_POOLS_STOCK_DEF
+ /* the Pak's table with an Expansion Pak, else the stock one (mem.h) */
+ mem_select(sys_hardware_rdram==8u*1024u*1024u);
+#endif
  if(base>=sys_fb_base())sys_error("image overlaps fixed surfaces");
- mem_boot_carve((void *)base,(uint32_t)(sys_fb_base()-base));
+ mem_boot_carve((void *)base,(uint32_t)(sys_fb_base()-base)); if(B64_PAK_TABLE)sys_memory_boot_pak();
  mem_fixed(B64_MEM_stack,(void *)sys_stack_base(),B64_BYTES_stack);
  mem_fixed(B64_MEM_image,(void *)0x80000000u,(uint32_t)((uintptr_t)__bss_end-0x80000000u));
 }

@@ -111,5 +111,15 @@ engine's own guard (rule 4) in force; the online client's rows from the
 unit pages (`b64-host --units`); then the negative control on the map with
 the largest need: its rows with the slack planted in the pool
 (`b64-host --plant-frames N`) fit, with one frame more they fail. The
-custom-map proof (n64_custom.py fit) adds the online rows. The settings
+game's own save unit (`game_decl_t.save_unit`, architecture.md 6; Shadow
+Warrior's `gsave`, none for Blood) comes from the same declaration
+(`b64-host --units` prints `code: game save unit NAME`): a single
+player's pause need is save + the larger of front and that unit, in the
+engine's guard (`engine/res/glue.c` pause_need) and counted again from
+the unit pages here (a start line below the count fails). It never loads
+in a match or online (eng_code_run refuses it while split or net is
+loaded, fatal), so those rows do not count it. Its control, on the same
+map: the unit counted as the pages that fill the pool (`b64-host
+--plant-save-unit P`) fits, one page more fails. The custom-map proof
+(n64_custom.py fit) adds the online rows. The settings
 swap's gate: test/run/settings-swap.sh (host, and `--ares`).

@@ -112,6 +112,13 @@ void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
  for(k=0;k<n;++k,shade-=mq.spread/n) {
   /* one glyph height apart (b64_draw2d_rows: on the 640x400 screen too) */
   const unsigned char *c=(const unsigned char *)pick[k]->text; int32_t x=mq.x,y=mq.y+k*b64_draw2d_rows(mq.font[4]);
+#if B64_UI_EXT
+  if(mq.align) {   /* centred on x (n64-ui.md 6.1, MSG_ALIGN) */
+   int32_t w=0; const unsigned char *t;
+   for(t=c;*t;++t) { unsigned g=((unsigned)*t-32u)&127u; if(g<mq.font[2] && mq.font[8+g])w+=mq.font[8+g]+mq.font[3]; }
+   x=mq.x-(w>0 ? w-mq.font[3] : 0)/2;
+  }
+#endif
   for(;*c;++c) {
    unsigned g=((unsigned)*c-32u)&127u;
    if(g>=mq.font[2] || !mq.font[8+g])continue;

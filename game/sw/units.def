@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from Shadow Warrior src at befcdd0 (the port's code units); see game/sw/LICENSE.
+# The code units (swunit.h): each takes the functions marked UNIT_CODE(section)
+# with their own read-only data (jump tables). String literals stay resident:
+# GCC shares one literal among the functions of a file. The state tables stay resident,
+# but goro's, eel's, hornet's, lava's and skel's: const in their family unit (swunit.h).
+# The enemy families, loaded with the maps that can need them (SwMapClosure):
+ai_bunny .text.unit_ai_bunny .rodata.unit_ai_bunny
+ai_coolg .text.unit_ai_coolg .rodata.unit_ai_coolg .text.unit_ai_coolie .rodata.unit_ai_coolie .text.unit_ai_skull .rodata.unit_ai_skull
+ai_eel .text.unit_ai_eel .rodata.unit_ai_eel
+ai_girlninj .text.unit_ai_girlninj .rodata.unit_ai_girlninj
+ai_goro .text.unit_ai_goro .rodata.unit_ai_goro
+ai_hornet .text.unit_ai_hornet .rodata.unit_ai_hornet
+ai_misc .text.unit_ai_misc .rodata.unit_ai_misc
+ai_ninja .text.unit_ai_ninja .rodata.unit_ai_ninja .text.unit_ai_ripper2 .rodata.unit_ai_ripper2
+ai_ripper .text.unit_ai_ripper .rodata.unit_ai_ripper
+ai_serp .text.unit_ai_serp .rodata.unit_ai_serp
+ai_skel .text.unit_ai_skel .rodata.unit_ai_skel .text.unit_ai_lava .rodata.unit_ai_lava
+ai_sumo .text.unit_ai_sumo .rodata.unit_ai_sumo .text.unit_ai_zilla .rodata.unit_ai_zilla
+# Sector objects, loaded with the maps that have one; a match's own code.
+sobj .text.unit_sobj .rodata.unit_sobj
+mp .text.unit_mp .rodata.unit_mp
+# The map start, run once each by eng_code_run (InitLevel): before the
+# closure and after it.
+gstart .text.unit_gstart .rodata.unit_gstart
+gspawn .text.unit_gspawn .rodata.unit_gspawn
+# A save's stream, written or read (swsave.c), run once by eng_code_run.
+gsave .text.unit_gsave .rodata.unit_gsave

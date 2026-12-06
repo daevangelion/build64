@@ -111,7 +111,7 @@ STATE s_ToiletGirlUzi[16] =
     {TOILETGIRL_FIRE_R0 + 1, 0 | SF_QUICK_CALL, InitEnemyUzi, &s_ToiletGirlUzi[0]},
     };
 
-int
+UNIT_CODE(ai_misc) int
 SetupToiletGirl(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -150,7 +150,7 @@ SetupToiletGirl(short SpriteNum)
     return(0);
 }
 
-int DoToiletGirl(short SpriteNum)
+UNIT_CODE(ai_misc) int DoToiletGirl(short SpriteNum)
 {
     USERp u = User[SpriteNum];
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -163,7 +163,7 @@ int DoToiletGirl(short SpriteNum)
         {
         if(RANDOM_RANGE(1000) > 980)
             {
-            static int handle = 0;
+            static int handle = -1;
             short choose_snd;
 
             choose_snd = RANDOM_P2(1024<<4)>>4;
@@ -171,25 +171,25 @@ int DoToiletGirl(short SpriteNum)
             if(!FX_SoundActive(handle))
                 {
                 if(choose_snd > 750)
-                    handle = PlaySound(DIGI_TOILETGIRLFART1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&handle, DIGI_TOILETGIRLFART1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose_snd > 350)
-                    handle = PlaySound(DIGI_TOILETGIRLFART2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&handle, DIGI_TOILETGIRLFART2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    handle = PlaySound(DIGI_TOILETGIRLFART3,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&handle, DIGI_TOILETGIRLFART3,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             }
         }else
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
                 if(RANDOM_RANGE(1000<<8)>>8 > 500)
-                    madhandle = PlaySound(DIGI_ANIMEMAD1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_ANIMEMAD1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_ANIMEMAD2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_ANIMEMAD2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             ChangeState(SpriteNum,s_ToiletGirlUzi);
             u->WaitTics = SEC(1)+SEC(RANDOM_RANGE(3<<8)>>8);
@@ -229,14 +229,14 @@ int NullToiletGirl(short SpriteNum)
         }else
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
                 if(RANDOM_RANGE(1000<<8)>>8 > 500)
-                    madhandle = PlaySound(DIGI_ANIMEMAD1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_ANIMEMAD1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_ANIMEMAD2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_ANIMEMAD2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             ChangeState(SpriteNum,s_ToiletGirlUzi);
             u->WaitTics = SEC(1)+SEC(RANDOM_RANGE(3<<8)>>8);
@@ -246,7 +246,7 @@ int NullToiletGirl(short SpriteNum)
     return(0);
     }
 
-int ToiletGirlUzi(short SpriteNum)
+UNIT_CODE(ai_misc) int ToiletGirlUzi(short SpriteNum)
     {
     USERp u = User[SpriteNum];
 
@@ -355,7 +355,7 @@ STATE s_WashGirlUzi[16] =
     {WASHGIRL_FIRE_R0 + 1, 0 | SF_QUICK_CALL, InitEnemyUzi, &s_WashGirlUzi[0]},
     };
 
-int
+UNIT_CODE(ai_misc) int
 SetupWashGirl(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -393,7 +393,7 @@ SetupWashGirl(short SpriteNum)
     return(0);
 }
 
-int DoWashGirl(short SpriteNum)
+UNIT_CODE(ai_misc) int DoWashGirl(short SpriteNum)
 {
     USERp u = User[SpriteNum];
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -404,14 +404,14 @@ int DoWashGirl(short SpriteNum)
 
     if(RANDOM_RANGE(1000) > 980 && u->ShellNum <= 0)
         {
-        static int handle = 0;
+        static int handle = -1;
 
         if(!FX_SoundActive(handle))
             {
             if(RANDOM_P2(1024<<4)>>4 > 500)
-                handle = PlaySound(DIGI_ANIMESING1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                PlaySoundGate(&handle, DIGI_ANIMESING1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
             else
-                handle = PlaySound(DIGI_ANIMESING2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                PlaySoundGate(&handle, DIGI_ANIMESING2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
             }
 
         ChangeState(SpriteNum,s_WashGirlStandScrub);
@@ -433,14 +433,14 @@ int DoWashGirl(short SpriteNum)
         }else
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle = 0;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
                 if(RANDOM_RANGE(1000<<8)>>8 > 500)
-                    madhandle = PlaySound(DIGI_ANIMEMAD1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_ANIMEMAD1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_ANIMEMAD2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_ANIMEMAD2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             ChangeState(SpriteNum,s_WashGirlUzi);
             u->WaitTics = SEC(1)+SEC(RANDOM_RANGE(3<<8)>>8);
@@ -477,14 +477,14 @@ int NullWashGirl(short SpriteNum)
         }else
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle = 0;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
                 if(RANDOM_RANGE(1000<<8)>>8 > 500)
-                    madhandle = PlaySound(DIGI_ANIMEMAD1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_ANIMEMAD1,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_ANIMEMAD2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_ANIMEMAD2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             ChangeState(SpriteNum,s_WashGirlUzi);
             u->WaitTics = SEC(1)+SEC(RANDOM_RANGE(3<<8)>>8);
@@ -494,7 +494,7 @@ int NullWashGirl(short SpriteNum)
     return(0);
 }
 
-int WashGirlUzi(short SpriteNum)
+UNIT_CODE(ai_misc) int WashGirlUzi(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -569,7 +569,7 @@ STATE s_TrashCanPain[7] =
     {TRASHCAN_PAIN_R0 + 6, TRASHCAN_PAIN_RATE, TrashCanPain, &s_TrashCanPain[0]}
     };
 
-int
+UNIT_CODE(ai_misc) int
 SetupTrashCan(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -677,7 +677,7 @@ STATE s_PachinkoLightOperate[] =
     {PACHINKOLIGHT_R0 - 5, 12, PachinkoLightOperate, &s_PachinkoLightOperate[0]},
     };
 
-int
+UNIT_CODE(ai_misc) int
 SetupPachinkoLight(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -778,7 +778,7 @@ STATE s_Pachinko1Operate[] =
     {PACHINKO1_R0 + 22, SF_QUICK_CALL, PachinkoCheckWin, &s_Pachinko1Stand[0]}
     };
 
-int
+UNIT_CODE(ai_misc) int
 SetupPachinko1(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -948,7 +948,7 @@ STATE s_Pachinko2Operate[] =
     {PACHINKO2_R0 + 22, SF_QUICK_CALL, PachinkoCheckWin, &s_Pachinko2Stand[0]}
     };
 
-int
+UNIT_CODE(ai_misc) int
 SetupPachinko2(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1032,6 +1032,8 @@ STATE s_Pachinko3Operate[] =
     {PACHINKO3_R0 + 22, SF_QUICK_CALL, PachinkoCheckWin, &s_Pachinko3Stand[0]}
     };
 
+// b64: resident (512 B with SetupPachinko4), so ai_misc is 2 pages, not 3
+// (sw-units: the worst closure, $yamato and $seabase, 22 frames)
 int
 SetupPachinko3(short SpriteNum)
 {
@@ -1228,7 +1230,7 @@ STATE s_CarGirlUzi[16] =
     {CARGIRL_FIRE_R0 + 1, 0 | SF_QUICK_CALL, InitEnemyUzi, &s_CarGirlUzi[0]},
     };
 
-int
+UNIT_CODE(ai_misc) int
 SetupCarGirl(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1268,7 +1270,7 @@ SetupCarGirl(short SpriteNum)
     return(0);
 }
 
-int DoCarGirl(short SpriteNum)
+UNIT_CODE(ai_misc) int DoCarGirl(short SpriteNum)
 {
     USERp u = User[SpriteNum];
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -1281,7 +1283,7 @@ int DoCarGirl(short SpriteNum)
         {
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle = 0;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
@@ -1289,15 +1291,15 @@ int DoCarGirl(short SpriteNum)
                 choose = RANDOM_RANGE(1000);
 
                 if(choose > 750)
-                    madhandle = PlaySound(DIGI_LANI049,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI049,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 500)
-                    madhandle = PlaySound(DIGI_LANI051,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI051,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 250)
-                    madhandle = PlaySound(DIGI_LANI052,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI052,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_LANI054,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI054,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             ChangeState(SpriteNum,s_CarGirlUzi);
             u->WaitTics = SEC(3)+SEC(RANDOM_RANGE(2<<8)>>8);
@@ -1338,7 +1340,7 @@ int NullCarGirl(short SpriteNum)
         }else
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle = 0;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
@@ -1346,15 +1348,15 @@ int NullCarGirl(short SpriteNum)
                 choose = RANDOM_RANGE(1000);
 
                 if(choose > 750)
-                    madhandle = PlaySound(DIGI_LANI049,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI049,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 500)
-                    madhandle = PlaySound(DIGI_LANI051,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI051,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 250)
-                    madhandle = PlaySound(DIGI_LANI052,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI052,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_LANI054,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI054,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             ChangeState(SpriteNum,s_CarGirlUzi);
             u->WaitTics = SEC(3)+SEC(RANDOM_RANGE(2<<8)>>8);
@@ -1364,7 +1366,7 @@ int NullCarGirl(short SpriteNum)
     return(0);
     }
 
-int CarGirlUzi(short SpriteNum)
+UNIT_CODE(ai_misc) int CarGirlUzi(short SpriteNum)
     {
     USERp u = User[SpriteNum];
 
@@ -1454,7 +1456,7 @@ STATE s_MechanicGirlDrill[2] =
     };
 
 
-int
+UNIT_CODE(ai_misc) int
 SetupMechanicGirl(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1493,7 +1495,7 @@ SetupMechanicGirl(short SpriteNum)
     return(0);
 }
 
-int DoMechanicGirl(short SpriteNum)
+UNIT_CODE(ai_misc) int DoMechanicGirl(short SpriteNum)
 {
     USERp u = User[SpriteNum];
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -1506,7 +1508,7 @@ int DoMechanicGirl(short SpriteNum)
         {
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle = 0;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
@@ -1514,15 +1516,15 @@ int DoMechanicGirl(short SpriteNum)
                 choose = RANDOM_RANGE(1000);
 
                 if(choose > 750)
-                    madhandle = PlaySound(DIGI_LANI073,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI073,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 500)
-                    madhandle = PlaySound(DIGI_LANI075,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI075,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 250)
-                    madhandle = PlaySound(DIGI_LANI077,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI077,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_LANI079,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI079,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             ChangeState(SpriteNum,s_MechanicGirlDrill);
             u->WaitTics = SEC(1)+SEC(RANDOM_RANGE(2<<8)>>8);
@@ -1563,7 +1565,7 @@ int NullMechanicGirl(short SpriteNum)
         }else
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle = 0;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
@@ -1571,15 +1573,15 @@ int NullMechanicGirl(short SpriteNum)
                 choose = RANDOM_RANGE(1000);
 
                 if(choose > 750)
-                    madhandle = PlaySound(DIGI_LANI073,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI073,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 500)
-                    madhandle = PlaySound(DIGI_LANI075,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI075,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 250)
-                    madhandle = PlaySound(DIGI_LANI077,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI077,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_LANI079,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI079,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             ChangeState(SpriteNum,s_MechanicGirlDrill);
             u->WaitTics = SEC(1)+SEC(RANDOM_RANGE(2<<8)>>8);
@@ -1589,7 +1591,7 @@ int NullMechanicGirl(short SpriteNum)
     return(0);
     }
 
-int MechanicGirlDrill(short SpriteNum)
+UNIT_CODE(ai_misc) int MechanicGirlDrill(short SpriteNum)
     {
     USERp u = User[SpriteNum];
 
@@ -1679,7 +1681,7 @@ STATE s_SailorGirlThrow[] =
 
 short alreadythrew;
 
-int
+UNIT_CODE(ai_misc) int
 SetupSailorGirl(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1719,7 +1721,7 @@ SetupSailorGirl(short SpriteNum)
     return(0);
 }
 
-int DoSailorGirl(short SpriteNum)
+UNIT_CODE(ai_misc) int DoSailorGirl(short SpriteNum)
 {
     USERp u = User[SpriteNum];
     SPRITEp sp = User[SpriteNum]->SpriteP;
@@ -1732,7 +1734,7 @@ int DoSailorGirl(short SpriteNum)
         {
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle = 0;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
@@ -1743,16 +1745,16 @@ int DoSailorGirl(short SpriteNum)
                     {
                     ActorCoughItem(SpriteNum);
                     alreadythrew++;
-                    madhandle = PlaySound(DIGI_LANI060,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI060,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                     }
                 else
                 if(choose > 500)
-                    madhandle = PlaySound(DIGI_LANI063,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI063,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 250)
-                    madhandle = PlaySound(DIGI_LANI065,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI065,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_LANI066,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI066,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             ChangeState(SpriteNum,s_SailorGirlThrow);
             u->WaitTics = SEC(1)+SEC(RANDOM_RANGE(3<<8)>>8);
@@ -1794,7 +1796,7 @@ int NullSailorGirl(short SpriteNum)
         }else
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle = 0;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
@@ -1805,16 +1807,16 @@ int NullSailorGirl(short SpriteNum)
                     {
                     ActorCoughItem(SpriteNum);
                     alreadythrew++;
-                    madhandle = PlaySound(DIGI_LANI060,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI060,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                     }
                 else
                 if(choose > 500)
-                    madhandle = PlaySound(DIGI_LANI063,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI063,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 250)
-                    madhandle = PlaySound(DIGI_LANI065,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI065,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_LANI066,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI066,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             ChangeState(SpriteNum,s_SailorGirlThrow);
             u->WaitTics = SEC(1)+SEC(RANDOM_RANGE(3<<8)>>8);
@@ -1824,7 +1826,7 @@ int NullSailorGirl(short SpriteNum)
     return(0);
     }
 
-int SailorGirlThrow(short SpriteNum)
+UNIT_CODE(ai_misc) int SailorGirlThrow(short SpriteNum)
     {
     USERp u = User[SpriteNum];
 
@@ -1898,7 +1900,7 @@ STATE s_PruneGirlPain[2] =
     {PRUNEGIRL_PAIN_R0 + 0, 0|SF_QUICK_CALL, InitActorDecide, &s_PruneGirlPain[0]}
     };
 
-int
+UNIT_CODE(ai_misc) int
 SetupPruneGirl(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -1937,11 +1939,11 @@ SetupPruneGirl(short SpriteNum)
     return(0);
 }
 
-int DoPruneGirl(short SpriteNum)
+UNIT_CODE(ai_misc) int DoPruneGirl(short SpriteNum)
 {
     USERp u = User[SpriteNum];
     SPRITEp sp = User[SpriteNum]->SpriteP;
-    static int madhandle=0,coyhandle=0;
+    static int madhandle = -1, coyhandle = -1;
     BOOL ICanSee = FALSE;
 
     DoActorPickClosePlayer(SpriteNum);
@@ -1957,15 +1959,15 @@ int DoPruneGirl(short SpriteNum)
                 choose = STD_RANDOM_RANGE(1000);
 
                 if(choose > 750)
-                    madhandle = PlaySound(DIGI_LANI089,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI089,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 500)
-                    madhandle = PlaySound(DIGI_LANI091,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI091,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 250)
-                    madhandle = PlaySound(DIGI_LANI093,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI093,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_LANI095,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI095,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             u->WaitTics = SEC(1)+SEC(RANDOM_RANGE(3<<8)>>8);
             u->FlagOwner = 0;
@@ -1978,16 +1980,16 @@ int DoPruneGirl(short SpriteNum)
              choose = STD_RANDOM_RANGE(1000);
 
              if(choose > 990)
-                 coyhandle = PlaySound(DIGI_PRUNECACKLE,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                 PlaySoundGate(&coyhandle, DIGI_PRUNECACKLE,&sp->x,&sp->y,&sp->z,v3df_dontpan);
              else
              if(choose > 985)
-                 coyhandle = PlaySound(DIGI_PRUNECACKLE2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                 PlaySoundGate(&coyhandle, DIGI_PRUNECACKLE2,&sp->x,&sp->y,&sp->z,v3df_dontpan);
              else
              if(choose > 980)
-                 coyhandle = PlaySound(DIGI_PRUNECACKLE3,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                 PlaySoundGate(&coyhandle, DIGI_PRUNECACKLE3,&sp->x,&sp->y,&sp->z,v3df_dontpan);
              else
              if(choose > 975)
-                 coyhandle = PlaySound(DIGI_LANI091,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                 PlaySoundGate(&coyhandle, DIGI_LANI091,&sp->x,&sp->y,&sp->z,v3df_dontpan);
             }
         }
 
@@ -2024,7 +2026,7 @@ int NullPruneGirl(short SpriteNum)
         }else
         if ((u->WaitTics -= ACTORMOVETICS) <= 0 && ICanSee)
             {
-            static int madhandle;
+            static int madhandle = -1;
 
             if(!FX_SoundActive(madhandle))
                 {
@@ -2032,15 +2034,15 @@ int NullPruneGirl(short SpriteNum)
                 choose = RANDOM_RANGE(1000);
 
                 if(choose > 750)
-                    madhandle = PlaySound(DIGI_LANI089,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI089,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 500)
-                    madhandle = PlaySound(DIGI_LANI091,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI091,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
                 if(choose > 250)
-                    madhandle = PlaySound(DIGI_LANI093,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI093,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 else
-                    madhandle = PlaySound(DIGI_LANI095,&sp->x,&sp->y,&sp->z,v3df_dontpan);
+                    PlaySoundGate(&madhandle, DIGI_LANI095,&sp->x,&sp->y,&sp->z,v3df_dontpan);
                 }
             u->WaitTics = SEC(1)+SEC(RANDOM_RANGE(3<<8)>>8);
             u->FlagOwner = 0;
@@ -2081,18 +2083,14 @@ int PruneGirlPain(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_miscactr_code[] = {
+static const saveable_code saveable_miscactr_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupToiletGirl),
 	SAVE_CODE(DoToiletGirl),
-	SAVE_CODE(NullToiletGirl),
 	SAVE_CODE(ToiletGirlUzi),
-	SAVE_CODE(ToiletGirlPain),
 
 	SAVE_CODE(SetupWashGirl),
 	SAVE_CODE(DoWashGirl),
-	SAVE_CODE(NullWashGirl),
 	SAVE_CODE(WashGirlUzi),
-	SAVE_CODE(WashGirlPain),
 
 	SAVE_CODE(SetupTrashCan),
 	SAVE_CODE(DoTrashCan),
@@ -2110,30 +2108,21 @@ static saveable_code saveable_miscactr_code[] = {
 
 	SAVE_CODE(SetupCarGirl),
 	SAVE_CODE(DoCarGirl),
-	SAVE_CODE(NullCarGirl),
 	SAVE_CODE(CarGirlUzi),
-	SAVE_CODE(CarGirlPain),
 
 	SAVE_CODE(SetupMechanicGirl),
 	SAVE_CODE(DoMechanicGirl),
-	SAVE_CODE(NullMechanicGirl),
 	SAVE_CODE(MechanicGirlDrill),
-	SAVE_CODE(MechanicGirlPain),
 
 	SAVE_CODE(SetupSailorGirl),
 	SAVE_CODE(DoSailorGirl),
-	SAVE_CODE(NullSailorGirl),
 	SAVE_CODE(SailorGirlThrow),
-	SAVE_CODE(SailorGirlPain),
 
 	SAVE_CODE(SetupPruneGirl),
 	SAVE_CODE(DoPruneGirl),
-	SAVE_CODE(NullPruneGirl),
-	SAVE_CODE(PruneGirlUzi),
-	SAVE_CODE(PruneGirlPain),
 };
 
-static saveable_data saveable_miscactr_data[] = {
+static const saveable_data saveable_miscactr_data[] SAVEABLE_RODATA = {
 	SAVE_DATA(ToiletGirlAttrib),
 	SAVE_DATA(WashGirlAttrib),
 	SAVE_DATA(TrashCanAttrib),
@@ -2148,11 +2137,9 @@ static saveable_data saveable_miscactr_data[] = {
 	SAVE_DATA(PruneGirlAttrib),
 
 	SAVE_DATA(s_ToiletGirlStand),
-	SAVE_DATA(s_ToiletGirlPain),
 	SAVE_DATA(s_ToiletGirlUzi),
 	SAVE_DATA(s_WashGirlStand),
 	SAVE_DATA(s_WashGirlStandScrub),
-	SAVE_DATA(s_WashGirlPain),
 	SAVE_DATA(s_WashGirlUzi),
 	SAVE_DATA(s_TrashCanStand),
 	SAVE_DATA(s_TrashCanPain),
@@ -2167,19 +2154,15 @@ static saveable_data saveable_miscactr_data[] = {
 	SAVE_DATA(s_Pachinko4Stand),
 	SAVE_DATA(s_Pachinko4Operate),
 	SAVE_DATA(s_CarGirlStand),
-	SAVE_DATA(s_CarGirlPain),
 	SAVE_DATA(s_CarGirlUzi),
 	SAVE_DATA(s_MechanicGirlStand),
-	SAVE_DATA(s_MechanicGirlPain),
 	SAVE_DATA(s_MechanicGirlDrill),
 	SAVE_DATA(s_SailorGirlStand),
-	SAVE_DATA(s_SailorGirlPain),
 	SAVE_DATA(s_SailorGirlThrow),
 	SAVE_DATA(s_PruneGirlStand),
-	SAVE_DATA(s_PruneGirlPain)
 };
 
-saveable_module saveable_miscactr = {
+const saveable_module saveable_miscactr SAVEABLE_RODATA = {
 	// code
 	saveable_miscactr_code,
 	SIZ(saveable_miscactr_code),

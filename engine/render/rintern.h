@@ -20,6 +20,19 @@
  * 0 here and reports those three as 0; the per-frame stage times (flood,
  * collect, sort, submit, build) are read in every build. */
 static inline uint32_t r_item_ticks(void) { return B64_TEST ? sys_profile_ticks() : 0u; }
+/* docs/specs/sw-sim.md 5.2: the gotpic bit of a tile drawn this frame (the
+ * picture after its animation; walls, floors, ceilings, masked walls,
+ * sprites, sky, the 2D layer), whatever its size or the cache's state; the
+ * game clears the bits. Set where a surface's picture is chosen, once it
+ * is in view, before its tile is looked up. A build without Shadow Warrior
+ * sets no bit here: the tile cache marks the tiles it draws, as before
+ * (engine/res/tilecache.c b64_tile_use). */
+#if B64_SW
+static inline void r_got(int32_t pic)
+{ if ((uint32_t)pic < (uint32_t)numtiles) gotpic[(uint32_t)pic >> 3] |= (uint8_t)(1u << ((uint32_t)pic & 7u)); }
+#else
+static inline void r_got(int32_t pic) { (void)pic; }
+#endif
 /* A polygon vertex carries every quantity that is linear over its surface,
  * so one clipper serves the view volume, the depth bands of the shade, the
  * texture-coordinate range and the piece seams. */
@@ -53,6 +66,11 @@ typedef struct {
  uint8_t bias;         /* a decal: pulled toward the eye */
  uint8_t background;   /* the sky: no depth, no clip to the far plane */
  uint8_t flat_depth;   /* one shade for the whole polygon (face sprites) */
+#if B64_SW
+ /* b64_gpu_material_t.shift: a cooked list's texture coordinates, made
+  * for the full-resolution tile, drawn on the half-resolution one */
+ uint8_t shift;
+#endif
  int32_t depth_q4;     /* its depth when flat_depth */
  uint32_t mask[8];     /* the pieces it can show, a bit per piece */
 } rsurf_t;
@@ -89,6 +107,19 @@ typedef struct {
  uint32_t view_index;          /* the frame's view (the sprites hook's index) */
 } rframe_t;
 extern rframe_t rf;
+/* The blend of a translucent wall, sprite or flat, `reversed` its reversing
+ * bit (walls and sprites bit 9; flats stat code 3). Blood (version 4 maps):
+ * the plain level is the more transparent one (build-render.md 5.3: 1/3
+ * surface, reversed 2/3). Shadow Warrior (version 5): the other way round,
+ * as build-render.md 5.3 says of the other Build games [measured: the
+ * reversed sprite 1244 of pic/shrine/window, the code-3 water of
+ * pic/bullet/water-above, both at 1/3 surface]. */
+#if B64_SW
+static inline uint8_t r_blend(int reversed)
+{ return (reversed!=0)!=(rf.map->flatstat!=0) ? B64_GPU_BLEND66 : B64_GPU_BLEND33; }
+#else
+static inline uint8_t r_blend(int reversed) { return reversed ? B64_GPU_BLEND66 : B64_GPU_BLEND33; }
+#endif
 /* Split screen (docs/architecture.md D23): code unit `split`
  * (engine/render/views.c) draws a frame of 2-4 views through the resident
  * renderer. It begins the GPU frame; per view it sets rf.vp_* and
@@ -181,6 +212,9 @@ static inline void r_surf_clear(rsurf_t *s)
 {
  s->picnum = 0; s->pal = 0; s->shade = s->vis = 0;
  s->pass = s->blend = s->repeat_s = s->repeat_t = s->bias = s->background = s->flat_depth = 0;
+#if B64_SW
+ s->shift = 0;
+#endif
  s->depth_q4 = 0;
  s->mask[0] = s->mask[1] = s->mask[2] = s->mask[3] = s->mask[4] = s->mask[5] = s->mask[6] = s->mask[7] = 0;
 }
@@ -357,6 +391,19 @@ int r_model_view(int32_t view_ang_q16, int32_t ang);
 /* sky.c */
 int r_sky_surface(int32_t sect, int ceiling, int column, rsurf_t *s);
 void r_sky_draw(int32_t sect, int ceiling, int column, const rsurf_t *s);
+#if B64_SW
+int r_sky_shows(int32_t sect, int ceiling);   /* 0: its tile is empty (no sky) */
+#endif
+#if B64_TILE_VIEWS
+/* render.c: tiles a game's tile view drew (TV cameras, sw-view.md 5.4).
+ * A surface showing one has tile.format R_TILE_TARGET (not a store
+ * format): B64_GPU_TARGET square, in pieces of B64_GPU_TARGET_ROWS rows,
+ * its texels r_target_pixels' (geom.c binds them as B64_GPU_RGBA16). */
+#define R_TILE_TARGET 0x40u
+extern uint32_t r_ntargets;
+int r_target_tile(int32_t picnum, b64_tile_t *tile);   /* 0: the tile has no drawn target */
+const uint16_t *r_target_pixels(int32_t picnum);
+#endif
 #ifdef B64_BAKE
 /* Test builds only (architecture D25, gate 2: engine/render/bake.c). */
 int r_bind(const rsurf_t *s, unsigned piece);  /* geom.c's bind */

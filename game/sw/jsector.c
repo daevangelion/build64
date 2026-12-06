@@ -68,8 +68,6 @@ BOOL bAutoSize = TRUE;                  // Autosizing on/off
 extern AMB_INFO ambarray[];
 extern short NormalVisibility;
 
-extern ParentalStruct aVoxelArray[MAXTILES];
-
 // F U N C T I O N S //////////////////////////////////////////////////////////////////////////////
 
 
@@ -169,7 +167,7 @@ CheckTileSound(short picnum)
 /////////////////////////////////////////////////////
 //  Initialize any of my special use sprites
 /////////////////////////////////////////////////////
-void
+UNIT_CODE(gspawn) void
 JS_SpriteSetup(void)
     {
     SPRITEp sp;
@@ -312,7 +310,7 @@ JS_SpriteSetup(void)
 /////////////////////////////////////////////////////
 //  Initialize the mirrors
 /////////////////////////////////////////////////////
-void
+UNIT_CODE(gspawn) void
 JS_InitMirrors(void)
     {
     short startwall, endwall;
@@ -329,13 +327,13 @@ JS_InitMirrors(void)
 
     // Scan wall tags for mirrors
     mirrorcnt = 0;
-    tilesizx[MIRROR] = 0;
-    tilesizy[MIRROR] = 0;
+    tilesiz[MIRROR].x = 0;
+    tilesiz[MIRROR].y = 0;
 
     for (i = 0; i < MAXMIRRORS; i++)
         {
-        tilesizx[i + MIRRORLABEL] = 0;
-        tilesizy[i + MIRRORLABEL] = 0;
+        tilesiz[i + MIRRORLABEL].x = 0;
+        tilesiz[i + MIRRORLABEL].y = 0;
         mirror[i].campic = -1;
         mirror[i].camsprite = -1;
         mirror[i].camera = -1;
@@ -415,7 +413,8 @@ JS_InitMirrors(void)
                                 mirror[mirrorcnt].campic = sp->picnum;
                                 mirror[mirrorcnt].camsprite = SpriteNum;
 
-                                tilesizx[mirror[mirrorcnt].campic] = tilesizy[mirror[mirrorcnt].campic] = 0;
+                                // b64: the screen keeps its ART picture, a still (Main 2026-12-06,
+                                // sw-view.md 5.4): no camera draws into it, so it is not emptied
 
                                 Found_Cam = TRUE;
                                 }
@@ -478,6 +477,7 @@ JS_InitMirrors(void)
 /////////////////////////////////////////////////////
 //  Draw a 3d screen to a specific tile
 /////////////////////////////////////////////////////
+#ifdef SW_PC_FRONTEND /* b64: TV screens show their ART still (Main 2026-12-06); nothing draws into a tile */
 #if 1
 void drawroomstotile(int daposx, int daposy, int daposz,
 	 short daang, int dahoriz, short dacursectnum, short tilenume)
@@ -487,7 +487,7 @@ void drawroomstotile(int daposx, int daposy, int daposz,
 
     PRODUCTION_ASSERT(waloff[tilenume]);
 
-	setviewtotile(tilenume, tilesizx[tilenume], tilesizy[tilenume]);
+	setviewtotile(tilenume, tilesiz[tilenume].x, tilesiz[tilenume].y);
 
 	drawrooms(daposx, daposy, daposz, daang, dahoriz, dacursectnum);
 	analyzesprites(daposx, daposy, daposz, FALSE);
@@ -513,8 +513,8 @@ drawroomstotile(int daposx, int daposy, int daposz,
     char *ptr1, *ptr2;
 
     // DRAWROOMS TO TILE BACKUP&SET CODE
-    xsiz = tilesizx[tilenume];
-    ysiz = tilesizy[tilenume];
+    xsiz = tilesiz[tilenume].x;
+    ysiz = tilesiz[tilenume].y;
     // bakchainnumpages = chainnumpages;
     bakchainnumpages = numpages;
     // chainnumpages = 0;
@@ -590,6 +590,7 @@ drawroomstotile(int daposx, int daposy, int daposz,
     setvlinebpl(ylookup[1]);
     }
 #endif
+#endif
 
 void
 JS_ProcessEchoSpot()
@@ -637,6 +638,8 @@ int camloopcnt = 0;                    // Timer to cycle through player
                                         // views
 short camplayerview = 1;                // Don't show yourself!
 
+#ifdef SW_PC_FRONTEND /* b64: the engine draws mirrors and windows from the cook's links (sw-cook.md 6);
+                         TV cameras draw nothing: their screens show the ART still (Main 2026-12-06) */
 void
 JS_DrawMirrors(PLAYERp pp, int tx, int ty, int tz, short tpang, int tphoriz)
     {
@@ -778,12 +781,12 @@ JS_DrawMirrors(PLAYERp pp, int tx, int ty, int tz, short tpang, int tphoriz)
                     // you are outside of it!
                     if (mirror[cnt].mstate != m_viewon)
                         {
-                        tilesizx[MIRROR] = tilesizy[MIRROR] = 0;
+                        tilesiz[MIRROR].x = tilesiz[MIRROR].y = 0;
                         // Set TV camera sprite size to 0 to show mirror
                         // behind in this case!
 
                         if(mirror[cnt].campic != -1)
-                            tilesizx[mirror[cnt].campic] = tilesizy[mirror[cnt].campic] = 0;
+                            tilesiz[mirror[cnt].campic].x = tilesiz[mirror[cnt].campic].y = 0;
                         drawrooms(dx, dy, dz, tpang, tphoriz, sp->sectnum + MAXSECTORS);
                         analyzesprites(dx, dy, dz, FALSE);
                         drawmasks();
@@ -855,7 +858,7 @@ JS_DrawMirrors(PLAYERp pp, int tx, int ty, int tz, short tpang, int tphoriz)
 
 
                         // Set up the tile for drawing
-                        tilesizx[mirror[cnt].campic] = tilesizy[mirror[cnt].campic] = 128;
+                        tilesiz[mirror[cnt].campic].x = tilesiz[mirror[cnt].campic].y = 128;
 
                         if (MirrorMoveSkip16 == 0 || (DoCam && (MoveSkip4 == 0)))
                             {
@@ -902,13 +905,14 @@ JS_DrawMirrors(PLAYERp pp, int tx, int ty, int tz, short tpang, int tphoriz)
                 // drawrooms(tx, ty, tz, tpang, tphoriz, pp->cursectnum);
                 // Clean up anything that the camera view might have done
                 SetFragBar(pp);
-                tilesizx[MIRROR] = tilesizy[MIRROR] = 0;
+                tilesiz[MIRROR].x = tilesiz[MIRROR].y = 0;
                 wall[mirror[cnt].mirrorwall].overpicnum = MIRRORLABEL + cnt;
                 }
             else
                 mirrorinview = FALSE;
         }
     }
+#endif
 
 void
 DoAutoSize(SPRITEp tspr)
@@ -1060,6 +1064,25 @@ DoAutoSize(SPRITEp tspr)
 // Rotation angles for sprites
 short rotang = 0;
 
+/* b64: a list entry drawn as its tile's voxel model (sw-view.md 7.1): the
+ * engine's model number for the tile (eng_tile_model, the cook's numbering,
+ * sw-cook.md 5), alignment 48; the original's model drawing ignores the
+ * flips and the x offset and places the model by the tile's y offset plus
+ * the entry's. */
+static void
+JVoxelSprite(SPRITEp tspr)
+    {
+    int32_t model = eng_tile_model(tspr->picnum);
+
+    // an entry already marked (a copy the overlap view made) holds a model number
+    if (model < 0 || (tspr->cstat & 48) == 48)
+        return;
+    tspr->yoffset += picanm[tspr->picnum].yofs;
+    tspr->xoffset = 0;
+    tspr->picnum = model;
+    tspr->cstat = (tspr->cstat & ~(CSTAT_SPRITE_XFLIP | CSTAT_SPRITE_YFLIP)) | 48;
+    }
+
 void
 JAnalyzeSprites(SPRITEp tspr)
     {
@@ -1079,12 +1102,7 @@ JAnalyzeSprites(SPRITEp tspr)
     //if (bVoxelsOn)
     if (gs.Voxels)
         {
-        if (aVoxelArray[tspr->picnum].Voxel >= 0)
-            {
-            // Turn on voxels
-            tspr->picnum = aVoxelArray[tspr->picnum].Voxel;     // Get the voxel number
-            tspr->cstat |= 48;          // Set stat to voxelize sprite
-            }
+        JVoxelSprite(tspr);
         }
     else
         {
@@ -1092,12 +1110,7 @@ JAnalyzeSprites(SPRITEp tspr)
             {
             case 764: // Gun barrel
 
-                if (aVoxelArray[tspr->picnum].Voxel >= 0)
-                    {
-                    // Turn on voxels
-                    tspr->picnum = aVoxelArray[tspr->picnum].Voxel;     // Get the voxel number
-                    tspr->cstat |= 48;          // Set stat to voxelize sprite
-                    }
+                JVoxelSprite(tspr);
                   break;
             }
         }
@@ -1115,7 +1128,7 @@ OrgTileList orgsectorceilinglist;       // The list containing orginal sector
 OrgTileList orgsectorfloorlist;         // The list containing orginal sector
                                         // floor pics
 
-void
+UNIT_CODE(gspawn) void
 InsertOrgTile(OrgTileP tp, OrgTileListP thelist)
     {
     ASSERT(tp);
@@ -1134,7 +1147,7 @@ InsertOrgTile(OrgTileP tp, OrgTileListP thelist)
     }
 
 
-OrgTileP
+UNIT_CODE(gspawn) OrgTileP
 InitOrgTile(OrgTileListP thelist)
     {
     OrgTileP tp;
@@ -1160,7 +1173,7 @@ KillOrgTile(OrgTileP tp)
     FreeMem(tp);
     }
 
-OrgTileP
+UNIT_CODE(gspawn) OrgTileP
 FindOrgTile(short index, OrgTileListP thelist)
     {
     OrgTileP tp, next_tp;
@@ -1214,7 +1227,7 @@ JS_UnInitLockouts(void)
 //  t == 3 - ceiling
 //  t == 4 - floor
 /////////////////////////////////////////////////////
-void
+UNIT_CODE(gspawn) void
 JS_PlockError(short wall_num, short t)
     {
     TerminateGame();
@@ -1237,7 +1250,7 @@ JS_PlockError(short wall_num, short t)
     exit(0);
     }
 
-void
+UNIT_CODE(gspawn) void
 JS_InitLockouts(void)
     {
     short i;
@@ -1252,16 +1265,22 @@ JS_InitLockouts(void)
     INITLIST(&orgsectorfloorlist);      // The list containing orginal sector
                                         // floor pics
 
+    // b64: the originals are kept only while the lock is on (PORT.md 4): the
+    // port offers no switch, and a record per locked wall and sector is
+    // 159 KB of heap on $yamato
+    if (!gs.ParentalLock && !Global_PLock)
+        return;
+
     // Check all walls
     for (i = 0; i < numwalls; i++)
         {
         short picnum;
 
         picnum = wall[i].picnum;
-        if(aVoxelArray[picnum].Parental >= INVISTILE)
+        if(sw_plock(picnum) >= INVISTILE)
             JS_PlockError(i,1);
 
-        if (aVoxelArray[picnum].Parental >= 0)
+        if (sw_plock(picnum) >= 0)
             {
             if ((tp = FindOrgTile(i, &orgwalllist)) == NULL)
                 tp = InitOrgTile(&orgwalllist);
@@ -1270,10 +1289,10 @@ JS_InitLockouts(void)
             }
 
         picnum = wall[i].overpicnum;
-        if(aVoxelArray[picnum].Parental >= INVISTILE)
+        if(sw_plock(picnum) >= INVISTILE)
             JS_PlockError(i,2);
 
-        if (aVoxelArray[picnum].Parental >= 0)
+        if (sw_plock(picnum) >= 0)
             {
             if ((tp = FindOrgTile(i, &orgwalloverlist)) == NULL)
                 tp = InitOrgTile(&orgwalloverlist);
@@ -1287,10 +1306,10 @@ JS_InitLockouts(void)
         short picnum;
 
         picnum = sector[i].ceilingpicnum;
-        if(aVoxelArray[picnum].Parental >= INVISTILE)
+        if(sw_plock(picnum) >= INVISTILE)
             JS_PlockError(i,3);
 
-        if (aVoxelArray[picnum].Parental >= 0)
+        if (sw_plock(picnum) >= 0)
             {
             if ((tp = FindOrgTile(i, &orgsectorceilinglist)) == NULL)
                 tp = InitOrgTile(&orgsectorceilinglist);
@@ -1299,10 +1318,10 @@ JS_InitLockouts(void)
             }
 
         picnum = sector[i].floorpicnum;
-        if(aVoxelArray[picnum].Parental >= INVISTILE)
+        if(sw_plock(picnum) >= INVISTILE)
             JS_PlockError(i,2);
 
-        if (aVoxelArray[picnum].Parental >= 0)
+        if (sw_plock(picnum) >= 0)
             {
             if ((tp = FindOrgTile(i, &orgsectorfloorlist)) == NULL)
                 tp = InitOrgTile(&orgsectorfloorlist);
@@ -1315,7 +1334,7 @@ JS_InitLockouts(void)
 /////////////////////////////////////////////////////
 //  Switch back and forth between locked out stuff
 /////////////////////////////////////////////////////
-void
+UNIT_CODE(gspawn) void
 JS_ToggleLockouts(void)
     {
     short i;
@@ -1330,11 +1349,11 @@ JS_ToggleLockouts(void)
         if (gs.ParentalLock)
             {
             picnum = wall[i].picnum;
-            ASSERT(aVoxelArray[picnum].Parental < INVISTILE);   // Invalid, walls can't
+            ASSERT(sw_plock(picnum) < INVISTILE);   // Invalid, walls can't
                                                                 // be invisible
-            if (aVoxelArray[picnum].Parental >= 0)
+            if (sw_plock(picnum) >= 0)
                 {
-                wall[i].picnum = aVoxelArray[picnum].Parental;
+                wall[i].picnum = sw_plock(picnum);
                 }
             }
         else if ((tp = FindOrgTile(i, &orgwalllist)) != NULL)
@@ -1344,11 +1363,11 @@ JS_ToggleLockouts(void)
         if (gs.ParentalLock)
             {
             picnum = wall[i].overpicnum;
-            ASSERT(aVoxelArray[picnum].Parental < INVISTILE);   // Invalid, walls can't
+            ASSERT(sw_plock(picnum) < INVISTILE);   // Invalid, walls can't
                                                                 // be invisible
-            if (aVoxelArray[picnum].Parental >= 0)
+            if (sw_plock(picnum) >= 0)
                 {
-                wall[i].overpicnum = aVoxelArray[picnum].Parental;
+                wall[i].overpicnum = sw_plock(picnum);
                 }
             }
         else if ((tp = FindOrgTile(i, &orgwalloverlist)) != NULL)
@@ -1363,11 +1382,11 @@ JS_ToggleLockouts(void)
         if (gs.ParentalLock)
             {
             picnum = sector[i].ceilingpicnum;
-            ASSERT(aVoxelArray[picnum].Parental < INVISTILE);   // Invalid, walls can't
+            ASSERT(sw_plock(picnum) < INVISTILE);   // Invalid, walls can't
                                                                 // be invisible
-            if (aVoxelArray[picnum].Parental >= 0)
+            if (sw_plock(picnum) >= 0)
                 {
-                sector[i].ceilingpicnum = aVoxelArray[picnum].Parental;
+                sector[i].ceilingpicnum = sw_plock(picnum);
                 }
             }
         else if ((tp = FindOrgTile(i, &orgsectorceilinglist)) != NULL)
@@ -1377,11 +1396,11 @@ JS_ToggleLockouts(void)
         if (gs.ParentalLock)
             {
             picnum = sector[i].floorpicnum;
-            ASSERT(aVoxelArray[picnum].Parental < INVISTILE);   // Invalid, walls can't
+            ASSERT(sw_plock(picnum) < INVISTILE);   // Invalid, walls can't
                                                                 // be invisible
-            if (aVoxelArray[picnum].Parental >= 0)
+            if (sw_plock(picnum) >= 0)
                 {
-                sector[i].floorpicnum = aVoxelArray[picnum].Parental;
+                sector[i].floorpicnum = sw_plock(picnum);
                 }
             }
         else if ((tp = FindOrgTile(i, &orgsectorfloorlist)) != NULL)

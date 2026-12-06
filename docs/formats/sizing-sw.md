@@ -1,6 +1,11 @@
 # Sizing: the Shadow Warrior carts
 
-Status: revision 5 (SwCook3, 2026-12-06: the packs written, with the
+Status: revision 7 (SwCook5, 2026-12-06: the static lists cooked, rule S
+of `specs/sw-static.md` with `sw-data.md` 8's rulings, in place of the
+estimate; `n64-pack.md` 7). Revision 6 (SwCook3, 2026-12-06: large sky
+tiles at source size,
+`n64-tiles.md` 2; sprite pool 3,072 in every map core). Revision 5
+(SwCook3, 2026-12-06: the packs written, with the
 transforms of `specs/sw-cook.md` and the cook items of `sw-view.md`,
 `sw-sim.md` and `sw-audio.md`: models by distinct file, the group shift,
 sky fields and map core version 5, mirror and window links, empty tiles,
@@ -11,13 +16,14 @@ architecture D28; Twin Dragon with all 28 level slots, `specs/sw-data.md`
 6. Clean side. Measured by cooking the data of
 `$B64_WORK/data/sw` (GOG Shadow Warrior Complete) and the oracle's
 `$B64_WORK/data/sw-derived/palookup.bin` with the cook's native writers;
-numbers are the written packs' (`total` = 2 MiB + the pack + the estimated
-lists).
+numbers are the written packs' (`total` = 2 MiB + the pack, lists
+included).
 
-Reproduce (repository root; about 3 min a cart on 6 cores, cold):
+Reproduce (repository root, cook venv; about 3 min a cart on 6 cores,
+cold, and about a minute more for the lists' host build and bake):
 
 ```
-python3 -m tools.cook.shadow.cart --cart sw|td|wt -o CART.pack --report CART.json
+python3 -m tools.cook.shadow.cart --cart sw|td|wt --lists -o CART.pack --report CART.json
 ```
 
 ## 1. The carts
@@ -46,24 +52,52 @@ Identical tiles share texels and identical VOC files are stored once.
 | Content | Shadow Warrior | Twin Dragon | Wanton Destruction | Format |
 |---|---:|---:|---:|---|
 | resident image, code units | 2,097,152 | 2,097,152 | 2,097,152 | the pack starts at 2 MiB (n64-pack.md) |
-| file table | 1,792 | 1,792 | 1,984 | |
-| art: tile texels (TEXL, incl. 472 voxel views) | 17,279,968 | 16,960,112 | 17,807,472 | n64-tiles.md, error limit 4.0 |
-| art: TDIR, TMET, TPAL (33 lookups), TABL | 53,952 | 55,888 | 55,216 | compressed where n64_pack does |
+| file table | 2,464 | 2,464 | 2,752 | |
+| art: tile texels (TEXL, incl. 472 voxel views) | 18,518,560 | 17,970,112 | 18,932,160 | n64-tiles.md, error limit 4.0 |
+| art: TDIR, TMET, TPAL (33 lookups), TABL | 54,624 | 56,672 | 55,824 | compressed where n64_pack does |
 | art: opacity masks (MDIR, MBIT) | 1,795,472 | 1,666,112 | 1,817,888 | n64-masks.md |
-| art: voxel table (B64M) | 4,544 | 4,560 | 4,576 | n64-models.md, 59 models |
-| maps (cores version 5, records, directory) | 1,887,680 | 2,216,880 | 2,250,112 | n64-map.md, LZ |
+| art: voxel table (B64M) | 4,560 | 4,544 | 4,592 | n64-models.md, 59 models |
+| maps (cores version 5, records, directory) | 1,887,680 | 2,216,896 | 2,250,096 | n64-map.md, LZ |
 | sounds (SNDN, SFXB) | 7,566,624 | 8,025,360 | 7,609,712 | n64-snd.md 3.1, B64A 4-bit |
 | music | 16,168,224 | 16,168,224 | 16,168,224 | n64-music.md, B64A 4-bit, 11,025 Hz mono |
 | cutscenes, 320 x 200 | 2,342,096 | 3,981,616 | 1,584,080 | `tools/cook/n64_cuts.py`, n64-pack.md 39 |
 | game resources (PALETTE, PLOCK, EDITION) | 2,048 | 2,048 | 2,048 | n64-game.md 40..42 |
-| static lists **[EST]** | 6,029,592 | 7,698,129 | 7,811,556 | not baked; Blood's 66.9 bytes per wall |
-| **total** | **55,229,144** | **58,877,873** | **57,210,020** | of 67,108,864 |
-| free | 11,879,720 | 8,230,991 | 9,898,844 | |
+| static lists | 4,504,768 | 7,116,944 | 6,055,136 | n64-pack.md 7, rule S, baked by the engine alone |
+| **total** | **54,944,272** | **59,308,144** | **56,579,664** | of 67,108,864 |
+| free | 12,164,592 | 7,800,720 | 10,529,200 | |
 
-Without the lists the carts hold 49,199,552, 51,179,744 and 49,398,464
-bytes (packs of 47,102,400, 49,082,592 and 47,301,312 bytes). Counting the
-lists by sectors instead of walls moves them by -89,067, +460,148 and
--64,575 bytes. Each map's records section is 48 bytes with no records:
+Static lists (revision 7): rule S lists 6,374, 11,010 and 9,475 sectors
+(28, 28 and 32 maps; Twin Dragon's count includes its 12 Shadow Warrior
+maps); the bake refuses 59, 61 and 77 of them (over 48 keys or 96
+sub-lists, a polygon of more than 32 triangles, coordinates out of range),
+which draw today's way, and lists 6,315, 10,949 and 9,398: raw 9,771,776,
+15,435,056 and 13,247,264 bytes, LZ streams 4,368,899, 6,912,474 and
+5,869,081, sections as above (713, 650 and 644 bytes a listed sector;
+Blood's campaign 670). Largest: `$tank` 375,920, `$hidtemp` 321,728,
+`$dmdrop` 287,936 (Shadow Warrior). Against the estimate of revision 6:
+-1,524,824, -581,185 and -1,756,420 bytes. The tile tables and the voxel
+table above are as cooked at this head (the cook's commits after revision
+6): +560, +640 and +560 bytes against revision 6 together; the file table
+holds one more entry a map.
+
+The game's map start changes the pictures of some listed sectors (the
+openings 341 and 342 become 2356 and 2357, mirror walls and the sectors
+behind them get 6000 + k: `specs/sw-cook.md` 4, 6), whose lists the cart's
+key check then drops: at most 261, 257 and 217 listed sectors, 130,944,
+129,888 and 123,024 stream bytes (3.0%, 1.9%, 2.1%). Counted from the
+cooked maps; on the oracle's tick-0 snapshots of `sw:$BULLET` and
+`wt:$WHIRL` the sectors whose checked fields differ are exactly these, on
+`sw:$SHRINE` 10 of its 14.
+
+Large skies (revision 6): 14, 12 and 13 sky tiles keep their full picture
+(512 x 300, 1024 x 256 or 300, 128 x 128 and 512 x 256 tiles that the
+surface version shrank to 128 x 64 or less), 7, 9 and 8 of them with a
+surface version as well for repeating surfaces: +1,238,736, +1,010,128 and
++1,124,752 bytes against revision 5, all texels and tile tables.
+
+Packs of 52,847,120, 57,210,992 and 54,482,512 bytes; without the lists the
+carts hold 50,439,504, 52,191,200 and 50,524,528 bytes. Each map's records
+section is 48 bytes with no records:
 Shadow Warrior keeps its data in the map tables. Against revision 4: +204,912,
 +192,640 and +217,088 bytes, mostly the 10 taunts (about 150 KB a cart) and
 the voxel views judged under the maps' `pal`s; the 59 models in place of 68

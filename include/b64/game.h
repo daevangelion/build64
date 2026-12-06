@@ -3,6 +3,15 @@
 #define B64_GAME_H
 #include <stdint.h>
 #include "b64/build.h"
+/* B64_SW and B64_TILE_VIEWS come from the build (engine/test/module.mk):
+ * an object compiled without them would silently drop or keep the
+ * Shadow Warrior paths. */
+#if !defined(B64_SW) || !defined(B64_TILE_VIEWS)
+#error "B64_SW and B64_TILE_VIEWS are set by engine/test/module.mk (COMMON)"
+#endif
+#if B64_TILE_VIEWS && !B64_SW
+#error "B64_TILE_VIEWS needs B64_SW (the tile views use the game view's surface overrides)"
+#endif
 /* What the engine calls in the game (docs/architecture.md section 8). The
  * game tree defines every function below; the engine reaches them only from
  * a scene that asks for a game (engine/test/trace.c), so a build without a
@@ -12,7 +21,38 @@
 /* Players of a local match (docs/architecture.md D23): one pad each. */
 #define GAME_PLAYERS_MAX 4
 
-/* One tick's player input (30 Hz). */
+/* What the game declares, once at boot, before game_init; the engine never
+ * asks again (docs/specs/sw-sim.md 1.1). tick_hz 30 or 40 (anything else is
+ * fatal at boot): engine ticks stay 30 Hz and run floor(n x tick_hz / 30)
+ * game ticks by engine tick n (1, 1, 2 at 40 Hz). pad_layout GAME_PAD_*
+ * selects the pad table (docs/controls.md). packet_bytes: bytes of the
+ * game's own per-tick input packet (game_input_t.packet), 0 none, at most
+ * GAME_PACKET_MAX. A game tree that does not define game_declare is
+ * declared as Blood: 30, GAME_PAD_BLOOD, 0. */
+enum { GAME_PAD_BLOOD, GAME_PAD_SW };
+#define GAME_PACKET_MAX 16
+typedef struct {
+ uint32_t tick_hz;      /* game ticks per second: 30 Blood, 40 Shadow Warrior */
+ uint32_t pad_layout;   /* GAME_PAD_* */
+ uint32_t packet_bytes; /* bytes of the game's own per-tick input packet, 0 none */
+ /* Tile numbers the game indexes in gotpic, picanm, tilesiz: 0 = the tile
+  * set's count (Blood); Shadow Warrior 6144 (sw-sim.md 5.2). The engine
+  * binds max(this, the set's count); the extra entries are 0 x 0, no
+  * animation. At most 32256. */
+ uint32_t tile_numbers;
+ /* The game's own save unit (docs/architecture.md 6): a game unit the game
+  * runs (eng_code_run) only from its save services, beside the engine's
+  * `save`; NULL none (Blood). A string in resident rodata. Each map
+  * start's pause guard counts it with `save` in single player, as
+  * tools/cook/codefit.py does; an engine or unknown unit is fatal there,
+  * and so is running it in a match or online or naming it in a closure. */
+ const char *save_unit;
+} game_decl_t;
+void game_declare(game_decl_t *out);
+
+/* One game tick's player input. Of two game ticks run in one engine tick
+ * both get the engine tick's held buttons and analog values; the press
+ * actions of the pad table (docs/controls.md) go to the first only. */
 typedef struct {
  int16_t forward;  /* -2048..2048, forward positive */
  int16_t strafe;   /* -2048..2048, positive = to the player's left */
@@ -20,6 +60,12 @@ typedef struct {
  int32_t look;     /* look up/down request this tick, 16.16 */
  uint32_t buttons; /* GAME_IN_* held this tick */
  uint8_t weapon;   /* 0 = no request, else the weapon number */
+ uint8_t item;     /* inventory hot key request: 0 none, else 1 + the game's item number */
+ /* 0, or game_decl_t.packet_bytes: packet[] is the game's own packet for
+  * this tick (a replayed recording), used unchanged; the game then ignores
+  * every other field. Never non-zero for a game that declares 0. */
+ uint8_t packet_bytes;
+ uint8_t packet[GAME_PACKET_MAX];
 } game_input_t;
 #define GAME_IN_JUMP        (1u << 0)
 #define GAME_IN_CROUCH      (1u << 1)
@@ -44,6 +90,11 @@ typedef struct {
 #define GAME_IN_PAUSE       (1u << 20)
 #define GAME_IN_RESTART     (1u << 21)
 #define GAME_IN_LASTWEAPON  (1u << 22)
+#define GAME_IN_AIMUP       (1u << 23)
+#define GAME_IN_AIMDOWN     (1u << 24)
+#define GAME_IN_CRAWLLOCK   (1u << 25)
+#define GAME_IN_RUNLOCK     (1u << 26)
+#define GAME_IN_WEAPONMODE  (1u << 27)  /* the current weapon's number again */
 
 /* The loaded map as the game sees it, filled by the engine from the map
  * pack's core header and its game records section (docs/formats/n64-map.md
@@ -79,7 +130,35 @@ typedef struct {
  * loads `next_map` (the same map). */
 enum { GAME_STOP_NONE, GAME_STOP_EXIT_NORMAL, GAME_STOP_EXIT_SECRET, GAME_STOP_RESTART, GAME_STOP_EPISODE_END,
        GAME_STOP_MATCH_END };
-typedef struct { int32_t reason, next_episode, next_level; char next_map[16]; } game_stop_t;
+/* cutscene (Shadow Warrior builds only, B64_SW): the animation the level
+ * end plays (docs/specs/sw-audio.md 7.1): 0 none, 1 serpent, 2 sumo, 3
+ * Zilla. On a stop of EXIT_NORMAL, EXIT_SECRET or EPISODE_END that names
+ * one, the front end fades the last game picture to black (32 steps of
+ * 5/120 s), calls game_cutscene(cutscene), plays it when the game started
+ * it, then shows the statistics screen. */
+typedef struct {
+ int32_t reason, next_episode, next_level; char next_map[16];
+#if B64_SW
+ int8_t cutscene;
+#endif
+} game_stop_t;
+#if B64_SW
+/* A cutscene (docs/specs/sw-audio.md 7): the front end asks for animation
+ * 0 once at boot, before the title screen, and for game_stop_t.cutscene
+ * after a level end's fade. The game starts it (eng_cut_start with its
+ * holds, skip buttons, brightness ramp and cues; its own sound changes)
+ * and returns 0, or returns -1 for none: the title or the statistics then
+ * follow at once. The front end ticks it (eng_cut_tick, with the buttons
+ * that went down) and presents it (eng_cut_present) once per 30 Hz engine
+ * tick, in place of its own frame, until it ends. The engine's weak
+ * definition returns -1 (no cutscene). */
+int32_t game_cutscene(int32_t anim);
+/* Once when a cutscene game_cutscene started has ended (played out or
+ * skipped: eng_cut_tick returned 0), before the title or the statistics
+ * screen: the game starts what follows it (the level-end music). The
+ * engine's weak definition does nothing. */
+void game_cutscene_end(int32_t anim);
+#endif
 
 /* Once at boot, after the pools exist and the resident resources of
  * eng_res are loaded. */
@@ -121,9 +200,9 @@ typedef struct {
 void game_new_match(const game_match_t *match);
 /* After b64_map_load has bound the map's world tables. */
 void game_map_start(const game_map_t *map);
-/* One 30 Hz simulation tick: input[i] is player i's input, `count` the
- * match's players (1 in single player). A pad that is not connected gives
- * a zero input. */
+/* One simulation tick at the declared rate (game_decl_t.tick_hz): input[i]
+ * is player i's input, `count` the match's players (1 in single player). A
+ * pad that is not connected gives a zero input. */
 void game_tick(const game_input_t *input, int32_t count);
 /* Portable (member-wise, byte-order free) hash of the whole game state and
  * the world tables: equal on host and cart for equal state. */
@@ -135,6 +214,36 @@ uint32_t game_save(uint8_t *buffer, uint32_t capacity);
 /* 0 = loaded. */
 int game_load(const uint8_t *buffer, uint32_t bytes);
 void game_stop_info(game_stop_t *out);
+
+/* Shadow Warrior's view (docs/specs/sw-view.md 3.6, 4.4, 5.4). Every field
+ * below the camera's reads 0 = none, so a game that leaves them zero (Blood)
+ * draws as before; the engine zeroes the struct before game_view. A build
+ * without Shadow Warrior (B64_SW 0) has none of them. The engine draws the
+ * tile views only with B64_TILE_VIEWS (off: no game uses them; a game's
+ * tile_count is then ignored). */
+/* game_view_t.pass: the view a game_view_sprites call serves, set by the
+ * engine: the frame's own, the overlap view, a view through a linked
+ * floor or ceiling (Blood), a mirror (reflected), a window, a tile view. */
+enum { GAME_VIEW_MAIN, GAME_VIEW_OVERLAP, GAME_VIEW_LINK, GAME_VIEW_MIRROR, GAME_VIEW_WINDOW, GAME_VIEW_TILE };
+/* game_view_t.over_side: no overlap view; a ceiling view (the other level
+ * above, openings in ceilings); a floor view (below, openings in floors). */
+enum { GAME_OVER_NONE, GAME_OVER_CEILING, GAME_OVER_FLOOR };
+/* A floor or ceiling drawn otherwise than the tables say, in the views
+ * `views` names; the engine never writes the tables for it. */
+typedef struct {
+ int16_t sector;
+ uint8_t ceiling;              /* 0 floor, 1 ceiling */
+ uint8_t views;                /* GAME_SURFACE_MAIN or GAME_SURFACE_ALL */
+ int16_t picnum;               /* -1: keep */
+ uint16_t stat_set, stat_clear; /* drawn with (stat & ~stat_clear) | stat_set */
+} game_surface_t;
+#define GAME_SURFACE_MAIN 1u    /* the frame's own view only (sw-view.md 4.2) */
+#define GAME_SURFACE_ALL  2u    /* every view of the frame (4.3) */
+/* A camera drawn into a tile (TV cameras, sw-view.md 5.4): the engine draws
+ * it at 64 x 64 and shows that picture for `tile` until the tile's next
+ * view. Before its first view the tile shows its own picture. */
+typedef struct { int32_t tile, x, y, z, ang_q16, horiz_q16, sect; } game_tile_view_t;
+#define GAME_TILE_VIEWS 2
 
 /* The camera of a drawn frame (docs/specs/blood-view.md 1.2). */
 typedef struct {
@@ -149,6 +258,27 @@ typedef struct {
  uint8_t tint_r, tint_g, tint_b, tint_a; /* full-screen tint over 3D and 2D (4.4), a = 0 none */
  int32_t player;          /* the view's player (0 in single player) */
  int32_t layout;          /* GAME_LAYOUT_* of the view's viewport */
+ /* The overlap view (sw-view.md 3.6), drawn first: from sector over_sect
+  * (forced: the camera need not be in it) with the camera at (over_x,
+  * over_y) and the frame's z, angle, horiz and visibility. In that view
+  * only, the over_count sectors of over_sects have their floor (ceiling
+  * view) or ceiling (floor view) at over_z, flat, and draw nothing there.
+  * over_sects is game memory valid until the frame ends. The engine draws
+  * it only when the frame's own view sees an opening of that side: a
+  * floor or ceiling showing an empty tile, or one a GAME_SURFACE_MAIN
+  * entry changes. */
+#if B64_SW
+ int32_t over_side;       /* GAME_OVER_* */
+ int32_t over_sect, over_x, over_y, over_z, over_count;
+ const int16_t *over_sects;
+ /* Surface overrides (4.4), game memory valid until the frame ends. */
+ int32_t surf_count;
+ const game_surface_t *surfs;
+ /* Tile views due this frame (5.4), at most GAME_TILE_VIEWS. */
+ int32_t tile_count;
+ game_tile_view_t tiles[GAME_TILE_VIEWS];
+#endif
+ int32_t pass;            /* GAME_VIEW_*: set by the engine for game_view_sprites */
 } game_view_t;
 /* Viewports (D23): FULL 320x240 (single player); HALF 320x120, two
  * players top (0) and bottom (1); QUARTER 160x120, players 0..3 left to

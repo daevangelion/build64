@@ -50,6 +50,7 @@
  X(void,DeleteRenderbuffers,(GLsizei,const GLuint *)) X(void,BindRenderbuffer,(GLenum,GLuint)) \
  X(void,RenderbufferStorage,(GLenum,GLenum,GLsizei,GLsizei)) \
  X(void,FramebufferRenderbuffer,(GLenum,GLenum,GLenum,GLuint)) X(GLenum,CheckFramebufferStatus,(GLenum)) \
+ X(void,FramebufferTexture2D,(GLenum,GLenum,GLenum,GLuint,GLint)) \
  X(void,BlitFramebuffer,(GLint,GLint,GLint,GLint,GLint,GLint,GLint,GLint,GLbitfield,GLenum)) \
  X(void,Viewport,(GLint,GLint,GLsizei,GLsizei)) X(void,Scissor,(GLint,GLint,GLsizei,GLsizei)) \
  X(void,Enable,(GLenum)) X(void,Disable,(GLenum)) X(void,DepthFunc,(GLenum)) X(void,DepthMask,(GLboolean)) \
@@ -89,6 +90,14 @@ static const uint8_t *loaded_texels,*loaded_tlut,*loaded_edge;
 static int in_frame,clip_left,clip_top,clip_right=W,clip_bottom=H;
 static int vp_shift=-1; static int32_t vp_kx,frame_horizon_q8;
 static uint32_t frame_number;
+/* Render targets (b64_gpu_target): one GL texture and frame buffer per
+ * target address, drawn at B64_GPU_TARGET square; `target` the one being
+ * drawn into (-1 none), `material_rows` the row of the target a RGBA16
+ * material's piece starts at. */
+#define TARGETS 8
+static struct { const uint16_t *pixels; GLuint tex,fbo,depth; } targets[TARGETS];
+static int target=-1;
+static unsigned material_rows;
 
 static void gl_fatal(const char *what)
 { sys_error("gl: %s",what); }
@@ -188,7 +197,10 @@ static int is_ramp(const b64_gpu_material_t *m) { return m->format==B64_GPU_I4 |
 static const uint8_t *edge_of(const b64_gpu_material_t *m)
 { return m->format==B64_GPU_CI8 && (m->flags&B64_GPU_FILTER) ? m->edge : NULL; }
 static unsigned pitch_of(const b64_gpu_material_t *m)
-{ return m->format==B64_GPU_CI8 ? (m->width+7u)&~7u : (((m->width+1u)>>1)+7u)&~7u; }
+{
+ if(m->format==B64_GPU_RGBA16)return 2u*m->width;
+ return m->format==B64_GPU_CI8 ? (m->width+7u)&~7u : (((m->width+1u)>>1)+7u)&~7u;
+}
 static unsigned tlut_bytes(const b64_gpu_material_t *m)
 { return is_ramp(m) ? 4u : m->format==B64_GPU_CI8 ? 512u : 32u; }
 static uint32_t mix(uint32_t h,const uint8_t *p,unsigned n)
@@ -298,6 +310,12 @@ static vtx_t *room(unsigned n)
 static void scissor_set(int left,int top,int right,int bottom)
 {
  int x0=left*pic_w/W,x1=right*pic_w/W,y0=top*pic_h/H,y1=bottom*pic_h/H;
+ if(target>=0) {
+  x0=left*B64_GPU_TARGET/W; x1=(right*B64_GPU_TARGET+W-1)/W;
+  y0=top*B64_GPU_TARGET/H; y1=(bottom*B64_GPU_TARGET+H-1)/H;
+  gl.Scissor(x0,B64_GPU_TARGET-y1,x1-x0,y1-y0);
+  return;
+ }
  gl.Scissor(x0,pic_h-y1,x1-x0,y1-y0);
 }
 static void colour5551(uint16_t c,float out[4])
@@ -315,6 +333,7 @@ void b64_gpu_frame_begin(const b64_gpu_view_t *v)
  clip_left=0; clip_top=0; clip_right=W; clip_bottom=H;
  loaded_texels=loaded_tlut=loaded_edge=NULL; memset(&material,0,sizeof(material));
  ++frame_number; have_state=0; batched=0;
+ target=-1;
  gl.BindFramebuffer(GL_FRAMEBUFFER,fbo); gl.Viewport(0,0,pic_w,pic_h);
  gl.BindVertexArray(vao); gl.BindBuffer(GL_ARRAY_BUFFER,vbo); gl.UseProgram(program);
  gl.BufferData(GL_ARRAY_BUFFER,(GLsizeiptr)(STREAM*sizeof(vtx_t)),NULL,GL_STREAM_DRAW); streamed=0;
@@ -332,8 +351,20 @@ void b64_gpu_material(const b64_gpu_material_t *m)
  material=*m; ++counts.materials;
  if(m->texels && m->texels!=loaded_texels) {
   unsigned pitch=pitch_of(m);
-  if(pitch*m->rows>(is_ramp(m) ? 4096u : 2048u) || !m->rows)sys_error("gpu: piece of %ux%u exceeds TMEM",m->width,m->rows);
+  if(pitch*m->rows>(is_ramp(m) || m->format==B64_GPU_RGBA16 ? 4096u : 2048u) || !m->rows)
+   sys_error("gpu: piece of %ux%u exceeds TMEM",m->width,m->rows);
   loaded_texels=m->texels; ++counts.texture_uploads; counts.upload_bytes+=pitch*m->rows;
+ }
+ if(m->format==B64_GPU_RGBA16) {
+  /* a target's picture: its texture, from the piece's row on */
+  unsigned k;
+  for(k=0;k<TARGETS;++k)
+   if(targets[k].pixels && (const uint8_t *)m->texels>=(const uint8_t *)targets[k].pixels &&
+      (const uint8_t *)m->texels<(const uint8_t *)targets[k].pixels+B64_GPU_TARGET_BYTES)break;
+  if(k==TARGETS)sys_error("gpu: RGBA16 material outside every target");
+  material_rows=(unsigned)(((const uint8_t *)m->texels-(const uint8_t *)targets[k].pixels)/(2u*B64_GPU_TARGET));
+  material_tex=targets[k].tex;
+  return;
  }
  if(m->texels && !is_ramp(m) && (m->tlut!=loaded_tlut || (loaded_edge && !edge))) {
   loaded_tlut=m->tlut; loaded_edge=NULL; ++counts.palette_uploads;
@@ -362,6 +393,7 @@ void b64_gpu_poly(const b64_gpu_vertex_t *in,unsigned count)
  if(!in_frame || count<3 || count>B64_GPU_POLY_MAX)sys_error("gpu: polygon of %u vertices",count);
  material_state(0);
  su=material.texels ? 1.0/(32.0*material.width) : 0.0; sv=material.texels ? 1.0/(32.0*material.rows) : 0.0;
+ if(material.texels && material.format==B64_GPU_RGBA16)sv=1.0/(32.0*B64_GPU_TARGET);
  for(i=0;i<count;++i) {
   double right=in[i].side/16.0,ahead=in[i].depth/16.0,up=in[i].up/16.0,x,y;
   if(vp_shift>=0) {
@@ -371,10 +403,13 @@ void b64_gpu_poly(const b64_gpu_vertex_t *in,unsigned count)
   if(ahead<B64_GPU_NEAR*0.5)sys_error("gpu: vertex %u at depth %ld",i,(long)ahead);
   x=W/2+B64_GPU_FOCAL_X*right/ahead;
   y=view.horizon_q8/256.0-(B64_GPU_FOCAL_Y_Q8/256.0)*up/ahead;
+  if(target>=0) { x/=5.0; y=y*4.0/15.0; x=x*W/B64_GPU_TARGET; y=y*H/B64_GPU_TARGET; }
   /* Clip space with w = depth: window depth 1 - 2m/depth, linear in 1/depth. */
   p[i].x=(float)((x/(W/2)-1.0)*ahead); p[i].y=(float)((1.0-y/(H/2))*ahead);
   p[i].z=(float)(ahead-4.0*m); p[i].w=(float)ahead;
   p[i].u=(float)(in[i].s*su); p[i].v=(float)(in[i].t*sv);
+  if(material.texels && material.format==B64_GPU_RGBA16)   /* the target texture's rows run bottom up */
+   p[i].v=(float)(1.0-(in[i].t/32.0+material_rows)/B64_GPU_TARGET);
   p[i].r=in[i].r; p[i].g=in[i].g; p[i].b=in[i].b; p[i].a=255;
  }
  o=room(3u*(count-2u));
@@ -393,7 +428,7 @@ void b64_gpu_scissor(int left,int top,int right,int bottom)
 }
 void b64_gpu_viewport(int x0,int y0,int shift,int32_t horizon_q8)
 {
- if(!in_frame || shift>1 || x0<0 || y0<0 || x0>=W || y0>=H)sys_error("gpu: viewport %d %d %d",x0,y0,shift);
+ if(!in_frame || target>=0 || shift>1 || x0<0 || y0<0 || x0>=W || y0>=H)sys_error("gpu: viewport %d %d %d",x0,y0,shift);
  if(shift<0) { vp_shift=-1; view.horizon_q8=frame_horizon_q8; return; }
  vp_shift=shift; vp_kx=x0+(160>>shift)-160;
  view.horizon_q8=y0*256+(horizon_q8>>shift);
@@ -444,12 +479,52 @@ void b64_gpu_clear_depth(void)
  gl.Enable(GL_SCISSOR_TEST);
  if(have_state)gl.DepthMask(cur.depth==DEPTH_WRITE ? GL_TRUE : GL_FALSE);
 }
+#if B64_TILE_VIEWS
+/* The target drawn into its own frame buffer at B64_GPU_TARGET square (the
+ * view scaled as the cart's: column / 5, row * 4 / 15). */
+void b64_gpu_target(uint16_t *pixels,int32_t horizon_q8)
+{
+ unsigned k;
+ if(!in_frame || vp_shift>=0 || !pixels==(target<0))sys_error("gpu: target %p",(void *)pixels);
+ flush();
+ if(!pixels) {
+  target=-1; view.horizon_q8=frame_horizon_q8;
+  gl.BindFramebuffer(GL_FRAMEBUFFER,fbo); gl.Viewport(0,0,pic_w,pic_h);
+  clip_left=0; clip_top=0; clip_right=W; clip_bottom=H; scissor_set(0,0,W,H);
+  gl.Disable(GL_SCISSOR_TEST); gl.DepthMask(GL_TRUE); gl.Clear(GL_DEPTH_BUFFER_BIT); gl.Enable(GL_SCISSOR_TEST);
+  have_state=0;
+  return;
+ }
+ for(k=0;k<TARGETS && targets[k].pixels!=pixels;++k) {}
+ if(k==TARGETS) {
+  for(k=0;k<TARGETS && targets[k].pixels;++k) {}
+  if(k==TARGETS)sys_error("gpu: more than %d targets",TARGETS);
+  targets[k].pixels=pixels;
+  gl.GenTextures(1,&targets[k].tex); gl.BindTexture(GL_TEXTURE_2D,targets[k].tex);
+  gl.TexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,B64_GPU_TARGET,B64_GPU_TARGET,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+  gl.GenRenderbuffers(1,&targets[k].depth); gl.BindRenderbuffer(GL_RENDERBUFFER,targets[k].depth);
+  gl.RenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,B64_GPU_TARGET,B64_GPU_TARGET);
+  gl.GenFramebuffers(1,&targets[k].fbo); gl.BindFramebuffer(GL_FRAMEBUFFER,targets[k].fbo);
+  gl.FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,targets[k].tex,0);
+  gl.FramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,targets[k].depth);
+  if(gl.CheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)gl_fatal("target frame buffer incomplete");
+ }
+ target=(int)k; view.horizon_q8=horizon_q8;
+ gl.BindFramebuffer(GL_FRAMEBUFFER,targets[k].fbo); gl.Viewport(0,0,B64_GPU_TARGET,B64_GPU_TARGET);
+ gl.Disable(GL_SCISSOR_TEST); gl.DepthMask(GL_TRUE); gl.ClearColor(0,0,0,1);
+ gl.Clear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+ gl.Enable(GL_SCISSOR_TEST);
+ clip_left=0; clip_top=0; clip_right=W; clip_bottom=H; scissor_set(0,0,W,H);
+ have_state=0;
+}
+#endif
 /* out = frame + a / 255 (C - frame) over the rectangle, whatever the scissor. */
 void b64_gpu_tint(const uint8_t rgba[4],int left,int top,int right,int bottom)
 {
  static const uint8_t full[3]={255,255,255};
  state_t s; unsigned k;
  if(!in_frame)sys_error("gpu: tint outside a frame");
+ if(target>=0)sys_error("gpu: tint into a target");
  if(left<0 || top<0 || right>W || bottom>H || left>=right || top>=bottom)sys_error("gpu: tint %d %d %d %d",left,top,right,bottom);
  if(!rgba[3])return;
  ++counts.tints; counts.command_bytes+=32u;
@@ -469,6 +544,7 @@ void b64_gpu_tint(const uint8_t rgba[4],int left,int top,int right,int bottom)
 void b64_gpu_frame_end(b64_gpu_counts_t *out)
 {
  if(!in_frame)sys_error("gpu: frame end without begin");
+ if(target>=0)sys_error("gpu: frame end inside a target");
  flush();
  in_frame=0; vp_shift=-1; shown=1;
  pc_present();

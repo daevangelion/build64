@@ -28,15 +28,16 @@ Prepared for public release: 03/28/2005 - Charlie Wiederhold, 3D Realms
 
 #define SHORT_MAXINTERPOLATIONS 256
 extern short short_numinterpolations, short_startofdynamicinterpolations;
-extern short short_oldipos[SHORT_MAXINTERPOLATIONS];
-extern short short_bakipos[SHORT_MAXINTERPOLATIONS];
-extern short *short_curipos[SHORT_MAXINTERPOLATIONS];
+// b64: the interpolation tables are in the game state row (swmem.c)
+extern short *short_oldipos;
+extern short *short_bakipos;
+extern short **short_curipos;
 
 #define MAXINTERPOLATIONS 1024
 extern int numinterpolations, startofdynamicinterpolations;
-extern int oldipos[MAXINTERPOLATIONS];
-extern int bakipos[MAXINTERPOLATIONS];
-extern int *curipos[MAXINTERPOLATIONS];
+extern int *oldipos;
+extern int *bakipos;
+extern int **curipos;
 
 void setinterpolation(int *posptr);
 void stopinterpolation(int *posptr);

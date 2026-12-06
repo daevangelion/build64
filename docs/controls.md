@@ -51,3 +51,42 @@ raises it and leaves the gate shut, B opens the gate
 (`engine/test/scene-controls.c` logs eye and gate,
 `test/run/controls-checks.py` judges; the route names the build). The
 table before the split fails it.
+
+## Shadow Warrior (`GAME_PAD_SW`)
+
+The table above is `GAME_PAD_BLOOD`. A game that declares `GAME_PAD_SW`
+(`game_declare`, `include/b64/game.h`) gets this one
+(`docs/specs/sw-sim.md` 2.4, a proposal on the original's key functions,
+not yet play-checked on the cart). Shadow Warrior has no alternate fire,
+so R is a shift: while R is held its combinations replace the plain
+functions of those buttons (R + Z still fires); R alone does nothing.
+The game runs 40 ticks a second: an engine tick (30 Hz) runs 1, 1, 2 game
+ticks; both ticks of a pair get the pad's held buttons and stick, the
+press actions go to the first only. Turn and movement are per game tick.
+
+| Pad | game_input_t | |
+|---|---|---|
+| stick up / down | `forward` = y x 2048 / 80 | |
+| stick left / right | `turn` = x x 22,938 (full deflection: the game's turn 28, 39 angle units per game tick) | |
+| C-left / C-right | `strafe` = +2048 / -2048 | held |
+| C-up / C-down | `GAME_IN_AIMUP` / `GAME_IN_AIMDOWN`; both: `GAME_IN_LOOKCENTER` | held |
+| R + C-up / R + C-down | `GAME_IN_LOOKUP` / `GAME_IN_LOOKDOWN` | held |
+| R + C-left / R + C-right | `item` = 1 (medkit) / 3 (night vision) | press |
+| Z | `GAME_IN_FIRE` | held |
+| A | `GAME_IN_JUMP` | held |
+| B | `GAME_IN_USE` | held |
+| L | `GAME_IN_CROUCH` | held |
+| D-pad left / right | `GAME_IN_PREVWEAPON` / `GAME_IN_NEXTWEAPON` | press |
+| D-pad up | `GAME_IN_WEAPONMODE` | press |
+| D-pad down | `GAME_IN_USEITEM` | press |
+| R + D-pad left / right | `GAME_IN_PREVITEM` / `GAME_IN_NEXTITEM` | press |
+| R + D-pad down | `GAME_IN_HOLSTER` | press |
+| R + D-pad up | `GAME_IN_SPIN180` | press |
+| R + L | `GAME_IN_CRAWLLOCK` | press |
+| R + A | `GAME_IN_RUNLOCK` | press |
+| START | `GAME_IN_PAUSE` (the engine's pause menu) | press |
+
+`look`, `weapon` and `GAME_IN_RUN` stay 0 (full stick already runs; the
+run lock toggles the game's own running mode). The SWAPPED layout
+exchanges Z and R as for Blood. `engine/test/unit.c` checks the table and
+the schedule against Blood's as the control.

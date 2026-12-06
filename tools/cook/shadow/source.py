@@ -22,7 +22,11 @@ Effects: every VOC file; taunts: entries 1..10 of SW.RTS (beside the GRPs,
 the same file for the three games, specs/sw-audio.md 5); cutscenes: the
 four ANM files in the game's animation order (sw-audio.md 7); parental
 lock: SWPLOCK.TXT (sw-cook.md 8); music: music/TrackNN.ogg, shared by the
-three games (which track each map plays is the game's)."""
+three games (which track each map plays is the game's).
+
+The shareware ($B64_WORK/data/sw-shareware, src-sw-shareware.md 2) is the
+game sw over its own SW.GRP and SW.RTS: 4 maps, its own tiles, the first
+two animations, no CD tracks."""
 import dataclasses
 import functools
 import pathlib
@@ -35,6 +39,7 @@ from .. import WORK, build_map, src_art, src_grp, src_kvx, src_pal
 from ..strict import need
 
 DATA = WORK / "data/sw"
+SHAREWARE = WORK / "data/sw-shareware"
 DERIVED = WORK / "data/sw-derived"
 GAMES = {"sw": ("SW.GRP",), "td": ("SW.GRP", "dragon"), "wt": ("WT.GRP",)}
 TRACK = re.compile(r"^track(\d\d)\.ogg$", re.I)
@@ -217,10 +222,11 @@ class Data:
         need(len(data) >= 768, "PALETTE.DAT: short")
         return bytes(data[:768])
 
-    def animations(self, game):
-        """[(name, ANM bytes)] in the game's animation order 0..3."""
+    def animations(self, game, names=ANIMATIONS):
+        """[(name, ANM bytes)] in the game's animation order 0..3 (names: the
+        first of them that the data has, the shareware's 0..1)."""
         layers = self.layers(game)
-        return [(name, layers.file(name)) for name in ANIMATIONS]
+        return [(name, layers.file(name)) for name in names]
 
     def files(self, game, suffix):
         """{NAME: bytes} of every file of the game's layers ending in suffix."""

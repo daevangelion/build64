@@ -125,7 +125,7 @@ ATTRIBUTE LavaPissedAttrib =
 #define LAVA_STAND_RATE 12
 ANIMATOR DoLavaMove,NullLava,DoActorDebris,NullLava;
 
-STATE s_LavaStand[5][1] =
+const STATE s_LavaStand[5][1] UNIT_RODATA(ai_lava) =
     {
     {
     {LAVA_RUN_R0 + 0, LAVA_STAND_RATE, DoLavaMove, &s_LavaStand[0][0]},
@@ -145,7 +145,7 @@ STATE s_LavaStand[5][1] =
     };
 
 
-STATEp sg_LavaStand[] =
+STATEp const sg_LavaStand[] UNIT_RODATA(ai_lava) =
     {
     s_LavaStand[0],
     s_LavaStand[1],
@@ -164,7 +164,7 @@ STATEp sg_LavaStand[] =
 #define LAVA_RUN_RATE 24
 
 
-STATE s_LavaRun[5][4] =
+const STATE s_LavaRun[5][4] UNIT_RODATA(ai_lava) =
     {
     {
     {LAVA_RUN_R0 + 0, LAVA_RUN_RATE, DoLavaMove, &s_LavaRun[0][1]},
@@ -199,7 +199,7 @@ STATE s_LavaRun[5][4] =
     };
 
 
-STATEp sg_LavaRun[] =
+STATEp const sg_LavaRun[] UNIT_RODATA(ai_lava) =
     {
     &s_LavaRun[0][0],
     &s_LavaRun[1][0],
@@ -218,7 +218,7 @@ STATEp sg_LavaRun[] =
 ANIMATOR InitActorDecide;
 ANIMATOR InitLavaThrow;
 
-STATE s_LavaThrow[5][10] =
+const STATE s_LavaThrow[5][10] UNIT_RODATA(ai_lava) =
     {
     {
     {LAVA_THROW_R0 + 0, LAVA_THROW_RATE, NullLava, &s_LavaThrow[0][1]},
@@ -283,7 +283,7 @@ STATE s_LavaThrow[5][10] =
     };
 
 
-STATEp sg_LavaThrow[] =
+STATEp const sg_LavaThrow[] UNIT_RODATA(ai_lava) =
     {
     &s_LavaThrow[0][0],
     &s_LavaThrow[1][0],
@@ -302,7 +302,7 @@ STATEp sg_LavaThrow[] =
 #define LAVA_FLAME_RATE 18
 ANIMATOR InitLavaFlame;
 
-STATE s_LavaFlame[5][8] =
+const STATE s_LavaFlame[5][8] UNIT_RODATA(ai_lava) =
     {
     {
     {LAVA_FLAME_R0 + 0, LAVA_FLAME_RATE*2, NullLava, &s_LavaFlame[0][1]},
@@ -357,7 +357,7 @@ STATE s_LavaFlame[5][8] =
     };
 
 
-STATEp sg_LavaFlame[] =
+STATEp const sg_LavaFlame[] UNIT_RODATA(ai_lava) =
     {
     &s_LavaFlame[0][0],
     &s_LavaFlame[1][0],
@@ -374,23 +374,23 @@ STATEp sg_LavaFlame[] =
 
 #define LAVA_DIE_RATE 20
 
-STATE s_LavaDie[] =
+const STATE s_LavaDie[] UNIT_RODATA(ai_lava) =
     {
     {LAVA_DIE + 0, LAVA_DIE_RATE, NullLava, &s_LavaDie[1]},
     {LAVA_DEAD,    LAVA_DIE_RATE, DoActorDebris, &s_LavaDie[1]}
     };
 
-STATE s_LavaDead[] =
+const STATE s_LavaDead[] UNIT_RODATA(ai_lava) =
     {
     {LAVA_DEAD, LAVA_DIE_RATE, DoActorDebris, &s_LavaDead[0]},
     };
 
-STATEp sg_LavaDie[] =
+STATEp const sg_LavaDie[] UNIT_RODATA(ai_lava) =
     {
     s_LavaDie
     };
 
-STATEp sg_LavaDead[] =
+STATEp const sg_LavaDead[] UNIT_RODATA(ai_lava) =
     {
     s_LavaDead
     };
@@ -447,7 +447,7 @@ ACTOR_ACTION_SET LavaActionSet =
   NULL
   };
 
-int
+UNIT_CODE(ai_lava) int
 SetupLava(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -481,7 +481,7 @@ SetupLava(short SpriteNum)
     return(0);
 }
 
-int NullLava(short SpriteNum)
+UNIT_CODE(ai_lava) int NullLava(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -494,7 +494,7 @@ int NullLava(short SpriteNum)
     return(0);
 }
 
-int DoLavaMove(short SpriteNum)
+UNIT_CODE(ai_lava) int DoLavaMove(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -515,25 +515,17 @@ int DoLavaMove(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_lava_code[] = {
+static const saveable_code saveable_lava_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(SetupLava),
 	SAVE_CODE(NullLava),
 	SAVE_CODE(DoLavaMove),
 };
 
-static saveable_data saveable_lava_data[] = {
-	SAVE_DATA(LavaBattle),
-	SAVE_DATA(LavaOffense),
-	SAVE_DATA(LavaBroadcast),
-	SAVE_DATA(LavaSurprised),
-	SAVE_DATA(LavaEvasive),
-	SAVE_DATA(LavaLostTarget),
-	SAVE_DATA(LavaCloseRange),
+static const saveable_data saveable_lava_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(LavaPersonality),
 
 	SAVE_DATA(LavaAttrib),
-	SAVE_DATA(LavaPissedAttrib),
 
 	SAVE_DATA(s_LavaStand),
 	SAVE_DATA(sg_LavaStand),
@@ -551,7 +543,7 @@ static saveable_data saveable_lava_data[] = {
 	SAVE_DATA(LavaActionSet),
 };
 
-saveable_module saveable_lava = {
+const saveable_module saveable_lava SAVEABLE_RODATA = {
 	// code
 	saveable_lava_code,
 	SIZ(saveable_lava_code),

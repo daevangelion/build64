@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Shadow Warrior TV camera cost (docs/specs/sw-view.md 5.4): the picture
+# fixture's tvcam camera on $BULLET, without (pose 0) and with (pose 1)
+# the camera's 64 x 64 tile view in every frame. Needs the scene-test source
+# engine/test/scene-tvcam.c and a pack holding $bullet.
+scene sw-tvcam-bullet
+start boot
+map $bullet
+ticks 120
+seed 1
+observe pools
+observe m1-poses
+at 0 pose -55040 59536 45568 33554432 6553600 278 shot without
+at 60 pose -55040 59536 45568 33554432 6553600 278 shot with

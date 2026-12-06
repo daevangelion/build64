@@ -11,7 +11,7 @@ import unittest.mock
 import numpy as np
 
 from tools.cook import build_map, n64_map, n64_models, n64_snd, n64_tiles, src_art, src_kvx
-from tools.cook.shadow import cart, maps, source
+from tools.cook.shadow import cart, maps, source, static
 from tools.cook.strict import SourceError
 
 SQUARE = ((0, 0), (64, 0), (64, 64), (0, 64))
@@ -73,6 +73,58 @@ class ShiftTest(unittest.TestCase):
         for s in (marker(1, maps.OFFSET, 1, 1, 1, statnum=1), marker(1, 204, 1, 1, 1), marker(32, maps.OFFSET, 1, 1, 1),
                   dict(marker(1, maps.OFFSET, 1, 1, 1), picnum=2308)):
             self.assertEqual(maps.cook(plain_map([marker(0, maps.BASE, 0, 0, 0), s])).groups, [])
+
+
+class RuleSTest(unittest.TestCase):
+    """Rule S (sw-static.md 2) on plain_map: sector 0 alone, 1 and 2 joined
+    by walls 5 and 11 (the points (1064, 0) and (1064, 64))."""
+
+    @staticmethod
+    def at(kind, **more):
+        """A marker of `kind` in sector 1 (statnum 1: rule S reads every status)."""
+        return marker(0, kind, 1010, 32, 1, statnum=1, **more)
+
+    def rows(self, *sprites, **fields):
+        c = maps.cook(plain_map(sprites, **fields))
+        return [(int(a), int(b), int(h), k) for a, b, h, k in static.rule_s(c.sectors, c.walls, c.sprites).rows()]
+
+    def test_unmarked(self):
+        self.assertEqual(self.rows(), [(1, 1, 1, "-")] * 3)
+
+    def test_lift_marks_its_sector_only(self):
+        self.assertEqual(self.rows(self.at(92)), [(1, 1, 1, "-"), (0, 0, 0, "V"), (1, 1, 1, "-")])
+
+    def test_rotating_door_drags_the_shared_points(self):
+        self.assertEqual(self.rows(self.at(143)), [(1, 1, 1, "-"), (0, 0, 1, "RD"), (0, 0, 1, "D")])
+
+    def test_light_far_side(self):
+        self.assertEqual(self.rows(self.at(108)), [(1, 1, 1, "-"), (0, 1, 1, "G"), (1, 1, 1, "-")])
+        self.assertEqual(self.rows(self.at(109, extra=static.LIGHT_FAR)),
+                         [(1, 1, 1, "-"), (0, 1, 1, "G"), (0, 1, 1, "G")])
+
+    def test_wall_panning_ray_crosses_two_sided_walls(self):
+        self.assertEqual(self.rows(self.at(23)), [(1, 1, 1, "-"), (0, 1, 1, "N"), (0, 1, 1, "N")])
+        self.assertEqual([r[3] for r in self.rows(self.at(23, ang=1024))], ["-", "N", "-"])
+
+    def test_breakable_wall_far_side_with_hitag(self):
+        self.assertEqual([r[3] for r in self.rows(wall_fields={5: dict(picnum=60)})], ["-", "W", "-"])
+        self.assertEqual([r[3] for r in self.rows(wall_fields={5: dict(picnum=60, hitag=1)})], ["-", "W", "W"])
+
+
+@unittest.skipUnless(source.DATA.is_dir() and static.FIXTURES.is_dir(),
+                     "Shadow Warrior data or static fixtures not present")
+class RuleSFixturesTest(unittest.TestCase):
+    """Rule S against the oracle's per-sector fixtures (sw-static.md 4) on
+    all 76 map files: every bit and clause; leaving out clause N (the least
+    marked) must mismatch."""
+
+    def test_every_map(self):
+        data = source.Data()
+        counts, first = static.check(data, static.FIXTURES)
+        self.assertEqual((counts["maps"], counts["sectors"], counts["listed_sectors"]), (76, 34933, 24109))
+        self.assertEqual([counts[k] for k in ("listed", "geometry", "heights", "clauses")], [0, 0, 0, 0], first)
+        counts, _ = static.check(data, static.FIXTURES, "N")
+        self.assertEqual((counts["listed"], counts["clauses"]), (18, 138))
 
 
 class SpriteRulesTest(unittest.TestCase):
@@ -176,8 +228,63 @@ class TileTest(unittest.TestCase):
         self.assertNotEqual(struct.unpack_from(">I", tdir, 16 + 8 * 3830)[0] >> 28, n64_tiles.FMT_EMPTY)
         self.assertEqual(report["empty"], 11)
 
+    def test_large_skies(self):
+        """A sky tile whose surface version is reduced keeps its sprite version
+        as the first entry; drawn on walls too, its surface version is the
+        second, with SKY_FIRST; a sky tile that fits stays a surface version."""
+        tiles = {n: src_art.Tile(n, w, h, src_art.picanm(0), np.zeros((h, w), np.uint8))
+                 for n, w, h in ((36, 512, 300), (38, 512, 300), (341, 64, 64))}
+        usage = n64_map.Usage()
+        usage.sky |= {36, 38, 341}
+        usage.repeat |= {36}
+        jobs, stars = cart.tile_jobs(tiles, usage,
+                                     types.SimpleNamespace(lookups={0: None}, base=np.zeros((256, 3), np.uint8)))
+
+        def cooked(width, height, fmt, flags):
+            return types.SimpleNamespace(fmt=fmt, flags=flags, pieces=[b""], width=width, height=height, average=0)
+
+        class Store:
+            def probe(self, pixels, pals, surface=False):
+                h, w = pixels.shape
+                return cooked(min(w, 128), min(h, 64), n64_tiles.FMT_I4, n64_tiles.FLAG_WRAPS)
+
+            def add(self, pixels, pals, surface=False):
+                h, w = pixels.shape
+                return (0, cooked(min(w, 128), min(h, 64), n64_tiles.FMT_I4, n64_tiles.FLAG_WRAPS) if surface
+                        else cooked(w, h, n64_tiles.FMT_CI8, 0))
+        skies = cart.large_skies(Store(), tiles, usage, jobs)
+        self.assertEqual(skies, {36, 38})
+        jobs = [(n, p, pals, n in usage.repeat, True) if n in skies else (n, p, pals, s, sp)
+                for n, p, pals, s, sp in jobs]
+        with unittest.mock.patch.object(n64_tiles, "_entry", lambda item, flags=0: ((item[1].fmt << 28) | flags, 0, 0, 0)):
+            sections, _, report = cart.tileset_sections(Store(), tiles, jobs, stars, skies)
+        tdir = sections[16]
+        first = {n: struct.unpack_from(">I", tdir, 16 + 8 * n)[0] for n in (36, 38, 341)}
+        self.assertEqual({n: w >> 28 for n, w in first.items()},
+                         {36: n64_tiles.FMT_CI8, 38: n64_tiles.FMT_CI8, 341: n64_tiles.FMT_I4})
+        at = 16 + 8 * 342
+        self.assertEqual(struct.unpack_from(">I", tdir, at)[0], 1)
+        self.assertEqual(n64_tiles.SECOND.unpack_from(tdir, at + 8)[:2], (36, n64_tiles.SECOND_SKY_FIRST))
+
 
 class ModelRowsTest(unittest.TestCase):
+    def test_lookup_weights(self):
+        """Each placed surface or visible sprite with a non-zero pal adds its
+        tile's opaque index frequencies once; pal 0 and invisible sprites add
+        nothing."""
+        a = np.array([[1, 1, 255, 2]], np.uint8)          # opaque: 2/3 index 1, 1/3 index 2
+        b = np.full((8, 8), 3, np.uint8)
+        tiles = {10: src_art.Tile(10, 4, 1, src_art.picanm(0), a), 20: src_art.Tile(20, 8, 8, src_art.picanm(0), b)}
+        c = types.SimpleNamespace(
+            walls=[build_map.WALL.make(picnum=10, pal=11, nextsector=-1), build_map.WALL.make(picnum=10, pal=11, nextsector=-1),
+                   build_map.WALL.make(picnum=20, pal=0, nextsector=-1)],
+            sectors=[build_map.SECTOR.make(floorpicnum=20, floorpal=11, ceilingpicnum=20, ceilingpal=5)],
+            sprites=[build_map.SPRITE.make(picnum=20, pal=11), build_map.SPRITE.make(picnum=10, pal=11, cstat=0x8000)])
+        w = cart.lookup_weights(tiles, [c])
+        self.assertEqual(sorted(w), [5, 11])
+        self.assertTrue(np.allclose(w[11][[1, 2, 3, 255]], [4 / 3, 2 / 3, 2, 0]))
+        self.assertTrue(np.allclose(w[5][3], 1) and w[5].sum() == 1)
+
     def test_pivot_rows(self):
         voxels = np.full((2, 2, 30), src_kvx.EMPTY, np.int16)
         voxels[:, :, :] = 3

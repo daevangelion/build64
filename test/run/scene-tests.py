@@ -73,27 +73,61 @@ with tempfile.TemporaryDirectory(prefix="scene-tests-", dir=os.environ["TMPDIR"]
     trace_checks["trace"](sparse, [])
     rejected(lambda: trace_checks["trace"](dict(sparse, log=sparse["log"] + "tick 71 0000000000000047\n"), []),
              "expected ticks 0, 30, 60, 70 (hash every 30) in order")
-    # Pool report controls: the table of include/b64/pools.def, on the cart below 0x80400000.
-    def report(start=0x80000400, moved=None, shift=0, grown=None, renamed=None, used=None):
-        base, lines = start, []
-        for name, kib, kind in scene.pool_rows():
-            size = int(kib) * 1024
-            at = base + (shift if name == moved else 0)
-            lines.append(f"pool: {name}{'x' if name == renamed else ''} base={at:08x} "
-                         f"size={size + (1 if name == grown else 0)} used={size + 1 if name == used else 0} "
-                         f"peak={size + 1 if name == used else 0} kind={('IMAGE', 'FIXED', 'CARVE').index(kind)}")
-            base += size
-        return "\n".join(lines) + "\n"
-    assert set(scene.pools_check(report(), True)) == {row[0] for row in scene.pool_rows()}
-    rejected(lambda: scene.pools_check(report(renamed="map"), True), "missing or extra rows")
-    rejected(lambda: scene.pools_check(report(grown="state"), True), "pool accounting mismatch: state")
-    rejected(lambda: scene.pools_check(report(used="tiles"), True), "pool overflow: tiles")
-    # The rows of pools.def placed to end 16 KiB past 4 MiB: only the last row (io, 48 KiB) crosses it.
-    past = 0x80400000 + 16 * 1024 - sum(int(kib) * 1024 for _, kib, _ in scene.pool_rows())
-    rejected(lambda: scene.pools_check(report(start=past), True), "pool outside stock 4 MiB: io")
-    rejected(lambda: scene.pools_check(report(moved="io", shift=16), False), "noncontiguous carve: io")
-    rejected(lambda: scene.pools_check(report(moved="zbuf", shift=-4096), True), "overlapping pool placements")
-    scene.pools_check(report(start=0x80018000), False)  # the host's addresses are not the cart's
+    # Pool report controls: each table the build boots with (B64_GAME: pools.def; pools-sw.def with the
+    # Expansion Pak, pools-sw-stock.def without it), on the cart below 0x80400000; a PAK row
+    # (include/b64/mem.h B64_PAK) first-fit in the Pak's two rooms beside D27's display, as
+    # plat/n64/surfaces.c carves them.
+    tables = [scene.pools_table("ares-pak"), scene.pools_table("ares")]
+    no_pak = os.environ.pop("B64_NO_PAK", None)
+    assert scene.pools_table("host") == tables[0]
+    os.environ["B64_NO_PAK"] = "1"
+    assert scene.pools_table("host") == tables[1]
+    if no_pak is None:
+        del os.environ["B64_NO_PAK"]
+    else:
+        os.environ["B64_NO_PAK"] = no_pak
+    reports = []
+    for table in dict.fromkeys(tables):
+        scene.POOLS = table
+        rows = scene.pool_rows()
+        pak = any(kind == "PAK" for _, _, kind in rows)
+        low = [name for name, _, kind in rows if kind != "PAK"]
+        carve = [name for name, _, kind in rows if kind == "CARVE"]
+
+        def report(start=0x80000400, moved=None, shift=0, grown=None, renamed=None, used=None):
+            base, lines, rooms = start, [], [[0x805F7000, 0x80700000], [0x8077D000, 0x80800000]]
+            for name, kib, kind in rows:
+                size = int(kib) * 1024
+                if kind == "PAK":
+                    room = next(r for r in rooms if r[1] - r[0] >= size)
+                    at, room[0] = room[0], room[0] + size
+                else:
+                    at, base = base, base + size
+                at += shift if name == moved else 0
+                lines.append(f"pool: {name}{'x' if name == renamed else ''} base={at:08x} "
+                             f"size={size + (1 if name == grown else 0)} used={size + 1 if name == used else 0} "
+                             f"peak={size + 1 if name == used else 0} kind={dict(IMAGE=0, FIXED=1, CARVE=2, PAK=2)[kind]}")
+            return "\n".join(lines) + "\n"
+        assert set(scene.pools_check(report(), True)) == {row[0] for row in rows}
+        reports.append(report())
+        rejected(lambda: scene.pools_check(report(renamed="map"), True), "missing or extra rows")
+        rejected(lambda: scene.pools_check(report(grown="state"), True), "pool accounting mismatch: state")
+        rejected(lambda: scene.pools_check(report(used="tiles"), True), "pool overflow: tiles")
+        # The stock rows placed to end 16 KiB past 4 MiB: only the last one crosses it.
+        past = 0x80400000 + 16 * 1024 - sum(int(kib) * 1024 for _, kib, kind in rows if kind != "PAK")
+        rejected(lambda: scene.pools_check(report(start=past), True), f"pool outside stock 4 MiB: {low[-1]}")
+        rejected(lambda: scene.pools_check(report(moved=carve[-1], shift=16), False), f"noncontiguous carve: {carve[-1]}")
+        # Blood's zbuf into its fb; Shadow Warrior's lists (the second room's first row) into D27's Z buffer.
+        rejected(lambda: scene.pools_check(report(moved="lists" if pak else "zbuf", shift=-4096), True),
+                 "overlapping pool placements")
+        if pak:
+            rejected(lambda: scene.pools_check(report(moved="tiles", shift=-0x400000), True),
+                     "Pak pool outside the Pak's 4 MiB: tiles")
+        scene.pools_check(report(start=0x80018000), False)  # the host's addresses are not the cart's
+    if len(reports) == 2:
+        # Shadow Warrior: the Pak table's report fails against the stock table (the image row first).
+        rejected(lambda: scene.pools_check(reports[0], True), "pool accounting mismatch: image")
+    scene.POOLS = tables[0]
     # Exercise main's active launcher call, not a detached timeout helper.
     calls = []
 

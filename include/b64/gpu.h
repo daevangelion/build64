@@ -28,7 +28,9 @@ enum {
 /* I4, IA4: intensity drawn through a two-colour ramp, colour = lo + (hi -
  * lo) * intensity, then times the vertex colour (IA4: 3 bits intensity,
  * 1 bit alpha). The tile cache's format codes. */
-enum { B64_GPU_CI8 = 1, B64_GPU_CI4 = 2, B64_GPU_I4 = 4, B64_GPU_IA4 = 5 };
+/* RGBA16: a render target's picture (b64_gpu_target), no palette, 16-bit
+ * texels in the back end's own target layout. */
+enum { B64_GPU_CI8 = 1, B64_GPU_CI4 = 2, B64_GPU_I4 = 4, B64_GPU_IA4 = 5, B64_GPU_RGBA16 = 6 };
 enum {
  B64_GPU_WRAP_S = 1, B64_GPU_WRAP_T = 2, /* else clamp */
  B64_GPU_CUTOUT = 4,    /* texels with alpha 0 are not drawn */
@@ -58,6 +60,12 @@ typedef struct {
  uint16_t width, rows;  /* of this piece */
  uint8_t format, flags;
  uint16_t flat;         /* RGBA5551 */
+#if B64_SW
+ /* s and t are divided by 2^(shift & 15) and 2^(shift >> 4) before they
+  * address the texels (the RDP tile's shifts): texture coordinates made
+  * for a tile drawn on its halved version (n64-tiles.md 6). Else 0. */
+ uint8_t shift;
+#endif
 } b64_gpu_material_t;
 typedef struct {
  int32_t horizon_q8;    /* screen row of the horizon */
@@ -93,6 +101,24 @@ void b64_gpu_scissor(int left, int top, int right, int bottom);
 /* Between passes of one frame (a view through a linked surface first, the
  * main view over it): forget every depth written so far. */
 void b64_gpu_clear_depth(void);
+/* Render to texture (Shadow Warrior's TV cameras, docs/specs/sw-view.md
+ * 5.4). Within a frame, before anything else is drawn in it: from
+ * b64_gpu_target(pixels, horizon) until b64_gpu_target(NULL, 0) polygons,
+ * materials and depth clears draw into `pixels`, a B64_GPU_TARGET x
+ * B64_GPU_TARGET picture (B64_GPU_TARGET_BYTES, 64-byte aligned), cleared
+ * to black with a cleared depth: the whole 320 x 240 view scaled into it
+ * (column / 5, row * 4 / 15), the view's horizon given in its own 240 rows.
+ * The screen's depth is cleared when the target ends. The picture is then
+ * a material of format B64_GPU_RGBA16, width B64_GPU_TARGET, in pieces of
+ * B64_GPU_TARGET_ROWS rows (TMEM: 4 KiB): piece k's texels at pixels + k *
+ * B64_GPU_TARGET * B64_GPU_TARGET_ROWS. Only with B64_TILE_VIEWS (off: no
+ * game draws tile views). */
+#define B64_GPU_TARGET 64
+#define B64_GPU_TARGET_ROWS 32
+#define B64_GPU_TARGET_BYTES (B64_GPU_TARGET * B64_GPU_TARGET * 2)
+#if B64_TILE_VIEWS
+void b64_gpu_target(uint16_t *pixels, int32_t horizon_q8);
+#endif
 /* The 2D layer's axis-aligned pictures (docs/design/render.md 6.3): texture
  * rectangles, point sampled, no depth, over everything drawn so far, in the
  * order given, each clipped by the scissor. Pixel (x, y) of a rectangle,

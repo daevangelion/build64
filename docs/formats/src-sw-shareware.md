@@ -61,3 +61,8 @@ cooked from the shareware is therefore released, as for Blood
 archive of section 1. These terms are stricter than Blood's: whether a
 cooked ROM counts as modifying the Game is the user's call before any
 public release.
+
+Decision (user, 2026-12-06): publish. CI builds the shareware cart from
+the public archive and releases it free of charge as the rolling
+pre-release `sw-shareware-latest`, the ROM inside a zip together with the
+unmodified `3dsw12.zip` and its `LICENSE.TXT`.

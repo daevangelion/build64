@@ -27,59 +27,56 @@
 #include "saveable.h"
 #include <stdlib.h>
 
-#define maxModules 35
-
-static saveable_module *saveablemodules[maxModules];
-static unsigned nummodules = 0;
-
-void Saveable_Init(void)
-{
-	if (nummodules > 0) return;
-
-#define MODULE(x) { \
-	extern saveable_module saveable_ ##x ; \
-	saveablemodules[nummodules++] = &saveable_ ##x ; \
-	}
-
-	MODULE(actor)
-	MODULE(ai)
-	MODULE(build)
-	MODULE(bunny)
-	MODULE(coolg)
-	MODULE(coolie)
-	MODULE(eel)
-	MODULE(girlninj)
-	MODULE(goro)
-	MODULE(hornet)
-	MODULE(jweapon)
-	MODULE(lava)
-	MODULE(miscactr)
-	MODULE(morph)
-	MODULE(ninja)
-	MODULE(panel)
-	MODULE(player)
-	MODULE(quake)
-	MODULE(ripper)
-	MODULE(ripper2)
-	MODULE(rotator)
-	MODULE(serp)
-	MODULE(skel)
-	MODULE(skull)
-	MODULE(slidor)
-	MODULE(spike)
-	MODULE(sprite)
-	MODULE(sumo)
-	MODULE(track)
-	MODULE(vator)
-	MODULE(wallmove)
-	MODULE(weapon)
-	MODULE(zilla)
-	MODULE(zombie)
-
+// b64: the module list is a constant table of code unit gsave (saveable.h);
+// Saveable_Init (the list built at run time) is gone
+#define MODULES(MODULE) \
+	MODULE(actor) \
+	MODULE(ai) \
+	MODULE(build) \
+	MODULE(bunny) \
+	MODULE(coolg) \
+	MODULE(coolie) \
+	MODULE(eel) \
+	MODULE(girlninj) \
+	MODULE(goro) \
+	MODULE(hornet) \
+	MODULE(jweapon) \
+	MODULE(lava) \
+	MODULE(miscactr) \
+	MODULE(morph) \
+	MODULE(ninja) \
+	MODULE(panel) \
+	MODULE(player) \
+	MODULE(quake) \
+	MODULE(ripper) \
+	MODULE(ripper2) \
+	MODULE(rotator) \
+	MODULE(serp) \
+	MODULE(skel) \
+	MODULE(skull) \
+	MODULE(slidor) \
+	MODULE(spike) \
+	MODULE(sprite) \
+	MODULE(sumo) \
+	MODULE(track) \
+	MODULE(vator) \
+	MODULE(wallmove) \
+	MODULE(weapon) \
+	MODULE(zilla) \
+	MODULE(zombie) \
 	MODULE(sector)
-}
 
-int Saveable_FindCodeSym(saveable_code ptr, savedcodesym *sym)
+#define DECLARE(x) extern const saveable_module saveable_ ##x ;
+MODULES(DECLARE)
+#undef DECLARE
+
+#define ENTRY(x) &saveable_ ##x ,
+static const saveable_module *const saveablemodules[] SAVEABLE_RODATA = { MODULES(ENTRY) };
+#undef ENTRY
+
+#define nummodules ((unsigned)(sizeof(saveablemodules)/sizeof(saveablemodules[0])))
+
+UNIT_CODE(gsave) int Saveable_FindCodeSym(saveable_code ptr, savedcodesym *sym)
 {
 	unsigned m,i;
 
@@ -103,7 +100,7 @@ int Saveable_FindCodeSym(saveable_code ptr, savedcodesym *sym)
 	return -1;
 }
 
-int Saveable_FindDataSym(void *ptr, saveddatasym *sym)
+UNIT_CODE(gsave) int Saveable_FindDataSym(void *ptr, saveddatasym *sym)
 {
 	unsigned m,i;
 
@@ -130,7 +127,7 @@ int Saveable_FindDataSym(void *ptr, saveddatasym *sym)
 	return -1;
 }
 
-int Saveable_RestoreCodeSym(savedcodesym *sym, void (**ptr)(void))
+UNIT_CODE(gsave) int Saveable_RestoreCodeSym(savedcodesym *sym, void (**ptr)(void))
 {
 	if (sym->module == 0) {
 		*ptr = NULL;
@@ -145,7 +142,7 @@ int Saveable_RestoreCodeSym(savedcodesym *sym, void (**ptr)(void))
 	return 0;
 }
 
-int Saveable_RestoreDataSym(saveddatasym *sym, void **ptr)
+UNIT_CODE(gsave) int Saveable_RestoreDataSym(saveddatasym *sym, void **ptr)
 {
 	if (sym->module == 0) {
 		*ptr = NULL;
@@ -159,4 +156,15 @@ int Saveable_RestoreDataSym(saveddatasym *sym, void **ptr)
 	*ptr = (void*)((intptr_t)saveablemodules[ sym->module-1 ]->data[ sym->index ].base + sym->offset);
 
 	return 0;
+}
+
+UNIT_CODE(gsave) unsigned int Saveable_Fingerprint(void)
+{
+	unsigned m, h = 2166136261u;
+
+	for (m=0; m<nummodules; m++) {
+		h = (h ^ saveablemodules[m]->numcode) * 16777619u;
+		h = (h ^ saveablemodules[m]->numdata) * 16777619u;
+	}
+	return h;
 }

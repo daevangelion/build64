@@ -495,7 +495,7 @@ ACTOR_ACTION_SET CoolgActionSet =
 
 int DoCoolgMatchPlayerZ(short SpriteNum);
 
-void
+UNIT_CODE(ai_coolg) void
 CoolgCommon(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -513,7 +513,7 @@ CoolgCommon(short SpriteNum)
     SET(sp->extra, SPRX_PLAYER_OR_ENEMY);
 }
 
-int
+UNIT_CODE(ai_coolg) int
 SetupCoolg(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
@@ -548,7 +548,7 @@ SetupCoolg(short SpriteNum)
 
 extern short TotalKillable;
 
-int
+UNIT_CODE(ai_coolg) int
 NewCoolg(short SpriteNum)
 {
     USERp u = User[SpriteNum];
@@ -582,7 +582,7 @@ NewCoolg(short SpriteNum)
 }
 
 
-int
+UNIT_CODE(ai_coolg) int
 DoCoolgBirth(short new)
 {
     USERp u;
@@ -608,7 +608,7 @@ DoCoolgBirth(short new)
     return(0);
 }
 
-int NullCoolg(short SpriteNum)
+UNIT_CODE(ai_coolg) int NullCoolg(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -625,7 +625,7 @@ int NullCoolg(short SpriteNum)
 }
 
 
-int DoCoolgMatchPlayerZ(short SpriteNum)
+UNIT_CODE(ai_coolg) int DoCoolgMatchPlayerZ(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -707,7 +707,7 @@ int DoCoolgMatchPlayerZ(short SpriteNum)
     return(0);
 }
 
-int InitCoolgCircle(short SpriteNum)
+UNIT_CODE(ai_coolg) int InitCoolgCircle(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -740,7 +740,7 @@ int InitCoolgCircle(short SpriteNum)
     return(0);
     }
 
-int DoCoolgCircle(short SpriteNum)
+UNIT_CODE(ai_coolg) int DoCoolgCircle(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -782,7 +782,7 @@ int DoCoolgCircle(short SpriteNum)
 }
 
 
-int
+UNIT_CODE(ai_coolg) int
 DoCoolgDeath(short SpriteNum)
     {
     SPRITEp sp = &sprite[SpriteNum];
@@ -828,7 +828,7 @@ DoCoolgDeath(short SpriteNum)
     return(0);
     }
 
-int DoCoolgMove(short SpriteNum)
+UNIT_CODE(ai_coolg) int DoCoolgMove(short SpriteNum)
 {
     SPRITEp sp = &sprite[SpriteNum];
     USERp u = User[SpriteNum];
@@ -914,7 +914,7 @@ int DoCoolgMove(short SpriteNum)
 
 }
 
-int DoCoolgPain(short SpriteNum)
+UNIT_CODE(ai_coolg) int DoCoolgPain(short SpriteNum)
 {
     USERp u = User[SpriteNum];
 
@@ -929,7 +929,7 @@ int DoCoolgPain(short SpriteNum)
 
 #include "saveable.h"
 
-static saveable_code saveable_coolg_code[] = {
+static const saveable_code saveable_coolg_code[] SAVEABLE_RODATA = {
 	SAVE_CODE(CoolgCommon),
 	SAVE_CODE(SetupCoolg),
 	SAVE_CODE(NewCoolg),
@@ -943,15 +943,7 @@ static saveable_code saveable_coolg_code[] = {
 	SAVE_CODE(DoCoolgPain),
 };
 
-static saveable_data saveable_coolg_data[] = {
-	SAVE_DATA(CoolgBattle),
-	SAVE_DATA(CoolgOffense),
-	SAVE_DATA(CoolgBroadcast),
-	SAVE_DATA(CoolgSurprised),
-	SAVE_DATA(CoolgEvasive),
-	SAVE_DATA(CoolgLostTarget),
-	SAVE_DATA(CoolgCloseRange),
-	SAVE_DATA(CoolgTouchTarget),
+static const saveable_data saveable_coolg_data[] SAVEABLE_RODATA = {
 
 	SAVE_DATA(CoolgPersonality),
 
@@ -961,8 +953,6 @@ static saveable_data saveable_coolg_data[] = {
 	SAVE_DATA(sg_CoolgRun),
 	SAVE_DATA(s_CoolgStand),
 	SAVE_DATA(sg_CoolgStand),
-	SAVE_DATA(s_CoolgClub),
-	SAVE_DATA(sg_CoolgClub),
 	SAVE_DATA(s_CoolgAttack),
 	SAVE_DATA(sg_CoolgAttack),
 	SAVE_DATA(s_CoolgPain),
@@ -972,12 +962,11 @@ static saveable_data saveable_coolg_data[] = {
 	SAVE_DATA(s_CoolgDead),
 	SAVE_DATA(sg_CoolgDead),
 	SAVE_DATA(s_CoolgBirth),
-	SAVE_DATA(sg_CoolgBirth),
 
 	SAVE_DATA(CoolgActionSet),
 };
 
-saveable_module saveable_coolg = {
+const saveable_module saveable_coolg SAVEABLE_RODATA = {
 	// code
 	saveable_coolg_code,
 	SIZ(saveable_coolg_code),

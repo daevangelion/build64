@@ -200,7 +200,7 @@ SetFragBar(PLAYERp pp)
 
     for (i = windowx1; i <= windowx2; i++)
         {
-        y = (tilesizy[FRAG_BAR] * num_frag_bars) - (2 * (num_frag_bars-1));
+        y = (tilesiz[FRAG_BAR].y * num_frag_bars) - (2 * (num_frag_bars-1));
         y = y * (ydim/200.0);
 
         if (windowy1 < y)
@@ -211,7 +211,7 @@ SetFragBar(PLAYERp pp)
         {
         psp = pSpawnFullScreenSprite(pp, FRAG_BAR, PRI_MID, 0, y);
         SET(psp->flags, PANF_NON_MASKED|PANF_SCALE_TOP);
-        y += tilesizy[FRAG_BAR] - 2;
+        y += tilesiz[FRAG_BAR].y - 2;
         }
 
     // write each persons kill info to everybody
@@ -240,12 +240,12 @@ VOID DrawBorderShade(PLAYERp pp, short shade_num, short wx1, short wy1, short wx
     int dark_shade = 27 - (shade_num * 6);
     int light_shade = 20 - (shade_num * 6);
 
-    for (i = 0; i < xdim; i += tilesizx[BORDER_TILE])
+    for (i = 0; i < xdim; i += tilesiz[BORDER_TILE].x)
         {
-        for (j = 0; j < ydim; j += tilesizy[BORDER_TILE])
+        for (j = 0; j < ydim; j += tilesiz[BORDER_TILE].y)
             {
-            k = i + tilesizx[BORDER_TILE];
-            l = j + tilesizy[BORDER_TILE];
+            k = i + tilesiz[BORDER_TILE].x;
+            l = j + tilesiz[BORDER_TILE].y;
 
             if (RectOverlap(i, j, k, l, wx1 - 1, wy1 - 1, wx2 + 1, wy1))
                 {
@@ -344,12 +344,12 @@ VOID DrawBorder(PLAYERp pp, short x, short y, short x2, short y2)
     short count = 0;
     PANEL_SPRITEp psp;
 
-    for (i = 0; i < xdim; i += tilesizx[BORDER_TILE])
+    for (i = 0; i < xdim; i += tilesiz[BORDER_TILE].x)
         {
-        for (j = 0; j < ydim; j += tilesizy[BORDER_TILE])
+        for (j = 0; j < ydim; j += tilesiz[BORDER_TILE].y)
             {
-            k = i + tilesizx[BORDER_TILE];
-            l = j + tilesizy[BORDER_TILE];
+            k = i + tilesiz[BORDER_TILE].x;
+            l = j + tilesiz[BORDER_TILE].y;
 
             if (RectOverlap(i, j, k, l, x, y, windowx1-1, y2))
                 {
@@ -392,12 +392,12 @@ VOID DrawPanelBorderSides(PLAYERp pp, short x, short y, short x2, short y2, shor
     short count = 0;
     PANEL_SPRITEp psp;
 
-    for (i = 0; i < xdim; i += tilesizx[BORDER_TILE])
+    for (i = 0; i < xdim; i += tilesiz[BORDER_TILE].x)
         {
-        for (j = 0; j < ydim; j += tilesizy[BORDER_TILE])
+        for (j = 0; j < ydim; j += tilesiz[BORDER_TILE].y)
             {
-            k = i + tilesizx[BORDER_TILE];
-            l = j + tilesizy[BORDER_TILE];
+            k = i + tilesiz[BORDER_TILE].x;
+            l = j + tilesiz[BORDER_TILE].y;
 
             if (RectOverlap(i, j, k, l, x, y, panl, y2))
                 {
@@ -555,7 +555,7 @@ VOID SetBorder(PLAYERp pp, int value)
         {
         BorderRefresh(pp);
 
-        psp = pSpawnFullScreenSprite(pp, STATUS_BAR, PRI_BACK, 0, 200 - tilesizy[STATUS_BAR]);
+        psp = pSpawnFullScreenSprite(pp, STATUS_BAR, PRI_BACK, 0, 200 - tilesiz[STATUS_BAR].y);
         SET(psp->flags, PANF_NON_MASKED|PANF_SCALE_BOTTOM);
         PlayerUpdatePanelInfo(Player + screenpeek);
         }

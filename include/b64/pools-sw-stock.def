@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: MIT */
+/* Shadow Warrior's pool table on a stock 4 MiB console, without an
+ * Expansion Pak (B64_GAME=sw; include/b64/mem.h B64_POOLS_STOCK_DEF, set
+ * with B64_POOLS_DEF in engine/test/module.mk). The boot takes it when no
+ * Pak is fitted (mem_select; on the host with B64_NO_PAK=1), and the tile
+ * cache then reads the half-resolution tile set
+ * (docs/formats/n64-tiles.md 6); with a Pak the boot takes
+ * include/b64/pools-sw.def and the full set. The rows are pools-sw.def's in
+ * the same order, all in the stock 4 MiB (no PAK rows); stack, code, gpu,
+ * audio and libheap equal pools-sw.def's (engine/mem/budget.c checks it).
+ * PROVISIONAL (Main, 2026-12-06), against pools-sw.def:
+ *   image  1008 (Pak table 984): the same ROM's image; the size gate
+ *           checks it against pools-sw.def's smaller row
+ *   fb, zbuf 300, 150 (as Blood): the stock display
+ *   tiles   504 (Pak table 1060): the half-resolution world textures
+ *   state   584 (Pak table 1966): what the 4 MiB leaves, 384 KiB of
+ *           dynamic records and the game's 200 KiB of statics (fight-heavy
+ *           play has overflowed 384 KiB of records)
+ *   lists, render, gameres, io: as pools-sw.def, carved here
+ * The rows sum to 4082 KiB, 14 KiB reserve.
+ * Tools parse this file: keep one B64_POOL per line, decimal KiB. */
+B64_POOL(image,    1008, IMAGE)
+B64_POOL(stack,      64, FIXED)
+B64_POOL(fb,        300, FIXED)
+B64_POOL(zbuf,      150, FIXED)
+B64_POOL(code,      128, CARVE)
+B64_POOL(gpu,       144, CARVE)
+B64_POOL(audio,     128, CARVE)
+B64_POOL(libheap,     4, CARVE)
+B64_POOL(map,       664, CARVE)
+B64_POOL(tiles,     504, CARVE)
+B64_POOL(lists,     128, CARVE)
+B64_POOL(render,    196, CARVE)
+B64_POOL(state,     584, CARVE)
+B64_POOL(gameres,    32, CARVE)
+B64_POOL(io,         48, CARVE)

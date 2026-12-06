@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* Code unit `init` (engine/code/boot.h): the sound service's boot
  * (engine/snd/snd.c b64_snd_boot, docs/formats/n64-snd.md, n64-music.md):
- * the effect table and music directory read and checked, the arena laid
- * out, the resident samples read. Run once at boot. */
+ * the effect table (SFXT) or the name-keyed sample directory (SNDN, section
+ * 3.1) and the music directory read and checked, the arena laid out, the
+ * resident samples read. Run once at boot. */
 #include <string.h>
 #include "b64/snd.h"
 #include "b64/pack.h"
@@ -12,23 +13,53 @@
 #include "engine/code/boot.h"
 #include "engine/core/sys.h"
 #include "engine/core/log.h"
+/* SNDN (n64-snd.md 3.1) against SFXB's size: names sorted and unique, each
+ * naming a sample; samples 16-aligned spans inside SFXB, shift 0 or 1, a
+ * rate, reserved bytes 0. */
+static void check_sndn(const snd_state_t *g,uint32_t sfxb)
+{
+ uint32_t i;
+ for(i=0;i<g->name_count;++i) {
+  const uint8_t *n=g->names+16u*i;
+  if(be16(n+12)>=g->sample_count || be16(n+14) || !n[0] || (i && memcmp(n-16,n,12)>=0))
+   sys_error("snd: sample name %lu entry",(unsigned long)i);
+ }
+ for(i=0;i<g->sample_count;++i) {
+  const uint8_t *s=g->samples+16u*i; uint32_t off=be32(s),bytes=((be32(s+4)+15u)>>4)*(1u+2u*g->bits);
+  if((off&15u) || !be32(s+4) || !be16(s+8) || s[10]>1u || s[11] || off>sfxb || bytes>sfxb-off)
+   sys_error("snd: sample %lu entry",(unsigned long)i);
+ }
+}
 void init_snd_boot(void)
 {
  static uint8_t head[32] __attribute__((aligned(16))),mhead[32] __attribute__((aligned(16)));
  snd_state_t *const g=snd_state();
  b64_file_t ft,fb,md={0,0,0,0,0,0},mb={0,0,0,0,0,0}; uint32_t table,arena,musd=0,i,j,count,streams; uint8_t *p,*base;
+ int named;
  if(g->on)sys_error("snd: duplicate boot");
  init_pack_mount();   /* inside unit init: its part, not b64_pack_mount's code_run */
  if(!b64_pack_present() || !b64_pack_has(ID_SFXT)) { log_printf("snd: off (no sound sections)\n"); return; }
  b64_pack_find(ID_SFXT,&ft); b64_pack_find(ID_SFXB,&fb);
  b64_pack_load_part(&ft,0,head,32);
- if(memcmp(head,"SFXT",4) || be32(head+4)!=2u || be32(head+8)!=CODEC_B64A || (be32(head+12)!=4u && be32(head+12)!=3u))
-  sys_error("snd: effect table header");
- g->bits=be32(head+12); g->effect_count=be32(head+16); g->sample_count=be32(head+20); g->loop_count=be32(head+24);
- g->resident_bytes=be32(head+28);
- table=32u+16u*g->effect_count+16u*g->sample_count+ALIGN16(4u*g->sample_count)+32u*g->loop_count;
- if(table!=ft.size || g->effect_count>65535u || g->sample_count>=65535u || g->loop_count>=65535u)
-  sys_error("snd: effect table size %lu expected %lu",(unsigned long)ft.size,(unsigned long)table);
+ named=!memcmp(head,"SNDN",4);
+ if(named) {
+  /* "SNDN", version 1, codec, bits, samples S, names N, 8 bytes 0. */
+  if(be32(head+4)!=1u || be32(head+8)!=CODEC_B64A || (be32(head+12)!=4u && be32(head+12)!=3u) || be32(head+24) ||
+     be32(head+28))
+   sys_error("snd: sample directory header");
+  g->bits=be32(head+12); g->sample_count=be32(head+16); g->name_count=be32(head+20);
+  table=ALIGN16(32u+16u*g->name_count+16u*g->sample_count);
+  if(table!=ALIGN16(ft.size) || g->sample_count>=65535u || g->name_count>=65535u)
+   sys_error("snd: sample directory size %lu expected %lu",(unsigned long)ft.size,(unsigned long)table);
+ } else {
+  if(memcmp(head,"SFXT",4) || be32(head+4)!=2u || be32(head+8)!=CODEC_B64A || (be32(head+12)!=4u && be32(head+12)!=3u))
+   sys_error("snd: effect table header");
+  g->bits=be32(head+12); g->effect_count=be32(head+16); g->sample_count=be32(head+20); g->loop_count=be32(head+24);
+  g->resident_bytes=be32(head+28);
+  table=32u+16u*g->effect_count+16u*g->sample_count+ALIGN16(4u*g->sample_count)+32u*g->loop_count;
+  if(table!=ft.size || g->effect_count>65535u || g->sample_count>=65535u || g->loop_count>=65535u)
+   sys_error("snd: effect table size %lu expected %lu",(unsigned long)ft.size,(unsigned long)table);
+ }
  if(b64_pack_has(ID_MUSD)) {
   b64_pack_find(ID_MUSD,&md); b64_pack_find(ID_MUSB,&mb);
   b64_pack_load_part(&md,0,mhead,32);
@@ -47,8 +78,14 @@ void init_snd_boot(void)
  if(((uintptr_t)base&15u))sys_error("snd: arena alignment");
  g->rate=sys_snd_rate(); g->arena_bytes=arena;
  b64_pack_load(ID_SFXT,p,ALIGN16(table)); g->table=p; p+=ALIGN16(table);
- g->effects=g->table+32; g->samples=g->effects+16u*g->effect_count; g->srcbytes=g->samples+16u*g->sample_count;
- g->loops=g->srcbytes+ALIGN16(4u*g->sample_count);
+ g->sfxb_rom=b64_pack_rom(&fb,0);
+ if(named) {
+  g->names=g->table+32; g->samples=g->names+16u*g->name_count;
+  check_sndn(g,fb.size);
+ } else {
+  g->effects=g->table+32; g->samples=g->effects+16u*g->effect_count; g->srcbytes=g->samples+16u*g->sample_count;
+  g->loops=g->srcbytes+ALIGN16(4u*g->sample_count);
+ }
  for(i=1;i<g->effect_count;++i)if(be16(g->effects+16u*i)<=be16(g->effects+16u*(i-1u)))sys_error("snd: effect ids unordered");
  for(i=0;i<g->effect_count;++i) {
   const uint8_t *e=g->effects+16u*i; uint32_t sample=be16(e+2),loop=be16(e+12);
@@ -57,8 +94,7 @@ void init_snd_boot(void)
    sys_error("snd: effect %lu entry",(unsigned long)be16(e));
  }
  if(musd) { b64_pack_load(ID_MUSD,p,musd); g->musd=p; p+=musd; }
- g->sfxb_rom=b64_pack_rom(&fb,0);
- for(i=0,count=0;i<g->sample_count;++i) {
+ for(i=0,count=0;!named && i<g->sample_count;++i) {
   const uint8_t *s=g->samples+16u*i; uint32_t bytes;
   bytes=ALIGN16(((be32(s+8)+15u)>>4)*(1u+2u*g->bits));
   /* n64-snd.md section 3: 16-aligned spans inside SFXB, storage shift 0 or
@@ -93,9 +129,10 @@ void init_snd_boot(void)
  g->read_cap=g->credit=READ_CAP; g->fx=255; g->mus=255; g->music_gain=255*16;
  sys_snd_lock(); g->on=1; sys_snd_unlock();
  sys_snd_start();
- log_printf("snd: voices=%u rate=%lu codec=%u bits=%lu effects=%lu samples=%lu loops=%lu resident=%lu/%lu "
+ log_printf("snd: voices=%u rate=%lu codec=%u bits=%lu effects=%lu names=%lu samples=%lu loops=%lu resident=%lu/%lu "
   "music_tracks=%lu music_rate=%lu music_bits=%lu arena=%lu\n",VOICES,(unsigned long)g->rate,CODEC_B64A,
-  (unsigned long)g->bits,(unsigned long)g->effect_count,(unsigned long)g->sample_count,(unsigned long)g->loop_count,
+  (unsigned long)g->bits,(unsigned long)g->effect_count,(unsigned long)g->name_count,(unsigned long)g->sample_count,
+  (unsigned long)g->loop_count,
   (unsigned long)count,(unsigned long)g->resident_bytes,(unsigned long)g->track_count,(unsigned long)g->mrate,
   (unsigned long)g->mbits,(unsigned long)arena);
 }

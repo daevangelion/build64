@@ -43,6 +43,8 @@ static const uint8_t *fetch(uint32_t block,void *context)
 int32_t masks_query(int32_t tilenum,int32_t x,int32_t y)
 {
  ++masks_state.stats.queries;
+ /* a game's tile number past the set's (sw-sim.md 5.2): no texels, opaque as a texel outside */
+ if((uint32_t)tilenum>=masks_state.count)return 0;
  return b64_mask_texel(masks_state.dir[tilenum],tilesiz[tilenum].y,x,y,fetch,NULL);
 }
 void b64_masks_stats(b64_masks_stats_t *out) { *out=masks_state.stats; }

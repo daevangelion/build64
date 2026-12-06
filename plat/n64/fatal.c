@@ -12,6 +12,7 @@
 #include <string.h>
 #include "build_id.h"
 #include "b64/limits.h"
+#include "b64/mem.h"
 #include "engine/core/log.h"
 #include "engine/core/sys.h"
 #include "engine/core/unwind.h"
@@ -148,8 +149,11 @@ static void show(const fatal_t *f)
  unsigned y=4;disable_interrupts();
  if(++reporting>2)for(;;)__asm__ volatile("nop");
  /* the Pak's first buffer at the mode's size (display_get_width: the mode
-  * last set; 0 before the display's boot), else the stock fb row's */
- scr.fb=UncachedAddr((void *)sys_fb_base());scr.w=B64_WIDTH;scr.h=B64_HEIGHT;
+  * last set; 0 before the display's boot), else the stock fb row's; a
+  * Pak-only build (no fb row) stopped without its Pak draws over the top
+  * of the carve, below the stack the walk reads */
+ scr.fb=UncachedAddr((void *)(B64_POOL_BYTES(fb) ? sys_fb_base() : sys_stack_base()-B64_WIDTH*B64_HEIGHT*2u));
+ scr.w=B64_WIDTH;scr.h=B64_HEIGHT;
  if(sys_display_pak && display_get_width()) {
   scr.fb=UncachedAddr((void *)PAK_FB0);scr.w=display_get_width();scr.h=display_get_height();
  }
