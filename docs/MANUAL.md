@@ -47,9 +47,10 @@ selects, **B** goes back.
 - **Options** (left / right change a value): EFFECTS VOLUME and MUSIC
   VOLUME 0 to 15, CONTROLS STANDARD / SWAPPED, TURN SPEED and LOOK SPEED 1
   to 9, TEXTURES (SMOOTH: filtered, the default; SHARP: the original's hard
-  pixels), SCREEN EDGE 0 to 6 (moves the HUD, messages and menu titles
-  inward for TVs that cut the picture's edges; a white frame shows the edge
-  while you change it).
+  pixels), SCREEN EDGE X and SCREEN EDGE Y 0 to 6 (show the whole picture
+  narrower and shorter, up to 10% in from each side at 6, for TVs that
+  cut the picture's edges; a white frame round the picture shows its edge
+  while you change them: raise each until the frame is whole).
 - **Level end**: KILLS, SECRETS and TIME; A or START goes on to the next
   level.
 

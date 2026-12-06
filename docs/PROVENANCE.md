@@ -13,7 +13,8 @@ tree ported from an open implementation.
 |---|---|---|
 | everything outside `game/` and `test/oracle/patches/` | MIT (`LICENSE`) | engine, platform layers, cook tools, tests, docs |
 | `game/blood/` | GPL-2.0-only (`game/blood/LICENSE`) | C99 port of NBlood's game code (`source/blood`), itself a reconstruction of Blood 1.21 |
-| `test/oracle/patches/` | GPL-2.0-only | patches against NBlood that add the trace exporters; applied in the vault |
+| `game/sw/` | GPL-2.0-only (`game/sw/LICENSE`) | C99 port of Shadow Warrior's game code, the 3D Realms GPL-2.0 release of 2005 (section 5) |
+| `test/oracle/patches/` | GPL-2.0-only | patches against NBlood (top level) and the Shadow Warrior source (`sw/`) that add the trace exporters; applied in the vault. A few hunks touch engine files of those trees (timer, frame output, sprite lists); their context lines keep those files' licence |
 | game data | not distributed | players supply their own copy; the cook converts it locally |
 
 A ROM that links `game/blood/` is a combined work under GPL-2.0. The engine
@@ -57,7 +58,9 @@ or translate:
   Chocolate Duke3D; xDuke; Duke3D for other consoles; BuildGDX and its
   games; Ion Fury's engine; the Duke Nukem 3D and Shadow Warrior game
   source releases (GPL, but full of engine knowledge the engine side does
-  not need).
+  not need). One exception: game agents that write `game/sw/` read the
+  Shadow Warrior game sources in `ref/sw-game` (section 5), as Blood's game
+  agents read `ref/nblood-game`.
 - Articles and books that reproduce Build engine code (code walk-throughs
   of the renderer or of collision). Their facts reach the clean side only
   through `docs/specs/`.

@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: MIT
+# M8 (HiRes, architecture D27): the RESOLUTION option of an Expansion Pak
+# cart, from the options menu (title, main menu, OPTIONS, SCREEN EDGE X 2,
+# SCREEN EDGE Y 2, down to RESOLUTION: 320x240, 640x240, 640x400 interlaced, back to
+# 640x240; B: the settings record written), then a new game played at
+# 640x240 (forward, a turn, fire), the pause menu's OPTIONS to 640x400
+# (played: forward, fire), then to 320x240 (played). Pictures of every
+# menu and play step. Runs only with the Pak (ARES_EXPANSION_PAK=true):
+# without one there is no RESOLUTION row. B64_GAME=blood, a --game --ui
+# pack, a fresh B64_SAVE_FILE on the host. vi-edge (ViEdge,
+# test/run/viedge-checks.py): every picture's VI output area at SCREEN
+# EDGE X and Y 2, in each of the three modes (640x400 interlaced included).
+scene m8-hires-menu
+start boot
+map e1m1
+ticks 660
+seed 0
+game blood front
+observe pools
+observe vi-edge 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
+at 10 pad 0x1000 0 0
+at 12 pad 0x0000 0 0
+at 14 pad 0x0400 0 0
+at 16 pad 0x0000 0 0
+at 18 pad 0x0400 0 0
+at 20 pad 0x0000 0 0
+at 22 pad 0x8000 0 0
+at 24 pad 0x0000 0 0
+at 26 pad 0x0400 0 0
+at 28 pad 0x0000 0 0
+at 30 pad 0x0400 0 0
+at 32 pad 0x0000 0 0
+at 34 pad 0x0400 0 0
+at 36 pad 0x0000 0 0
+at 38 pad 0x0400 0 0
+at 40 pad 0x0000 0 0
+at 42 pad 0x0400 0 0
+at 44 pad 0x0000 0 0
+at 46 pad 0x0400 0 0
+at 48 pad 0x0000 0 0
+at 50 pad 0x0100 0 0
+at 52 pad 0x0000 0 0
+at 54 pad 0x0100 0 0
+at 56 pad 0x0000 0 0
+at 58 pad 0x0400 0 0
+at 60 pad 0x0000 0 0
+at 62 pad 0x0100 0 0
+at 64 pad 0x0000 0 0
+at 66 pad 0x0100 0 0
+at 68 pad 0x0000 0 0
+at 70 pad 0x0400 0 0
+at 72 pad 0x0000 0 0
+at 74 shot opt-320x240
+at 78 pad 0x0100 0 0
+at 80 pad 0x0000 0 0
+at 84 shot opt-640x240
+at 88 pad 0x0100 0 0
+at 90 pad 0x0000 0 0
+at 94 shot opt-640x400
+at 98 pad 0x0200 0 0
+at 100 pad 0x0000 0 0
+at 102 pad 0x4000 0 0
+at 104 pad 0x0000 0 0
+at 108 pad 0x0800 0 0
+at 110 pad 0x0000 0 0
+at 112 pad 0x0800 0 0
+at 114 pad 0x0000 0 0
+at 116 pad 0x8000 0 0
+at 118 pad 0x0000 0 0
+at 120 pad 0x8000 0 0
+at 122 pad 0x0000 0 0
+at 124 pad 0x8000 0 0
+at 126 pad 0x0000 0 0
+at 202 shot play-640x240-start
+at 212 pad 0x0000 0 60
+at 248 shot play-640x240-forward
+at 252 pad 0x0000 40 0
+at 264 pad 0x2000 0 0
+at 268 pad 0x0000 0 0
+at 274 shot play-640x240-fire
+at 302 pad 0x1000 0 0
+at 304 pad 0x0000 0 0
+at 308 shot pause-640x240
+at 312 pad 0x0400 0 0
+at 314 pad 0x0000 0 0
+at 316 pad 0x0400 0 0
+at 318 pad 0x0000 0 0
+at 320 pad 0x0400 0 0
+at 322 pad 0x0000 0 0
+at 324 pad 0x8000 0 0
+at 326 pad 0x0000 0 0
+at 330 pad 0x0400 0 0
+at 332 pad 0x0000 0 0
+at 334 pad 0x0400 0 0
+at 336 pad 0x0000 0 0
+at 338 pad 0x0400 0 0
+at 340 pad 0x0000 0 0
+at 342 pad 0x0400 0 0
+at 344 pad 0x0000 0 0
+at 346 pad 0x0400 0 0
+at 348 pad 0x0000 0 0
+at 350 pad 0x0400 0 0
+at 352 pad 0x0000 0 0
+at 354 pad 0x0400 0 0
+at 356 pad 0x0000 0 0
+at 358 pad 0x0400 0 0
+at 360 pad 0x0000 0 0
+at 364 pad 0x0100 0 0
+at 366 pad 0x0000 0 0
+at 372 shot opt-640x400-ingame
+at 376 pad 0x4000 0 0
+at 378 pad 0x0000 0 0
+at 382 pad 0x1000 0 0
+at 384 pad 0x0000 0 0
+at 392 shot play-640x400-start
+at 396 pad 0x0000 0 60
+at 436 pad 0x2000 -40 0
+at 440 shot play-640x400-fire
+at 446 pad 0x0000 0 0
+at 460 shot play-640x400-forward
+at 466 pad 0x1000 0 0
+at 468 pad 0x0000 0 0
+at 476 pad 0x0400 0 0
+at 478 pad 0x0000 0 0
+at 480 pad 0x0400 0 0
+at 482 pad 0x0000 0 0
+at 484 pad 0x0400 0 0
+at 486 pad 0x0000 0 0
+at 488 pad 0x8000 0 0
+at 490 pad 0x0000 0 0
+at 494 pad 0x0400 0 0
+at 496 pad 0x0000 0 0
+at 498 pad 0x0400 0 0
+at 500 pad 0x0000 0 0
+at 502 pad 0x0400 0 0
+at 504 pad 0x0000 0 0
+at 506 pad 0x0400 0 0
+at 508 pad 0x0000 0 0
+at 510 pad 0x0400 0 0
+at 512 pad 0x0000 0 0
+at 514 pad 0x0400 0 0
+at 516 pad 0x0000 0 0
+at 518 pad 0x0400 0 0
+at 520 pad 0x0000 0 0
+at 522 pad 0x0400 0 0
+at 524 pad 0x0000 0 0
+at 528 pad 0x0200 0 0
+at 530 pad 0x0000 0 0
+at 532 pad 0x0200 0 0
+at 534 pad 0x0000 0 0
+at 536 shot opt-320x240-ingame
+at 540 pad 0x4000 0 0
+at 542 pad 0x0000 0 0
+at 546 pad 0x1000 0 0
+at 548 pad 0x0000 0 0
+at 556 shot play-320x240-start
+at 560 pad 0x0000 0 60
+at 600 pad 0x2000 0 0
+at 606 shot play-320x240-fire
+at 610 pad 0x0000 0 0
+at 650 shot play-320x240-end

@@ -5,6 +5,8 @@ test/run/scene.py --checks.
     observe m1-poses   every pose of the route was drawn and reported, every
                        shot pose has its picture, and the picture's frame had
                        every tile piece resident (no stand-in in a picture)
+                       (a picture 320x240, or an Expansion Pak screen's
+                       640x240 or 640x400, architecture D27)
     observe m1-frame   cart only: no frame of the scene took more than the
                        50,000 microsecond limit of architecture 4.2 (frames
                        over the 33,333 target are reported, not failed)
@@ -63,9 +65,11 @@ def observe_poses(ctx, args):
         raise ValueError(f"{len(ctx['shots'])} pictures for {len(shots)} shot poses")
     for pose, path in zip(shots, ctx["shots"]):
         data = path.read_bytes()
-        pixels = data[data.index(b"255\n") + 4:] if b"255\n" in data else b""
-        if len(pixels) != 320 * 240 * 3:
-            raise ValueError(f"pose {pose['name']}: {path.name} is not a 320x240 picture")
+        size = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\n", data)
+        width, height = (int(size[1]), int(size[2])) if size else (0, 0)
+        pixels = data[size.end():] if size else b""
+        if (width, height) not in ((320, 240), (640, 240), (640, 400)) or len(pixels) != width * height * 3:
+            raise ValueError(f"pose {pose['name']}: {path.name} is not a 320x240, 640x240 or 640x400 picture")
         # An empty picture (one colour, e.g. the clear colour) is a failure, not a pass.
         if len({pixels[i:i + 3] for i in range(0, len(pixels), 3 * 97)}) < 16:
             raise ValueError(f"pose {pose['name']}: {path.name} is empty (fewer than 16 colours)")

@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+# M8 (architecture D27): writes a settings record holding RESOLUTION 2
+# (title, main menu, OPTIONS, down to RESOLUTION, right twice, B: the
+# record written). Run by an older build, whose mode 2 was 640x480
+# interlaced, it makes the old record m8-hires-record-boot.route powers on
+# with (ares: ARES_FLASH_OUT, then ARES_FLASH_IN). Runs only with the
+# Expansion Pak (ARES_EXPANSION_PAK=true): without it there is no
+# RESOLUTION row. B64_GAME=blood, a --game --ui pack.
+scene m8-hires-record
+start boot
+map e1m1
+ticks 140
+seed 0
+game blood front
+observe pools
+observe log '^display: mode=2 [\s\S]*^ui: settings written$'
+at 10 pad 0x1000 0 0
+at 12 pad 0x0000 0 0
+at 14 pad 0x0400 0 0
+at 16 pad 0x0000 0 0
+at 18 pad 0x0400 0 0
+at 20 pad 0x0000 0 0
+at 22 pad 0x8000 0 0
+at 24 pad 0x0000 0 0
+at 26 pad 0x0400 0 0
+at 28 pad 0x0000 0 0
+at 30 pad 0x0400 0 0
+at 32 pad 0x0000 0 0
+at 34 pad 0x0400 0 0
+at 36 pad 0x0000 0 0
+at 38 pad 0x0400 0 0
+at 40 pad 0x0000 0 0
+at 42 pad 0x0400 0 0
+at 44 pad 0x0000 0 0
+at 46 pad 0x0400 0 0
+at 48 pad 0x0000 0 0
+at 50 pad 0x0400 0 0
+at 52 pad 0x0000 0 0
+at 58 pad 0x0100 0 0
+at 60 pad 0x0000 0 0
+at 68 pad 0x0100 0 0
+at 70 pad 0x0000 0 0
+at 86 pad 0x4000 0 0
+at 88 pad 0x0000 0 0
+at 80 shot opt-mode2
+at 130 shot main-after

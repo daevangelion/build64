@@ -82,7 +82,7 @@ static int above(const msg_t *a,const msg_t *b)
 }
 void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
 {
- const msg_t *pick[MSG_LINES_MAX]; int32_t n=0,k,shade,first,lines=mq.lines,e[4]; uint32_t i;
+ const msg_t *pick[MSG_LINES_MAX]; int32_t n=0,k,shade,first,lines=mq.lines; uint32_t i;
  /* A split view shows fewer lines (D23's compact and small HUDs): 2 in a
   * half, 1 in a quarter. Each glyph is a picture of the view's 2D layer,
   * every view draws its own: bb1 4 views spent 2.6 ms a frame on 2
@@ -101,8 +101,6 @@ void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
   if(k<lines)pick[k]=m;
  }
  if(!mq.font || !n)return;
- /* SCREEN EDGE: the lines' top-left corner moves in by the view's inset */
- b64_draw2d_inset(e);
  /* Shown oldest at the top: the picks by add time. */
  for(i=1;i<(uint32_t)n;++i) {
   const msg_t *m=pick[i];
@@ -112,7 +110,8 @@ void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
  first=(int32_t)be16(mq.font);
  shade=mq.step*n<mq.top ? mq.step*n : mq.top;
  for(k=0;k<n;++k,shade-=mq.spread/n) {
-  const unsigned char *c=(const unsigned char *)pick[k]->text; int32_t x=mq.x+e[0],y=mq.y+e[1]+k*mq.font[4];
+  /* one glyph height apart (b64_draw2d_rows: on the 640x400 screen too) */
+  const unsigned char *c=(const unsigned char *)pick[k]->text; int32_t x=mq.x,y=mq.y+k*b64_draw2d_rows(mq.font[4]);
   for(;*c;++c) {
    unsigned g=((unsigned)*c-32u)&127u;
    if(g>=mq.font[2] || !mq.font[8+g])continue;

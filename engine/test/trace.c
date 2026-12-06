@@ -76,7 +76,6 @@ static struct {
  uint32_t sprites_held, vanished, vanished_anim; /* sprites (b64_render_stats_t), start frames included */
  uint32_t short_frames, short_views;  /* play frames with split views under their full reach; those views */
  uint32_t effects_dropped, effects_frames, effects_max, effects_px; /* effect sprites the detail rule left out; frames with any; most in a frame; largest, pixels */
- uint32_t record_peak, record_tick;   /* the RDP record buffer's largest frame (b64_gpu_counts_t record_bytes) and its tick */
  b64_render_stats_t worst; /* the worst frame's counts and split */
  b64_gpu_counts_t last;    /* the last drawn frame's counts (a picture's line) */
  void (*ui)(void);
@@ -453,7 +452,6 @@ void b64_play_draw(uint32_t tick,void (*ui)(void),int game_2d)
  ++play.frames; play.last_us=stats.gpu.done_us; play.standins+=stats.standins; play.last=stats.gpu;
  if(play.online_count && !--play.online_count)
   log_printf("play: online start frames=%lu standins=%lu\n",(unsigned long)ONLINE_START_FRAMES,(unsigned long)(play.standins-play.online_base));
- if(stats.gpu.record_bytes>play.record_peak) { play.record_peak=stats.gpu.record_bytes; play.record_tick=tick; }
  play.sprites_held+=stats.held; play.vanished+=stats.vanished; play.vanished_anim+=stats.vanished_anim;
  play.short_views+=stats.short_views; play.short_frames+=stats.short_views!=0u;
  play.effects_dropped+=stats.effects_dropped; play.effects_frames+=stats.effects_dropped!=0;
@@ -626,7 +624,6 @@ void b64_trace_draw(const b64_route_t *route,uint32_t tick)
   /* The effects' detail (docs/design/render.md 10), start frames included. */
   log_printf("play-effects: dropped=%lu frames=%lu most=%lu largest_px=%lu\n",(unsigned long)play.effects_dropped,
              (unsigned long)play.effects_frames,(unsigned long)play.effects_max,(unsigned long)play.effects_px);
-  log_printf("play-gpu: record_peak=%lu at_tick=%lu\n",(unsigned long)play.record_peak,(unsigned long)play.record_tick);
 #ifdef B64_STANDIN_LOG
   { extern void r_standin_flush(void); r_standin_flush(); }
 #endif

@@ -13,6 +13,10 @@ build-render.md 9.4), loaded by test/run/scene.py --checks.
                        stood open, build-render.md 1.1, which the door
                        pose's ceiling covers). A view sector with no height
                        drew nothing before the rule: a black view.
+                       Rows are the engine's 320x240: an Expansion Pak
+                       screen (640x240, 640x400; architecture D27) is
+                       sampled at the screen pixel each engine pixel's top
+                       left falls in.
 """
 import re
 
@@ -35,7 +39,14 @@ def pixels(path):
         parts.append(data[at:end])
         at = end
     width, height = int(parts[1]), int(parts[2])
-    return width, height, data[at + 1:]
+    if (width, height) not in ((320, 240), (640, 240), (640, 400)):
+        raise ValueError(f"{path.name}: a {width}x{height} picture")
+    raw = data[at + 1:]
+    if (width, height) == (320, 240):
+        return width, height, raw
+    rows = [raw[3 * (r * height // 240) * width:3 * (r * height // 240 + 1) * width] for r in range(240)]
+    return 320, 240, b"".join(b"".join(row[3 * (c * width // 320):3 * (c * width // 320) + 3] for c in range(320))
+                              for row in rows)
 
 
 def observe_doorslab(ctx, args):

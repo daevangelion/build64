@@ -117,6 +117,7 @@ unit: host | $(TMPDIR)
 	$(BUILD_DIR)/host/b64-host --selftest
 	$(PYTHON) tools/routec/tests.py
 	$(PYTHON) tools/restab/tests.py --host $(BUILD_DIR)/host/b64-host
+	$(PYTHON) tools/layout/tests.py
 	$(PYTHON) test/run/scene-tests.py
 	$(PYTHON) test/run/module-tests.py
 	$(PYTHON) test/run/core-tests.py

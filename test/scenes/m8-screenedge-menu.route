@@ -1,16 +1,24 @@
 # SPDX-License-Identifier: MIT
-# M8 (TexFilter): the SCREEN EDGE option from the options menu (title,
-# main menu, OPTIONS, down to SCREEN EDGE, right 3 then 3 more), its guide
-# frame at 0, 3 and 6, B back (the settings record written), then a new
-# game: the HUD and the pause menu at 6. B64_GAME=blood, a --game --ui
-# pack cooked from this tree; a fresh B64_SAVE_FILE on the host.
+# M8 (TexFilter; ViEdge: the whole picture sized by the VI,
+# docs/design/render.md 6.3): the SCREEN EDGE option from the options menu
+# (title, main menu, OPTIONS, down to SCREEN EDGE X, right 3 then 3 more),
+# its guide frame at 0, 3 and 6, B back (the settings record written),
+# then a new game: the HUD and the pause menu at 6; the pause menu's
+# OPTIONS over the paused game at 6, left 6 to 0 (vi-edge-still: the same
+# picture but the row's value), right 3, resumed: the HUD at 3; paused,
+# left 3, resumed: the HUD at 0. vi-edge: each picture's VI output area,
+# scales and filter for its step (test/run/viedge-checks.py).
+# B64_GAME=blood, a --game --ui pack cooked from this tree; a fresh
+# B64_SAVE_FILE on the host.
 scene m8-screenedge-menu
 start boot
 map e1m1
-ticks 180
+ticks 430
 seed 0
 game blood front
 observe pools
+observe vi-edge 0 3/0 6/0 6/0 6/0 6/0 0 3/0 0
+observe vi-edge-still edge6-opt edge0-opt
 at 10 pad 0x1000 0 0
 at 12 pad 0x0000 0 0
 at 14 pad 0x0400 0 0
@@ -57,8 +65,86 @@ at 110 pad 0x8000 0 0
 at 112 pad 0x0000 0 0
 at 170 pad 0x1000 0 0
 at 172 pad 0x0000 0 0
+at 182 pad 0x0400 0 0
+at 184 pad 0x0000 0 0
+at 186 pad 0x0400 0 0
+at 188 pad 0x0000 0 0
+at 190 pad 0x0400 0 0
+at 192 pad 0x0000 0 0
+at 194 pad 0x8000 0 0
+at 196 pad 0x0000 0 0
+at 198 pad 0x0400 0 0
+at 200 pad 0x0000 0 0
+at 202 pad 0x0400 0 0
+at 204 pad 0x0000 0 0
+at 206 pad 0x0400 0 0
+at 208 pad 0x0000 0 0
+at 210 pad 0x0400 0 0
+at 212 pad 0x0000 0 0
+at 214 pad 0x0400 0 0
+at 216 pad 0x0000 0 0
+at 218 pad 0x0400 0 0
+at 220 pad 0x0000 0 0
+at 228 pad 0x0200 0 0
+at 230 pad 0x0000 0 0
+at 232 pad 0x0200 0 0
+at 234 pad 0x0000 0 0
+at 236 pad 0x0200 0 0
+at 238 pad 0x0000 0 0
+at 240 pad 0x0200 0 0
+at 242 pad 0x0000 0 0
+at 244 pad 0x0200 0 0
+at 246 pad 0x0000 0 0
+at 248 pad 0x0200 0 0
+at 250 pad 0x0000 0 0
+at 258 pad 0x0100 0 0
+at 260 pad 0x0000 0 0
+at 262 pad 0x0100 0 0
+at 264 pad 0x0000 0 0
+at 266 pad 0x0100 0 0
+at 268 pad 0x0000 0 0
+at 270 pad 0x4000 0 0
+at 272 pad 0x0000 0 0
+at 278 pad 0x1000 0 0
+at 280 pad 0x0000 0 0
+at 316 pad 0x1000 0 0
+at 318 pad 0x0000 0 0
+at 328 pad 0x0400 0 0
+at 330 pad 0x0000 0 0
+at 332 pad 0x0400 0 0
+at 334 pad 0x0000 0 0
+at 336 pad 0x0400 0 0
+at 338 pad 0x0000 0 0
+at 340 pad 0x8000 0 0
+at 342 pad 0x0000 0 0
+at 344 pad 0x0400 0 0
+at 346 pad 0x0000 0 0
+at 348 pad 0x0400 0 0
+at 350 pad 0x0000 0 0
+at 352 pad 0x0400 0 0
+at 354 pad 0x0000 0 0
+at 356 pad 0x0400 0 0
+at 358 pad 0x0000 0 0
+at 360 pad 0x0400 0 0
+at 362 pad 0x0000 0 0
+at 364 pad 0x0400 0 0
+at 366 pad 0x0000 0 0
+at 368 pad 0x0200 0 0
+at 370 pad 0x0000 0 0
+at 372 pad 0x0200 0 0
+at 374 pad 0x0000 0 0
+at 376 pad 0x0200 0 0
+at 378 pad 0x0000 0 0
+at 380 pad 0x4000 0 0
+at 382 pad 0x0000 0 0
+at 388 pad 0x1000 0 0
+at 390 pad 0x0000 0 0
 at 50 shot edge0-menu
 at 66 shot edge3-menu
 at 82 shot edge6-menu
 at 160 shot edge6-hud
 at 176 shot edge6-pause
+at 224 shot edge6-opt
+at 254 shot edge0-opt
+at 310 shot edge3-hud
+at 420 shot edge0-hud

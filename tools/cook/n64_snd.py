@@ -398,6 +398,70 @@ def read_sfxt(sfxt):
     return head, effects, samples, lengths, loops
 
 
+# ---------------------------------------------------------------- SNDN / SFXB
+
+# The name-keyed sample directory (n64-snd.md 3.1) of a game whose effect table
+# is its own code: its sample names, every distinct sample once. A sample above
+# HALF_ABOVE Hz (the 22,050 Hz class) is low-passed and stored at half rate
+# (shift 1); any other keeps its rate.
+SNDN_HEADER = struct.Struct(">4s5I8x")   # "SNDN", version, codec, bits, S, N
+SNDN_VERSION = 1
+NAME_ROW = struct.Struct(">12sHH")     # name (upper case, zero padded), sample, 0
+NAMED_SAMPLE = struct.Struct(">IIHBBI")  # offset in SFXB, stored samples, source rate, rate shift, 0, source samples
+HALF_ABOVE = OUTPUT_RATE * 3 // 2
+
+
+def _sample_key(pcm, rate):
+    return _sha(np.ascontiguousarray(pcm, "<i2").tobytes() + struct.pack("<I", rate))
+
+
+def named(names, bits, cache=CACHE, workers=WORKERS):
+    """{NAME: (int16 PCM, rate)} -> ({5: SNDN, 6: SFXB}, report). Identical
+    (PCM, rate) pairs are one sample; names sorted."""
+    frame_bytes(bits)
+    keys, index = [], {}
+    for name in sorted(names):
+        pcm, rate = names[name]
+        need(0 < len(name.encode("ascii")) <= 12 and name == name.upper(), "sample name: upper-case 8.3", name)
+        need(0 < rate <= 0xFFFF, "sample rate", name, rate)
+        key = _sample_key(pcm, rate)
+        if key not in index:
+            index[key] = len(keys)
+            keys.append((np.asarray(pcm, np.int16), rate))
+    need(len(keys) < NONE, "too many samples for 16-bit indices")
+    shifts = [1 if rate > HALF_ABOVE else 0 for _, rate in keys]
+    with ThreadPoolExecutor(workers) as pool:
+        encoded = list(pool.map(lambda i: encode(half_rate(keys[i][0]) if shifts[i] else keys[i][0], bits, cache),
+                                range(len(keys))))
+    sfxb, rows = bytearray(), b""
+    for (pcm, rate), shift, enc in zip(keys, shifts, encoded):
+        rows += NAMED_SAMPLE.pack(len(sfxb), enc.samples, rate, shift, 0, len(pcm))
+        sfxb += enc.blob()
+    name_rows = b"".join(NAME_ROW.pack(name.encode("ascii"), index[_sample_key(*names[name])], 0)
+                         for name in sorted(names))
+    sndn = SNDN_HEADER.pack(b"SNDN", SNDN_VERSION, CODEC, bits, len(keys), len(names)) + name_rows + rows
+    sndn += bytes(pad(len(sndn)) - len(sndn))
+    sfxb = bytes(sfxb) if sfxb else bytes(16)
+    report = {"codec": CODEC, "codec_name": "B64A", "bits": bits, "frame_bytes": frame_bytes(bits),
+              "names": len(names), "samples": len(keys), "half_rate_samples": sum(shifts),
+              "totals": {"sndn": len(sndn), "sfxb": len(sfxb), "sum": len(sndn) + len(sfxb)}}
+    return {ID_SFXT: sndn, ID_SFXB: sfxb}, report
+
+
+def read_sndn(sndn):
+    """(header dict, [(name, sample)], [(offset, stored, rate, shift, source samples)])."""
+    magic, version, codec, bits, s, n = SNDN_HEADER.unpack_from(sndn)
+    need(magic == b"SNDN" and version == SNDN_VERSION, "not SNDN version 1")
+    at = SNDN_HEADER.size
+    names = [NAME_ROW.unpack_from(sndn, at + NAME_ROW.size * i) for i in range(n)]
+    at += NAME_ROW.size * n
+    samples = [NAMED_SAMPLE.unpack_from(sndn, at + NAMED_SAMPLE.size * i) for i in range(s)]
+    need(len(sndn) == pad(at + NAMED_SAMPLE.size * s), "SNDN size")
+    return {"codec": codec, "bits": bits, "samples": s, "names": n}, \
+        [(row[0].rstrip(b"\0").decode("ascii"), row[1]) for row in names], \
+        [(o, st, r, sh, src) for o, st, r, sh, _, src in samples]
+
+
 def cook(extract_dir, bits=4, cache=CACHE, workers=WORKERS):
     """-> ({5: SFXT, 6: SFXB}, report) for a data extract."""
     extract = Extract(extract_dir)

@@ -1,0 +1,134 @@
+build64 behaviour oracle: Shadow Warrior (jfsw befcdd0), headless, in the vault
+==============================================================================
+Owner: OracleSW (build64 D28). Dirty side only. Everything here stays in the vault.
+
+DO NOT MODIFY THIS TREE (~/.build64-dirty/oracle-sw/). Fixtures are produced from
+it and must stay reproducible. For your own measurements COPY it:
+
+    podman unshare cp -a ~/.build64-dirty/oracle-sw/jfsw ~/.build64-dirty/notes/<YourName>/jfsw
+
+and build/patch the copy. The pristine clone is ~/.build64-dirty/sw/jfsw (with its
+submodules jfbuild, jfmact, jfaudiolib); never build there.
+
+What is here
+------------
+  jfsw/              jfsw befcdd0 + submodules (git archives) + the oracle patch
+                     (build64 repo: test/oracle/patches/sw/*.patch), built in place
+  jfsw/sw            the binary (x86-64, SDL2, classic 8-bit software renderer only)
+  jfsw/src/oracle.c, oracle.h    the exporters (job interpreter)
+  run-job.sh         runs one job file headless
+  run/<name>/        per-run working directories (log, data links; no config carried over)
+  build.log, BUILD.txt   last build log; commit, patches, flags, compiler
+
+Build (from the build64 repo, as the login user): test/oracle/sw/build.sh
+  make sw USE_POLYMOST=0 USE_OPENGL=0 USE_ASM=0 RELEASE=1 WITHOUT_GTK=1 \
+       CFLAGS="-fomit-frame-pointer -O2 -funsigned-char"
+
+Run
+---
+  B64_SW_GAME=sw|wt|td podman unshare sh ~/.build64-dirty/oracle-sw/run-job.sh <job-file> [<run-name>]
+    sw  Shadow Warrior (SW.GRP)
+    wt  Wanton Destruction (WT.GRP; the game's Wanton level table)
+    td  Twin Dragon (SW.GRP with the add-on's loose maps, ART and sounds from dragon/,
+        which the game's file search finds before the GRP's entries)
+  Game data comes from $B64_WORK/data/sw (read-only).
+
+The job file and its outputs may live outside the vault. The run uses SDL's dummy
+video and audio drivers. The simulation only advances on `run` (one call of the
+game's domovethings() per tick, 40 ticks per second); totalclock is 3 x ticks done
+before and after every tick; the wall clock is never read.
+
+Fixed settings: sound effects, music, ambient sounds and voices off; auto-aim on,
+auto-run off, mouse aiming off; skill 2 unless `skill` says otherwise; sprite pool
+4096 (the original game's MAXSPRITES; jfbuild's own is 16384); the C library
+generator (draw and sound code only) is seeded with 1 just before the map loads.
+
+Job file: one command per line, `#` comments.
+  out <dir>                       where the following outputs go
+  skill <0..3>                    before `map`; default 2
+  spritepool <n>                  before `map`; sprite slots the engine hands out (64..16384)
+  players <n> <type>              before `map`: n players (1..8) in one process (the game's
+                                  local multiplayer), type 0 single player, 1 WangBang,
+                                  2 WangBang without respawn, 3 co-operative
+  netopts <monsters> <kill> <time> <markers> <team> <hurt> <nuke>
+                                  before `map`, with players > 1: the multiplayer menu's values
+                                  (monsters 0 = none, else skill + 1; kill limit x10; time
+                                  limit in minutes; 0/1 switches). Default 0 0 0 1 0 0 1
+  map <level>|<file>              load and start a map: level number of the game's table
+                                  (1 = $BULLET.MAP ... 23 = TANK.MAP) or a map file name
+  input <file>                    controller script of player 0 (below)
+  inputp <p> <file>               controller script of player p
+  packets <file>                  recorded packets of player 0 (below); replaces `input`
+  packetsp <p> <file>             recorded packets of player p
+  record <prefix>                 from now on write every player's packets to <prefix>-p<n>.txt
+  endrecord
+  run <n>                         advance n ticks; inputs that run out give all-zero packets
+  trace <name> / endtrace         <name>.trace: one record now and one after every tick
+  snapshot <name>                 <name>.snap: world tables, lists, tiles, generator
+  info <name>                     <name>.info: counts, bounds, settings, players, level exits
+  probe <name> <n> <seed>         <name>.<function>.probe: n recorded calls of each engine
+                                  function on the state of the moment (docs/specs/sw-sim.md 3;
+                                  the tables, lists and generator are unchanged afterwards)
+  heap <name>                     <name>.heap: bytes and blocks the game holds through its
+                                  allocation functions (at the last map command, now, peak since),
+                                  per-sprite records (USER) now and at peak, their sizes
+  pic <name> <w> <h> <x> <y> <z> <ang> <horiz> <sect>
+                                  (patch 0010) the game's 3D view from a posed camera, no 2D
+                                  layer: <name>.pix (w*h bytes, 8-bit), .rgb (256 x RGB), .pose,
+                                  .view (overlap view, mirrors, overrides the view code used).
+                                  horiz 100 = level. z: absolute, f<n> = n above the floor at
+                                  (x,y), c<n> = n below the ceiling; sect -1 = find it. Drawn 16
+                                  times over a frame cleared to 0, the last kept (the view code
+                                  uses what the previous frame drew). Drawing changes world
+                                  tables (camera turn, override surfaces): trace and snapshot first
+  picplayer <name> <w> <h>        the same from the local player's eye
+
+Sound probes (patch 0020; test/oracle/sw/audio.py, docs/specs/sw-audio.md). Without
+`sound` nothing changes: effects stay off and every fixture is reproduced.
+  sound <fx> <ambient> wall|tick  before `map`: effects and ambient sounds on (0/1). wall:
+                                  SDL's dummy output thread consumes the mix in real time;
+                                  tick: that thread is paused and the oracle mixes exactly
+                                  floor(MixRate x ticks / 40) output frames, after every tick
+  soundlog <name> / endsoundlog   <name>.sndlog, text, one event per line (tick = ticks done
+                                  before the current one, -1 = map start):
+                                    req <tick> <id> <flags>       a play request (past prediction)
+                                    play <tick> <id> <flags> <dist> <angle> <pitch> <priority> <handle>
+                                    active <tick> <file>:<line> <handle> <answer>
+                                                                  a sound-state query and its call site
+                                    end <tick> <id> <handle> <start>
+                                                                  the voice was gone after that tick's mix
+                                    probe <id> <pitch> <handle> <ticks> | loop | noname | none
+                                    teleport <tick> sprite <i> to <x> <y> <z> sector <s>
+  teleport <actor id> <dist>      after `map`: player 0 to <dist> units in front of the first
+                                  live actor with that id (its first tile), facing it
+  voiceprobe <first> <last> <max> after `map`, tick clock only: every sound table entry in the
+                                  range played alone at the listener; ticks of output until it
+                                  ends (at most <max>)
+
+Controller script (`input`): text, `count forward strafe turn aim bits` per line,
+`count` consecutive ticks. forward/strafe -80..80 (35 walk key, 70 running; strafe
+positive = left), turn = the packet's angvel (-128..127, positive = clockwise), aim =
+aimvel, bits = the packet's sync bits. The oracle turns forward/strafe into the
+packet's world-x/world-y momentum with the player's angle before the tick, exactly
+as the game's getinput() does: vel = mulscale9(fwd, sin(ang+512)) + mulscale9(str, sin(ang)),
+svel = mulscale9(fwd, sin(ang)) + mulscale9(str, sin(ang+1536)).
+
+Packet file (`packets`, `record`): text, `count vel svel angvel aimvel bits` per line:
+the game's own per-tick input packet (SW_PACKET) as it is put into the player's
+input queue. A replay of a recording gives the same trace byte for byte.
+
+Sync bits: 0-3 weapon key + 1 (1..10; 14/15 next/previous from the game's own
+keys), 4-6 inventory hot key + 1, 7 auto-aim toggle, 8 centre view, 9 pause,
+10 run lock, 11 message, 12 look up, 13 look down, 14 crawl lock, 15 fly,
+16 run, 17 shoot, 18 operate, 19 jump, 20 crawl, 21 aim up, 22 aim down,
+23 quit, 24 multi view, 25 turn 180, 26 inventory left, 27 inventory right,
+29 use inventory, 30 holster, 31 space bar (the game sets it with operate).
+
+Level exits (and a dead single player's restart) set the game's ExitLevel; the
+oracle counts and clears it, so a run stays on its map (`info`: level_exits_ignored,
+first_exit_tick). If the game itself ends the process (a failed assertion calls
+exit), the job leaves ABORTED.txt and a closed trace in `out`; a job error leaves
+FAILED.txt.
+
+Binary layouts: build64 repo, test/oracle/README.md, section "Shadow Warrior".
+Capture sets and how jobs are generated: build64 repo, test/oracle/sw/capture.py.

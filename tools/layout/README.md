@@ -77,6 +77,63 @@ from the tree you anneal, under your own `builds/<name>`:
 Then `MEASURE_PACK=.../packs/camp.pack MEASURE_REF=.../gref/camp
 tools/layout/hotld.sh TREE OUT`.
 
+Both packs must hold static lists (`--lists`, n64-pack.md 7): `hotld.sh`
+and `trace.sh` refuse one that does not (`layout.py lists PACK...`, tested
+by `tools/layout/tests.py` in `make unit`). A map with lists draws its
+static sectors from them (engine/render/bake.c) and runs little of the
+path that draws them otherwise; a frame traced without them trains the
+window on code the cart's maps do not run. The posed scenes cannot have
+lists (their packs are cooked from oracle snapshots, which `n64_pack.py`
+refuses with `--lists`), so they train the window on the unlisted path
+only; the route frames below balance them.
+
+### Route frames (`LAYOUT_ROUTES`)
+
+`route:NAME:FRAMES` (`trace.sh`; `hotld.sh` default `route-cp03:120,200
+route-cp05:1200,1270 route-e6m9:2500,2550`, weight `LAYOUT_ROUTE_WEIGHT`
+3) traces one-view play frames of `tools/layout/NAME.route` in the game
+build with `MEASURE_PACK`, from `b64_render_frame` to `b64_tiles_stats`:
+the campaign sessions of the console timing set (one render per tick,
+inside the windows its PC samples were taken in), whose frames draw
+through the lists. Each route is a build of its own (`place.c` takes up
+to 8 builds).
+The timing set's split-screen match is a split spec,
+`split-bb1x4:FRAMES` (`tools/layout/split-bb1x4.route`: rcp.py's bb1x4,
+one render per tick).
+
+### Entries the anneal keeps (`LAYOUT_KEEP`)
+
+`place.c` may drop any window entry. `LAYOUT_KEEP` (default the draw's
+material and tile-use path: `gpu.o(.text.raw_close)`, `.text.texture`,
+`.text.b64_gpu_material`, `tilecache.o(.text.b64_tile_use_info)`,
+`(.text.use)`) names entries (by a part of their hot.ld line) that are
+put in the window when it lacks them and are never dropped, only moved
+(`PLACE_KEEP`).
+
+### Weighting by the cart's samples (`LAYOUT_M64_STALL`)
+
+The model counts every I-cache miss alike, but the frames it is trained on
+are not the frames a console runs: on the M64 (D27 (2) profile, rcpprof
+PC samples, run 9f689e61) 39% of the draw's samples fell on word 0 of a
+32-byte line against 12.5% for an even spread (a fetch miss stalls the
+sample on the line's first word), about 30% of the draw, and 37% of that
+stall fell in sections the window then left out (r_bake_sector,
+corner_back, bake_gpu_draw, b64_tile_use's split part, r_view_pair).
+`m64weights.py stall MAP LOG...` turns a measurement build's samples
+(`rcp.py parse` logs, that build's linker map) into each section's stall
+in ms a frame, the mean over the logs: the word-0 samples beyond the
+mean of words 1-7, leaving out sections of one line and the loops that
+wait for the RSP, RDP or VI. With `LAYOUT_M64_STALL` naming that file,
+the i step first runs `place` at the window as it is (`PLACE_SECTIONS`:
+each section's modelled misses a frame over every traced frame), then
+`m64weights.py weights` gives each section with at least 0.005 ms of stall
+and 2 modelled misses a frame the weight (its stall / its misses) / (the
+same over all such sections), held within 0.25 to 4 (`lay/weights.txt`);
+the others keep 1. The anneal then counts a miss on a section's lines
+that many times, so it is steered toward the sections whose console stall
+the traces under-count. The stall file is of the build the samples were
+taken on; sections renamed since keep weight 1.
+
 The campaign build links with the tree's hot.ld as it is, so that hot.ld
 must already pass the size gate: when a merge has pushed the image over
 the row through the data pads (`layout.py blocks MAP pads`), first move

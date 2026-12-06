@@ -259,9 +259,9 @@ static void apply_options(void)
 {
  const b64_ui_options_t *o=&b64_ui.options;
  eng_snd_volume((int32_t)o->fx*17,(int32_t)o->music*17);
- b64_render_sharp=o->textures; b64_draw2d_edge=o->edge;
- log_printf("ui: options fx=%u music=%u layout=%u turn=%u look=%u (volume fx=%ld music=%ld of 255) textures=%u edge=%u\n",
-            o->fx,o->music,o->layout,o->turn,o->look,(long)o->fx*17,(long)o->music*17,o->textures,o->edge);
+ b64_render_sharp=o->textures;
+ log_printf("ui: options fx=%u music=%u layout=%u turn=%u look=%u (volume fx=%ld music=%ld of 255) textures=%u edge=%u,%u\n",
+            o->fx,o->music,o->layout,o->turn,o->look,(long)o->fx*17,(long)o->music*17,o->textures,o->edge_x,o->edge_y);
  log_flush();
 }
 /* The options at boot: this cart's settings record when the medium holds
@@ -341,6 +341,7 @@ void b64_front_begin(const b64_route_t *route)
  /* the connected pads (the match's defaults: the front unit, engine/ui/front_menu.c) */
  b64_ui.pads=(uint8_t)(route->pads ? route->pad_mask : b64_input_connected());
  b64_ui.net=(uint8_t)(sys_net_link ? sys_net_link() : 0);
+ b64_ui.pak=(uint8_t)(sys_display_modes ? sys_display_modes() : 1u);
  units_on();
  b64_ui.has_medium=b64_save_mount()==0;
  refresh_slots();

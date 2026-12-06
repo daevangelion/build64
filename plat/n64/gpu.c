@@ -6,10 +6,24 @@
  * triangle of the fan. No view transform or clipping runs on the RSP, and
  * not tiny3d's: its 16.16 clip space cannot hold a view from 8 to 22,000
  * map units (docs/design/render.md 6.2, measured). Texture and palette
- * loads are raw RDP records run from RDRAM between triangles (mechanism
- * ported from MIT tr64 fee7054 plat/n64/gpu.c); render modes change only
- * at pass boundaries, the filter where a point-sampled tile meets a
- * filtered one. */
+ * loads, flat colours and the 2D layer's rectangles are raw RDP commands
+ * in the same ring as the polygons (records the overlay sends on as they
+ * are), so a material costs neither a command of its own nor a switch of
+ * the RDP's buffer (the load words ported from MIT tr64 fee7054
+ * plat/n64/gpu.c); render modes change only at pass boundaries, the
+ * filter where a point-sampled tile meets a filtered one, through rdpq.
+ *
+ * Screen scale (architecture D27, Expansion Pak modes): the engine draws in
+ * 320x240 pixels whatever the screen; a frame whose surface is 640 wide
+ * (sx 1: x doubled) or 400 high (sy 1: y times 5/3, b64_gpu_rows) has the
+ * RSP project at that size (the scale bits of each batch's horizon word)
+ * and the scissors, tints, viewports and horizon here moved to it. The 2D
+ * layer's rectangles are in its own grid (b64_gpu_rows2d): 320x240, or on
+ * the 400-row screen Blood's 320x200 at two pixels a grid pixel each way.
+ * With the Pak's three frame buffers (b64_gpu_async) frame_end does not
+ * wait for the RDP: the RDP's end shows the buffer (rdpq_detach_cb), and
+ * b64_gpu_finish waits for it before the next frame and before memory
+ * the frame reads is reused. */
 #include <libdragon.h>
 #include <rspq_constants.h>
 #include <string.h>
@@ -21,14 +35,14 @@
 #include "plat/n64/heap.h"
 #include "plat/n64/gpu.h"
 #include "build_id.h"   /* B64_TEST */
-#define RECORD_BYTES 49152u
 #define MODE_MASK (B64_GPU_CUTOUT|B64_GPU_BLEND33|B64_GPU_BLEND66|B64_GPU_NO_DEPTH)
 /* The batch ring: polygon records (rsp_gpu.S) stored uncached, 8 bytes a
  * store, and queued a batch at a time. Written through the D-cache, the
  * ring took half of it from the frame's other data (measured on E1M1 pose
  * 0: the copy cost 2.7 ms and the other stages 1.8 ms more). The RSP
  * reports how far it has read (the progress word, uncached), so the CPU
- * reuses only what it has read; a batch never wraps. */
+ * reuses only what it has read; a batch never wraps. Anything sent to
+ * the RSP another way (rdpq) is preceded by flush(). */
 #define RING_BYTES 4096u
 DEFINE_RSP_UCODE(rsp_gpu);
 /* The clock read per polygon and material for poly_us and material_us:
@@ -36,17 +50,19 @@ DEFINE_RSP_UCODE(rsp_gpu);
 static inline uint32_t item_ticks(void) { return B64_TEST ? TICKS_READ() : 0u; }
 void (*b64_gpu_batch_hook)(const void *batch,uint32_t bytes,int32_t horizon_q2);
 uint32_t b64_gpu_overlay;
+int b64_gpu_async;
 extern void sys_gpu_present(surface_t *surface);
 static struct {
- uint8_t *records;
  uint8_t *ring;
  volatile uint32_t *progress;
  surface_t *surface;
  b64_gpu_counts_t count;
  b64_gpu_material_t material;
  const uint8_t *texels,*tlut8,*tlut4[16],*ramp,*edge8;
- uint32_t start,record_used,tile_word,poly_ticks,material_ticks;
+ uint32_t start,tile_word,poly_ticks,material_ticks;
  uint32_t written,batch,read;   /* ring bytes: written, queued, read by the RSP (modulo 2^32) */
+ volatile uint64_t *raw;        /* the open raw record's head (raw_open) */
+ uint32_t raw_words;            /* the words it has room for */
  int32_t horizon_q2;
  uint16_t texture_rows;
  int16_t scissor[4];   /* the RDP's scissor as last set (rdpq_attach: the whole screen) */
@@ -54,21 +70,16 @@ static struct {
   * moves the polygons (b64_gpu_viewport; one test on b64_gpu_poly's path) */
  int mode,filter,half_pixel,initialized,in_frame;
  /* b64_gpu_viewport: side' = (side >> vp_shift) + depth vp_kx / 160, up'
-  * = up >> vp_shift; the frame's own horizon; whether a viewport was set
-  * this frame (the record buffer may then be reused after a wait). */
- int vp_shift,vp_frame; int32_t vp_kx,frame_horizon_q2; uint32_t record_peak;
+  * = up >> vp_shift; the frame's own horizon. */
+ int vp_shift; int32_t vp_kx,frame_horizon_q2;
+ /* The frame's screen scale (sx, sy: 0 or 1) and a frame drawn but not
+  * yet waited for (b64_gpu_async). */
+ int sx,sy,pending;
 } gpu;
-__attribute__((noinline,cold)) static void record_full(void);
-static uint32_t *record(uint32_t bytes)
-{
- uint32_t *p;
- if(bytes>RECORD_BYTES-gpu.record_used)record_full();
- p=(uint32_t *)(void *)(gpu.records+gpu.record_used); gpu.record_used+=bytes; gpu.count.command_bytes+=bytes;
- return p;
-}
-/* One RDP record word: one 8-byte store to the uncached buffer (two 4-byte
- * stores cost two bus writes). Records are 8-byte aligned. */
-static void word(uint32_t **p,uint32_t a,uint32_t b) { *(uint64_t *)(void *)*p=(uint64_t)a<<32|b; *p+=2; }
+static volatile int shown;
+/* One RDP command word: one 8-byte store to the uncached ring (two 4-byte
+ * stores cost two bus writes). */
+static void word(volatile uint64_t **p,uint32_t a,uint32_t b) { **p=(uint64_t)a<<32|b; ++*p; }
 /* rdpq_init's transform stack (the fork's src/rdpq/rdpq_xform.c: 16
  * matrices, 640 B of .bss, set to the identity) serves only rdpq_xform_*
  * and rdpq_tex_blit's allow_xform, which this cart never calls. Linked
@@ -86,15 +97,28 @@ void b64_gpu_init(void)
   * fit the shipping image row): libdragon's RDP command validator. */
  rdpq_debug_start();
 #endif
- gpu.records=malloc_uncached(RECORD_BYTES);
  gpu.ring=malloc_uncached(RING_BYTES);
  gpu.progress=malloc_uncached(16);
- if(!gpu.records || !gpu.ring || !gpu.progress)sys_error("gpu: workspace allocation");
+ if(!gpu.ring || !gpu.progress)sys_error("gpu: workspace allocation");
  sys_heap_boot_pool_end();
  *gpu.progress=0;
  b64_gpu_overlay=rspq_overlay_register(&rsp_gpu);
  rspq_write(b64_gpu_overlay,B64_RSP_GPU_INIT,PhysicalAddr(gpu.progress));
  gpu.initialized=1;
+}
+int b64_gpu_wide(void) { return gpu.sx; }
+__attribute__((noinline)) int32_t b64_gpu_rows(int32_t v) { return gpu.sy ? (v*5+(v<0 ? -1 : 1))/3 : v; }
+int b64_gpu_rows2d(void) { return gpu.sy ? 200 : B64_HEIGHT; }
+/* Async frames (the Pak's frame buffers): the RDP's SYNC_FULL callback,
+ * in its interrupt, shows the finished buffer; b64_gpu_rsp_wait has the
+ * RDP done, the interrupt follows. */
+static void show_async(void *surface) { sys_gpu_present(surface); shown=1; }
+void b64_gpu_finish(void)
+{
+ if(!gpu.pending)return;
+ b64_gpu_rsp_wait();
+ while(!shown) { }
+ gpu.pending=0;
 }
 /* Queue the open batch. Before any other command reaches the RSP: commands
  * run in order, so materials, modes and scissors stay between the
@@ -106,7 +130,8 @@ static void flush(void)
  at=gpu.ring+(gpu.batch&(RING_BYTES-1u));
  if(b64_gpu_batch_hook)b64_gpu_batch_hook(at,bytes,gpu.horizon_q2);
  /* rdpq_write: the command writes RDP commands (rdpq.h, for blocks) */
- rdpq_write(-1,b64_gpu_overlay,B64_RSP_GPU_POLYS,PhysicalAddr(at),bytes,gpu.written,(uint32_t)(uint16_t)gpu.horizon_q2);
+ rdpq_write(-1,b64_gpu_overlay,B64_RSP_GPU_POLYS,PhysicalAddr(at),bytes,gpu.written,
+            (uint32_t)(uint16_t)gpu.horizon_q2|(uint32_t)gpu.sx<<16|(uint32_t)gpu.sy<<17);
  gpu.batch=gpu.written;
 }
 #ifdef B64_BAKE
@@ -123,7 +148,7 @@ uint32_t b64_gpu_rsp_cycles(void)
  volatile uint32_t *out=UncachedAddr(buf);
  data_cache_hit_writeback_invalidate(buf,sizeof(buf));
  out[1]=0;
- rspq_write(b64_gpu_overlay,3,PhysicalAddr(buf));
+ rspq_write(b64_gpu_overlay,B64_RSP_GPU_CLOCK,PhysicalAddr(buf));
  b64_gpu_rsp_wait();
  return out[1];
 }
@@ -166,17 +191,6 @@ void b64_gpu_rsp_wait(void)
  b64_gpu_rsp_sync(sync);
  rspq_wait();
 }
-/* The record buffer is full: fatal in a frame of one view; a frame of
- * several views waits for the RDP to finish what it holds and starts the
- * buffer again. */
-__attribute__((noinline,cold)) static void record_full(void)
-{
- if(!gpu.vp_frame)sys_error("gpu: RDP records exceed %lu bytes in one frame",(unsigned long)RECORD_BYTES);
- flush();
- b64_gpu_rsp_wait();
- if(gpu.record_used>gpu.record_peak)gpu.record_peak=gpu.record_used;
- gpu.record_used=0; ++gpu.count.record_syncs;
-}
 /* Room for a record of `bytes` at the ring's write position. */
 static volatile uint64_t *room(uint32_t bytes)
 {
@@ -194,6 +208,24 @@ static volatile uint64_t *room(uint32_t bytes)
  gpu.written+=bytes;
  return (volatile uint64_t *)(void *)(gpu.ring+at);
 }
+/* A raw record (rsp_gpu.S: vertex count 0, then RDP commands the overlay
+ * sends on as they are) with room for `words` commands, written through
+ * the pointer returned; raw_close ends it where that pointer has got to
+ * and gives the rest of the room back. At most RAW_WORDS: a record fits
+ * an empty batch. */
+#define RAW_WORDS ((B64_RSP_GPU_BATCH-8u)/8u)
+static volatile uint64_t *raw_open(uint32_t words)
+{
+ gpu.raw=room(8u+8u*words); gpu.raw_words=words;
+ return gpu.raw+1;
+}
+static void raw_close(volatile uint64_t *end)
+{
+ uint32_t words=(uint32_t)(end-(gpu.raw+1));
+ if(words>gpu.raw_words)sys_error("gpu: raw record of %lu words",(unsigned long)words);
+ *gpu.raw=(uint64_t)(words<<16)<<32;
+ gpu.written-=8u*(gpu.raw_words-words); gpu.count.command_bytes+=8u+8u*words;
+}
 /* What the combiner does with a material: */
 enum { KIND_INDEXED, KIND_FLAT, KIND_RAMP, KIND_RAMP_ALPHA, KIND_RECT };
 static int kind_of(const b64_gpu_material_t *m)
@@ -205,6 +237,7 @@ static int kind_of(const b64_gpu_material_t *m)
 /* A few times a frame (pass changes): kept out of the hot code (plat/n64/hot.ld). */
 __attribute__((noinline,cold)) static void set_mode(int mode,int kind,int filter)
 {
+ flush();
  rdpq_sync_pipe();
  rdpq_set_mode_standard();
  rdpq_mode_begin();
@@ -235,13 +268,14 @@ void b64_gpu_frame_begin(const b64_gpu_view_t *view)
 {
  unsigned r=(view->clear>>11)&31u,g=(view->clear>>6)&31u,b=(view->clear>>1)&31u;
  if(!gpu.initialized || gpu.in_frame)sys_error("gpu: frame begin");
+ b64_gpu_finish();
  gpu.surface=display_get();
+ gpu.sx=gpu.surface->width>B64_WIDTH; gpu.sy=gpu.surface->height==400;
  gpu.start=sys_time_us();
  memset(&gpu.count,0,sizeof(gpu.count)); memset(&gpu.material,0,sizeof(gpu.material));
  memset(gpu.tlut4,0,sizeof(gpu.tlut4));
- gpu.texels=gpu.tlut8=gpu.ramp=gpu.edge8=NULL; gpu.record_used=0; gpu.mode=-1; gpu.tile_word=0; gpu.half_pixel=0; gpu.in_frame=1;
- gpu.horizon_q2=gpu.frame_horizon_q2=view->horizon_q8>>6;
- gpu.vp_frame=0; gpu.record_peak=0;
+ gpu.texels=gpu.tlut8=gpu.ramp=gpu.edge8=NULL; gpu.mode=-1; gpu.tile_word=0; gpu.half_pixel=0; gpu.in_frame=1;
+ gpu.horizon_q2=gpu.frame_horizon_q2=b64_gpu_rows(view->horizon_q8>>6);
  rdpq_attach(gpu.surface,display_get_zbuf());
  gpu.scissor[0]=gpu.scissor[1]=0; gpu.scissor[2]=B64_WIDTH; gpu.scissor[3]=B64_HEIGHT;
  rdpq_set_mode_standard();
@@ -259,7 +293,7 @@ static void texture(const b64_gpu_material_t *m,int filter)
  unsigned ci8=m->format==B64_GPU_CI8,ramp=m->format==B64_GPU_I4 || m->format==B64_GPU_IA4;
  unsigned pitch=ci8 ? (m->width+7u)&~7u : (((m->width+1u)>>1)+7u)&~7u;
  unsigned bytes=pitch*m->rows,words=pitch/8u,slot=0,expect,half=filter ? 2u : 0u;
- uint32_t tile,key,format,*p,*begin;
+ uint32_t tile,key,format; volatile uint64_t *p,*begin;
  const uint8_t *edge=ci8 && filter ? m->edge : NULL;
  int load_texels=m->texels!=gpu.texels || m->rows!=gpu.texture_rows,load_tlut=0,load_ramp=0,load_edge=0,loads;
  /* A palette format keeps the upper half of TMEM for the palette. */
@@ -287,7 +321,7 @@ static void texture(const b64_gpu_material_t *m,int filter)
  expect=16u+(load_tlut ? 32u : 0u)+(load_edge ? 32u : 0u)+(load_ramp ? 16u : 0u)+(load_texels ? 40u : 0u)+16u+
         (loads>1 ? 8u*(uint32_t)(loads-1) : 0u);
  loads=0;
- p=record(expect); begin=p;
+ p=raw_open(expect/8u); begin=p;
  word(&p,0xe7000000u,0); word(&p,0xe8000000u,0);
  if(load_tlut) {
   unsigned entries=ci8 ? 256u : 16u;
@@ -344,22 +378,24 @@ static void texture(const b64_gpu_material_t *m,int filter)
   * edge texels' centres. */
  word(&p,0xf2000000u|half<<12|half,((m->width-1u)*4u+half)<<12|((m->rows-1u)*4u+half));
  gpu.tile_word=key;
- if((uint32_t)((uintptr_t)p-(uintptr_t)begin)!=expect)sys_error("gpu: texture record size");
- rdpq_exec(begin,(int)((uintptr_t)p-(uintptr_t)begin));
+ if(8u*(uint32_t)(p-begin)!=expect)sys_error("gpu: texture record size");
+ raw_close(p);
 }
 void b64_gpu_material(const b64_gpu_material_t *m)
 {
  int mode=m->flags&MODE_MASK,kind=kind_of(m),filter=kind!=KIND_FLAT && (m->flags&B64_GPU_FILTER); uint32_t began=item_ticks();
  if(!gpu.in_frame)sys_error("gpu: material outside a frame");
- flush();
  ++gpu.count.materials;
  if(gpu.mode!=(mode|kind<<8))set_mode(mode,kind,filter);
  else if(kind!=KIND_FLAT && filter!=gpu.filter) {
-  rdpq_sync_pipe(); rdpq_mode_filter(filter ? FILTER_BILINEAR : FILTER_POINT); gpu.filter=filter;
+  flush(); rdpq_sync_pipe(); rdpq_mode_filter(filter ? FILTER_BILINEAR : FILTER_POINT); gpu.filter=filter;
  }
  if(kind==KIND_FLAT) {
   unsigned r=(m->flat>>11)&31u,g=(m->flat>>6)&31u,b=(m->flat>>1)&31u;
-  rdpq_sync_pipe(); rdpq_set_prim_color(RGBA32(r<<3|r>>2,g<<3|g>>2,b<<3|b>>2,255));
+  volatile uint64_t *p=raw_open(2);
+  /* SYNC_PIPE, SET_PRIM_COLOR (no LOD terms) */
+  word(&p,0xe7000000u,0); word(&p,0xfa000000u,(uint32_t)(r<<3|r>>2)<<24|(uint32_t)(g<<3|g>>2)<<16|(uint32_t)(b<<3|b>>2)<<8|255u);
+  raw_close(p);
   gpu.ramp=NULL;   /* PRIM no longer holds a ramp end */
  } else texture(m,filter);
  /* Point sampled: s, t taken at pixel centres as the host does (point_poly). */
@@ -429,7 +465,9 @@ __attribute__((noinline,cold)) static void point_poly(const b64_gpu_vertex_t *in
  b64_gpu_vertex_t v[B64_GPU_POLY_MAX]; float x[B64_GPU_POLY_MAX],y[B64_GPU_POLY_MAX],area=0.0f,ds,dt; unsigned i,b=1;
  for(i=0;i<count;++i) {
   float inverse=1.0f/(float)(uint32_t)in[i].depth;
-  x[i]=(float)B64_GPU_FOCAL_X*(float)in[i].side*inverse; y[i]=-153.6f*(float)in[i].up*inverse;
+  /* in the screen's own pixels: half of one of them (D27 Pak modes; 153.6
+   * times 5/3 on the 400-row screen) */
+  x[i]=(float)(B64_GPU_FOCAL_X*(1+gpu.sx))*(float)in[i].side*inverse; y[i]=(gpu.sy ? -256.0f : -153.6f)*(float)in[i].up*inverse;
  }
  for(i=1;i+1u<count;++i) {
   float a=(x[i]-x[0])*(y[i+1u]-y[0])-(x[i+1u]-x[0])*(y[i]-y[0]);
@@ -460,6 +498,13 @@ __attribute__((noinline,cold)) static void point_poly(const b64_gpu_vertex_t *in
  }
  b64_gpu_poly(v,count);
 }
+/* SET_SCISSOR of [left, right) x [top, bottom) in the engine's pixels, on
+ * the screen's own rows and columns (10.2 corners; the SDK macro's checks
+ * are the callers'). */
+static void scissor(int left,int top,int right,int bottom)
+{
+ __rdpq_set_scissor((uint32_t)left<<(14+gpu.sx)|(uint32_t)b64_gpu_rows(top)<<2,(uint32_t)right<<(14+gpu.sx)|(uint32_t)b64_gpu_rows(bottom)<<2);
+}
 void b64_gpu_scissor(int left,int top,int right,int bottom)
 {
  if(!gpu.in_frame || left<0 || top<0 || right>B64_WIDTH || bottom>B64_HEIGHT || left>right || top>bottom)
@@ -468,7 +513,7 @@ void b64_gpu_scissor(int left,int top,int right,int bottom)
   * mostly the whole screen both times: nothing to send */
  if(left==gpu.scissor[0] && top==gpu.scissor[1] && right==gpu.scissor[2] && bottom==gpu.scissor[3])return;
  flush();
- rdpq_set_scissor(left,top,right,bottom);
+ scissor(left,top,right,bottom);
  gpu.scissor[0]=(int16_t)left; gpu.scissor[1]=(int16_t)top; gpu.scissor[2]=(int16_t)right; gpu.scissor[3]=(int16_t)bottom;
 }
 /* The 2D layer's mode (a pass change, out of the hot code; set_mode's
@@ -478,6 +523,7 @@ void b64_gpu_scissor(int left,int top,int right,int bottom)
  * and blend as set_mode. */
 __attribute__((noinline,cold)) static void set_rect_mode(int mode)
 {
+ flush();
  rdpq_sync_pipe();
  rdpq_set_mode_standard();
  rdpq_mode_begin();
@@ -493,38 +539,48 @@ __attribute__((noinline,cold)) static void set_rect_mode(int mode)
  rdpq_mode_end();
  gpu.mode=mode|KIND_RECT<<8; gpu.filter=0;
 }
-/* Texture rectangles as raw RDP records after the material's loads:
+/* Texture rectangles as raw RDP commands after the material's loads:
  * SET_PRIM_COLOR where the colour changes (no pipe sync needed), then
- * TEXTURE_RECTANGLE (10.2 corners, tile 0, s10.5 start, s5.10 steps).
+ * TEXTURE_RECTANGLE (10.2 corners, tile 0, s10.5 start, s5.10 steps; on a
+ * 640-wide screen x doubled, on the 400-row one y: the corners doubled and
+ * the steps halved, and the start a quarter grid pixel's step back (s -
+ * dsdx/128), so that a grid pixel's two screen pixels sample a quarter
+ * step either side of its own sample and take its texel; from s itself
+ * the second would sample half a step on, the next texel from draw2d's
+ * pixel-centre starts, and every picture would show one screen pixel
+ * left and up of its grid. The rectangles are in the 2D grid,
+ * b64_gpu_rows2d), RECT_RUN rectangles a record.
  * The loads are b64_gpu_material's, told that its mode is set (the rect
  * mode is restored after it): texture() keeps its one caller, so the
  * render window's code is laid out as without rectangles. */
+#define RECT_RUN (RAW_WORDS/3u)
 void b64_gpu_rects(const b64_gpu_material_t *m,const b64_gpu_rect_t *r,unsigned count)
 {
- int mode=(m->flags&MODE_MASK)|B64_GPU_NO_DEPTH; uint32_t *p,*begin,colour=0,used,began; unsigned i;
+ int mode=(m->flags&MODE_MASK)|B64_GPU_NO_DEPTH; volatile uint64_t *p=NULL; uint32_t colour=0,began; unsigned i;
  if(!gpu.in_frame || !m->texels || (m->format!=B64_GPU_CI8 && m->format!=B64_GPU_CI4) ||
     (m->flags&(B64_GPU_WRAP_S|B64_GPU_WRAP_T|B64_GPU_FILTER|B64_GPU_DECAL)))
   sys_error("gpu: rectangles of format %u flags %u",m->format,m->flags);
  if(!count)return;
- flush();   /* polygons queued so far draw in their own mode */
  if(gpu.mode!=(mode|KIND_RECT<<8))set_rect_mode(mode);
  gpu.mode=(m->flags&MODE_MASK)|KIND_INDEXED<<8;
  b64_gpu_material(m);
  gpu.mode=mode|KIND_RECT<<8;
  gpu.ramp=NULL;   /* PRIM no longer holds a ramp end */
  began=item_ticks();
- p=record(24u*count); begin=p;
  for(i=0;i<count;++i,++r) {
   uint32_t c=(uint32_t)r->r<<24|(uint32_t)r->g<<16|(uint32_t)r->b<<8|255u;
-  if(r->x0<0 || r->y0<0 || r->x1>B64_WIDTH || r->y1>B64_HEIGHT || r->x0>=r->x1 || r->y0>=r->y1)
+  if(r->x0<0 || r->y0<0 || r->x1>B64_WIDTH || r->y1>b64_gpu_rows2d() || r->x0>=r->x1 || r->y0>=r->y1)
    sys_error("gpu: rectangle %d %d %d %d",r->x0,r->y0,r->x1,r->y1);
+  if(!(i%RECT_RUN)) {
+   if(p)raw_close(p);
+   p=raw_open(3u*(count-i<RECT_RUN ? count-i : RECT_RUN));
+  }
   if(!i || c!=colour) { word(&p,0xfa000000u,c); colour=c; }
-  word(&p,0xe4000000u|(uint32_t)r->x1<<14|(uint32_t)r->y1<<2,(uint32_t)r->x0<<14|(uint32_t)r->y0<<2);
-  word(&p,(uint32_t)(uint16_t)r->s<<16|(uint16_t)r->t,(uint32_t)(uint16_t)r->dsdx<<16|(uint16_t)r->dtdy);
+  word(&p,0xe4000000u|(uint32_t)r->x1<<(14+gpu.sx)|(uint32_t)r->y1<<(2+gpu.sy),(uint32_t)r->x0<<(14+gpu.sx)|(uint32_t)r->y0<<(2+gpu.sy));
+  word(&p,(uint32_t)(uint16_t)(r->s-(gpu.sx ? r->dsdx>>7 : 0))<<16|(uint16_t)(r->t-(gpu.sy ? r->dtdy>>7 : 0)),
+       (uint32_t)(uint16_t)(r->dsdx>>gpu.sx)<<16|(uint16_t)(r->dtdy>>gpu.sy));
  }
- used=(uint32_t)((uintptr_t)p-(uintptr_t)begin);
- gpu.record_used-=24u*count-used; gpu.count.command_bytes-=24u*count-used;
- rdpq_exec(begin,(int)used);
+ raw_close(p);
  gpu.material_ticks+=item_ticks()-began;
 }
 void b64_gpu_clear_depth(void)
@@ -540,10 +596,9 @@ __attribute__((noinline,cold)) void b64_gpu_viewport(int x0,int y0,int shift,int
 {
  if(!gpu.in_frame || shift>1 || x0<0 || y0<0 || x0>=B64_WIDTH || y0>=B64_HEIGHT)sys_error("gpu: viewport %d %d %d",x0,y0,shift);
  flush();
- gpu.vp_frame=1;
  if(shift<0) { gpu.in_frame=1; gpu.horizon_q2=gpu.frame_horizon_q2; return; }
  gpu.in_frame=2; gpu.vp_shift=shift; gpu.vp_kx=x0+(160>>shift)-160;
- gpu.horizon_q2=y0*4+((horizon_q8>>6)>>shift);
+ gpu.horizon_q2=b64_gpu_rows(y0*4+((horizon_q8>>6)>>shift));
 }
 /* A few times a frame at most (the screen tints): out of the hot code. The
  * combiner gives PRIM's colour and alpha, the blender mixes them over the
@@ -556,7 +611,7 @@ __attribute__((noinline,cold)) void b64_gpu_tint(const uint8_t rgba[4],int left,
  if(!rgba[3])return;
  flush();
  rdpq_sync_pipe();
- rdpq_set_scissor(0,0,B64_WIDTH,B64_HEIGHT);
+ scissor(0,0,B64_WIDTH,B64_HEIGHT);
  gpu.scissor[0]=gpu.scissor[1]=0; gpu.scissor[2]=B64_WIDTH; gpu.scissor[3]=B64_HEIGHT;
  rdpq_set_mode_standard();
  rdpq_mode_begin();
@@ -565,7 +620,7 @@ __attribute__((noinline,cold)) void b64_gpu_tint(const uint8_t rgba[4],int left,
  rdpq_mode_dithering(DITHER_SQUARE_NONE);
  rdpq_mode_end();
  rdpq_set_prim_color(RGBA32(rgba[0],rgba[1],rgba[2],rgba[3]));
- rdpq_fill_rectangle(left,top,right,bottom);
+ rdpq_fill_rectangle(left<<gpu.sx,b64_gpu_rows(top),right<<gpu.sx,b64_gpu_rows(bottom));
  gpu.mode=-1; gpu.ramp=NULL;   /* PRIM no longer holds a ramp end */
  ++gpu.count.tints; gpu.count.command_bytes+=32u;
 }
@@ -574,19 +629,21 @@ void b64_gpu_frame_end(b64_gpu_counts_t *out)
  if(!gpu.in_frame)sys_error("gpu: frame end without begin");
  flush();
  if(b64_gpu_batch_hook)b64_gpu_batch_hook(NULL,0,gpu.horizon_q2);
- rdpq_detach();
  gpu.count.poly_us=(uint32_t)TICKS_TO_US((uint64_t)gpu.poly_ticks);
  gpu.count.material_us=(uint32_t)TICKS_TO_US((uint64_t)gpu.material_ticks);
  gpu.poly_ticks=gpu.material_ticks=0;
+ /* The Pak's buffers: the RDP's end shows this one (show_async); the next
+  * frame or b64_gpu_finish waits for it, and done_us is the submission's
+  * end. */
+ if(b64_gpu_async) { shown=0; gpu.pending=1; rdpq_detach_cb(show_async,gpu.surface); rspq_flush(); }
+ else rdpq_detach();
  gpu.count.submit_us=sys_time_us()-gpu.start;
- b64_gpu_rsp_wait();
+ if(!b64_gpu_async)b64_gpu_rsp_wait();
  gpu.count.done_us=sys_time_us()-gpu.start;
- if(gpu.record_used>gpu.record_peak)gpu.record_peak=gpu.record_used;
- gpu.count.record_bytes=gpu.record_peak; gpu.vp_frame=0;
  gpu.in_frame=0;
- sys_gpu_present(gpu.surface);
+ if(!b64_gpu_async)sys_gpu_present(gpu.surface);
  if(out)*out=gpu.count;
 }
-/* 1 between b64_gpu_frame_begin and b64_gpu_frame_end; after frame_end the
- * RDP has finished the frame (rspq_wait), so its texels may be reused. */
+/* 1 between b64_gpu_frame_begin and b64_gpu_frame_end (b64_gpu_finish: the
+ * RDP done with the frame). */
 int b64_gpu_in_frame(void) { return gpu.in_frame; }

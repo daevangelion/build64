@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# tools/layout: the console timing set's cp05 campaign session (README "Route frames"),
+# one render per tick, for the window anneal's route: traces.
+scene route-cp05
+start boot
+map cp05
+ticks 1272
+seed 0
+game blood play input input/camp-cp05.txt
+session 4 god give1800 noexit
+render every-tick
+hash every 0
+observe pools

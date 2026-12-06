@@ -79,10 +79,11 @@ def decode_tracks(ogg, rate, workers):
         return dict(zip(ogg, pool.map(lambda t: track_pcm(ogg[t], rate), ogg)))
 
 
-def build(pcms, bits, rate, cache=n64_snd.CACHE, workers=n64_snd.WORKERS):
-    """{track: int16 PCM at rate} -> ({7: MUSD, 8: MUSB}, report, {track: Encoded})."""
+def build(pcms, bits, rate, cache=n64_snd.CACHE, workers=n64_snd.WORKERS, valid=TRACKS):
+    """{track: int16 PCM at rate} -> ({7: MUSD, 8: MUSB}, report, {track: Encoded});
+    `valid`: the CD track numbers the game has (Blood's TRACKS by default)."""
     tracks = sorted(pcms)
-    need(tracks and all(t in TRACKS for t in tracks), "tracks must be CD tracks 2..9", tracks)
+    need(tracks and all(t in valid for t in tracks), f"tracks must be CD tracks {min(valid)}..{max(valid)}", tracks)
     need(0 < rate <= 48000, "music rate", rate)
     fb = n64_snd.frame_bytes(bits)
     need(PIECE % fb == 0 and PIECE % 16 == 0, "piece is not whole frames")

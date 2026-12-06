@@ -243,10 +243,10 @@
  * small (each pad costs up to 8 KiB of the image row, which the game
  * build fills): re-choose them when the image layout moves. */
 .sdata : {
-  . = ALIGN(ABSOLUTE(.) + 0x16a8, 0x2000) - 0x16a8 - ABSOLUTE(.);
+  . = ALIGN(ABSOLUTE(.) + 0x1198, 0x2000) - 0x1198 - ABSOLUTE(.);
 }
 .bss : {
-  . = ALIGN(ABSOLUTE(.) + 0x7e0, 0x2000) - 0x7e0 - ABSOLUTE(.);
+  . = ALIGN(ABSOLUTE(.) + 0x650, 0x2000) - 0x650 - ABSOLUTE(.);
   *engine/render/geom.o(.bss.tail)
   . = ALIGN(16);
   *engine/render/sprites.o(.bss.ahead)

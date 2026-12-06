@@ -39,6 +39,7 @@ enum {
  /* the server browser (docs/specs/net-master.md 3) */
  S_BROWSER, S_REFRESH, S_SEARCHING, S_NO_SERVERS, S_NO_REPLY, S_OTHER_VERSION, S_PC_ONLY, S_MS, S_COUNT
 };
+/* front_text's alignment. */
 enum { FRONT_LEFT, FRONT_CENTRE, FRONT_RIGHT };
 /* Fatal (sys_error) unless b64_ui.section is a whole B64U section of this
  * version holding every id above. Every other call assumes it passed. */

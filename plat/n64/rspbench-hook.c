@@ -58,6 +58,7 @@ static void hook(const void *batch,uint32_t bytes,int32_t horizon_q2)
   if(rspbench_frame!=RSPBENCH_FRAME)return;
   while(at+8u<=bytes) {
    uint32_t n=(uint32_t)p[at+3];
+   if(!n) { at+=8u+8u*(uint32_t)p[at+1]; continue; }   /* RDP commands (rsp_gpu.S raw record) */
    if(n<3u || n>16u)break;
    rspbench_today_px+=rspbench_view_area((const b64_gpu_vertex_t *)(const void *)(p+at+8u),(int)n); ++rspbench_today_polys; rspbench_today_verts+=n;
    at+=(8u+20u*n+7u)&~7u;

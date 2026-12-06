@@ -42,12 +42,18 @@ BELOW_TEXT = (slice(14, 43), slice(0, 160))
 
 
 def ppm(path):
+    """The picture in the engine's 320x240 pixels: an Expansion Pak screen
+    (640x240 or 640x400; architecture D27) sampled at the screen pixel each
+    engine pixel's top left falls in."""
     data = pathlib.Path(path).read_bytes()
     parts = data.split(maxsplit=4)
     if parts[0] != b"P6":
         raise ValueError(f"{path}: not a P6 picture")
     w, h = int(parts[1]), int(parts[2])
-    return np.frombuffer(parts[4][:w * h * 3], np.uint8).reshape(h, w, 3).astype(np.float64)
+    if (w, h) not in ((320, 240), (640, 240), (640, 400)):
+        raise ValueError(f"{path}: a {w}x{h} picture")
+    picture = np.frombuffer(parts[4][:w * h * 3], np.uint8).reshape(h, w, 3)
+    return picture[np.arange(240) * h // 240][:, np.arange(320) * w // 320].astype(np.float64)
 
 
 def judge(pictures, shots):

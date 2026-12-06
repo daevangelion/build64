@@ -604,7 +604,7 @@ __attribute__((noinline)) static unsigned ask(const rsurf_t *s)
    if(!warming) {
     uint32_t key=((uint32_t)s->picnum<<9|(uint32_t)s->tile.version<<8|piece)+1u;
     uint32_t *a=&asked[((uint32_t)s->picnum*5u+piece)&(ASKED-1u)];
-    if((*a&0x7fffffffu)!=key)*a=key|(b64_tile_use(s->picnum,s->tile.version,piece,s->pal,NULL) ? 0u : 0x80000000u);
+    if((*a&0x7fffffffu)!=key)*a=key|(b64_tile_use_info(s->picnum,&s->tile,piece,s->pal,NULL) ? 0u : 0x80000000u);
     missing|=*a>>31;
    } else if(first==256u)(void)b64_tile_preload(s->picnum);
    if(first==256u)first=piece;

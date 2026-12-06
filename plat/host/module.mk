@@ -7,4 +7,7 @@ COMMON += $(if $(filter 1,$(B64_RACECHECK)),-DB64_RACECHECK=1)
 # textured triangle hands the RDP on the cart, modelled and checked
 # (plat/host/gpu.c, `tc-bad:` and `tc-total:` log lines; test/run/tc-check.py).
 COMMON += $(if $(filter 1,$(B64_TCCHECK)),-DB64_TCCHECK=1)
+# B64_TCSCALE=0|1|2 (with B64_TCCHECK): the cart's screen modelled at
+# 320x240, 640x240 or 640x400 (architecture D27, the Expansion Pak modes).
+COMMON += $(if $(filter 1 2,$(B64_TCSCALE)),-DB64_TCSCALE=$(B64_TCSCALE))
 B64_HOST_SOURCES += plat/host/gpu.c

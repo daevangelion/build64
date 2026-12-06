@@ -10,6 +10,10 @@ SwCook's questions of 2026-12-05. Tags as in `docs/PROVENANCE.md` 6.
 - The map files carry no sky or visibility fields. At every map start the
   game sets: sky tiles per panorama `1 << 0` (one tile), every sky tile offset
   0, sky type 1, sky vertical offset 0, sky vertical scale 8192 [static].
+  A map's sky marker then sets the tiles per panorama to `1 << lotag`
+  [oracle pic/*/poses.txt]: `lotag` 1 in most maps, 2 in a few [data].
+  Values per map: `sw-cook.md` 7; the sky picture: `sw-view.md` 6
+  (SpecSwView, 2026-12-05).
 - **Visibility** comes from the map: if sector 0's `extra` field is not -1,
   the map's visibility is that value and sector 0's `extra` is then set to 0
   for play; otherwise the visibility is 512, the engine's default [static].
@@ -51,13 +55,22 @@ shade, 0, 31) at all 16].
 
 ## 4. Irregular walls
 
-`$YAMATO` wall 862 (unreferenced, a duplicate of 863), WT `$BATH` wall 108
-(`nextwall` 1511) and WT `$AUTO` wall 426 (`nextwall` 447) are cooked as they
-are, without repair. The original engine plays these maps with them [data
-for the defects; static for the tolerance]. The engine must tolerate a wall
-that no other wall points to, and a `nextwall` whose end points are not the
-reverse of the wall's. The cook lists these three by map and wall in its
-report and adds a test that they survive the cook unchanged.
+These are cooked as they are, without repair [data for the defects; static
+for the tolerance]:
+
+- `$YAMATO` wall 862 (both GRPs): no wall points to it, and it duplicates 863.
+- WT `$AUTO` wall 426: `nextwall` 447.
+- WT `$BATH` walls 108-115 and 118-123: the loop of sector 14, whose
+  `nextwall`s point into walls 1504-1517 (`nextsector` 223). Measured by
+  SwCook (2026-12-05); the first version of this spec named only wall 108.
+
+The original engine plays these maps with them. The engine must therefore
+tolerate a wall that no other wall points to, and a `nextwall` whose end
+points are not the reverse of the wall's. The cook lists these walls by map
+and wall in its report and has a test that they survive the cook unchanged.
+
+**A `pal` with no table** (maps use `pal` 12, which the game never builds)
+draws as `pal` 0 [static]. The cook judges such tiles under `pal` 0.
 
 ## 5. Sounds
 
@@ -72,14 +85,16 @@ name.
 
 | Game | Level table | Files |
 |---|---|---|
-| Shadow Warrior | 22 levels: `$BULLET $DOZER $SHRINE $WOODS` (shareware episode), `$WHIRL $TANK $BOAT $GARDEN $OUTPOST $HIDTEMP $PLAX1 $BATH $AIRPORT $REFINER $NEWMINE $SUBBASE $ROCK $YAMATO $SEABASE $VOLCANO $SHORE $AUTO`; multiplayer: `TANK $DMWOODS $DMSHRIN $RUSH` (deathmatch), `SHOTGUN $DMDROP` (capture the flag) | all 28 maps of `SW.GRP` [static] |
-| Twin Dragon | the same level slots; its 16 maps in `dragon/` replace the same-named SW maps | SW's 28 with those 16 replaced; cart 1 carries both versions |
-| Wanton Destruction | the same file names, from `WT.GRP` | 28 table maps, plus `WDCTF WDDM01 WDDM02 WDDM03`, which the table does not name; carry them as user maps (all 32 on cart 2) |
+| Shadow Warrior | 22 levels: `$BULLET $DOZER $SHRINE $WOODS` (shareware episode), `$WHIRL $TANK $BOAT $GARDEN $OUTPOST $HIDTEMP $PLAX1 $BATH $AIRPORT $REFINER $NEWMINE $SUBBASE $ROCK $YAMATO $SEABASE $VOLCANO $SHORE $AUTO`; multiplayer: `TANK $DMWOODS $DMSHRIN $RUSH` (deathmatch), `SHOTGUN $DMDROP` (capture the flag) | Shadow Warrior cart: all 28 maps of `SW.GRP` [static] |
+| Twin Dragon | the same 28 level slots; its 16 maps in `dragon/` replace the same-named SW maps, and the other 12 slots play SW's own maps (the reference runs Twin Dragon as SW with the add-on's files first [oracle `tdwhirl` manifest]) | Twin Dragon cart: all 28 slots, its 16 maps plus SW's 12 it does not replace (D28, three carts) |
+| Wanton Destruction | the same file names, from `WT.GRP` | Wanton Destruction cart: the 28 table maps, plus `WDCTF WDDM01 WDDM02 WDDM03`, which the table does not name, carried as user maps (32 in all) |
 
 The table also names `TITLE.MAP`, which neither GRP holds. The game's title
 screen works without it.
 
 ## 7. Music
+
+When music starts, stops and changes: `sw-audio.md` 6.
 
 The CD track for each level slot is [static]:
 

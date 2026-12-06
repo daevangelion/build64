@@ -1,0 +1,304 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle exporters for JFShadowWarrior befcdd01afe5151cac2f1dabf0a7256c42537284:
+pictures (SpecSwView). Adds the job commands `pic` and `picplayer` (src/oracle_view.c,
+included by src/oracle.c): the game's 3D view (drawscreen without the 2D layer) drawn
+from a posed camera or the player's eye, written as the 8-bit frame buffer, the palette,
+the pose and what the game's view code computed (overlap view, mirrors, overrides).
+draw.c: OverlapDraw made visible to the exporter. Applied in the vault by
+test/oracle/sw/build.sh (patch -p1) after 0001-0009. The added file is build64's own
+work under GPL-2.0-only; the context lines are jfsw's (GPL-2.0, see its GPL.TXT).
+
+--- a/src/oracle.c
++++ b/src/oracle.c
+@@ -866,6 +866,8 @@
+ static void NeedMap(const char *cmd) { if (!gMapLoaded) OFAIL("%s before map", cmd); }
+ static void NoMap(const char *cmd) { if (gMapLoaded) OFAIL("%s after map", cmd); }
+ 
++#include "oracle_view.c"
++
+ // A failed game assertion or fatal error ends the process with exit() from
+ // inside the game; leave a marker so the driver does not take the job as done.
+ static void OracleAtExit(void)
+@@ -1011,6 +1013,9 @@
+             DoShadeRow(nm, color, shades, n);
+         }
+         else
++        if (ViewCommand(cmd, &s))
++            ;
++        else
+             OFAIL("job line %d: unknown command %s", lineno, cmd);
+     }
+     fclose(f);
+--- a/src/draw.c
++++ b/src/draw.c
+@@ -54,7 +54,7 @@
+ #include "interp.h"
+ #include "sector.h"
+ 
+-static int OverlapDraw = FALSE;
++int OverlapDraw = FALSE;  // build64 oracle: read by oracle_view.c
+ extern BOOL QuitFlag, LocationInfo, ConPanel, SpriteInfo, PauseKeySet;
+ extern BOOL Voxel;
+ extern char tempbuf[];
+--- /dev/null
++++ b/src/oracle_view.c
+@@ -0,0 +1,258 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle exporters for JFShadowWarrior (not part of jfsw):
++// pictures. Included by oracle.c (it uses that file's output helpers).
++// Applied in the vault by build64's test/oracle/sw/build.sh.
++//
++// pic <name> <w> <h> <x> <y> <z> <ang> <horiz> <sect>
++// picplayer <name> <w> <h>
++//   The 3D view as the game's drawscreen draws it, without the 2D layer
++//   (weapon, status bar, messages, crosshair, compass): sector-group view
++//   through floor and ceiling openings, mirrors and cameras, surface
++//   overrides, sprites. Written: <name>.pix (w*h bytes, the 8-bit frame
++//   buffer), <name>.rgb (256 x RGB, the palette shown), <name>.pose and
++//   <name>.view (what the game's view code computed for the last pass).
++//   z: absolute, or f<n> = n above the floor at (x,y), c<n> = n below the
++//   ceiling; sect -1 = found from the position.
++//   The view code uses what the previous frame drew (openings and mirrors
++//   are drawn when their tile was seen in the previous frame; cameras are
++//   redrawn every 16th frame), so every picture is drawn in 16 passes over
++//   a frame cleared to colour 0 and the last one is written. Drawing
++//   changes the world tables (camera turning, a surface override clears
++//   the parallax bit of its surface): take traces and snapshots first, or
++//   use separate jobs.
++
++#include "jsector.h"
++
++extern int OverlapDraw;  // draw.c (made non-static by this patch)
++VOID PreDraw(VOID);
++VOID PostDraw(VOID);
++void FAF_DrawRooms(int x, int y, int z, short ang, int horiz, short sectnum);
++BOOL PicInView(short tile_num, BOOL reset);
++short ViewSectorInScene(short cursectnum, short type, short level);
++BOOL FindCeilingView(short match, LONGp x, LONGp y, LONG z, SHORTp sectnum);
++BOOL FindFloorView(short match, LONGp x, LONGp y, LONG z, SHORTp sectnum);
++extern short mirrorcnt;
++extern BOOL MirrorMoveSkip16;
++
++#define OV_ZMAX 400
++typedef struct
++{
++    LONG zval[OV_ZMAX];
++    SHORT sectnum[OV_ZMAX];
++    SHORT pic[OV_ZMAX];
++    SHORT zcount;
++    SHORT slope[OV_ZMAX];
++} OV_SAVE;  // rooms.c's SAVE, field for field
++extern OV_SAVE save;
++
++#define OV_PASSES 16
++
++typedef struct { int x, y, z, ang, horiz, sect; } OVPOSE;
++
++static void OvSetMode(int w, int h)
++{
++    if (xdim != w || ydim != h)
++    {
++        if (setgamemode(0, w, h, 8) < 0 || xdim != w || ydim != h)
++            OFAIL("pic: video mode %dx%d not available (got %dx%d)", w, h, xdim, ydim);
++    }
++    setview(0, 0, xdim - 1, ydim - 1);
++}
++
++static void OvClear(void)
++{
++    int y;
++    for (y = 0; y < ydim; y++) memset((uint8_t *)frameplace + ylookup[y], 0, xdim);
++}
++
++// The overlap view the game would draw from this camera, computed with the
++// game's own functions on the live tables and undone as the game undoes it.
++static void OvOverlapInfo(FILE *f, const OVPOSE *c)
++{
++    int side, i;
++    for (side = 0; side < 2; side++)
++    {
++        unsigned char bit = gotpic[FAF_MIRROR_PIC >> 3] & (1 << (FAF_MIRROR_PIC & 7));
++        short match = ViewSectorInScene(c->sect, side ? VIEW_THRU_FLOOR : VIEW_THRU_CEILING,
++                                        side ? VIEW_LEVEL2 : VIEW_LEVEL1);
++        gotpic[FAF_MIRROR_PIC >> 3] |= bit;  // ViewSectorInScene resets it; keep the frame's state
++        if (match == -1) continue;
++        {
++            LONG tx = c->x, ty = c->y;
++            SHORT ts = c->sect;
++            BOOL ok;
++            save.zcount = 0;
++            ok = side ? FindFloorView(match, &tx, &ty, c->z, &ts) : FindCeilingView(match, &tx, &ty, c->z, &ts);
++            fprintf(f, "overlap side %s match %d found %d camera %d %d %d sect %d moved %d\n",
++                side ? "floor" : "ceiling", match, ok, tx, ty, c->z, ts, save.zcount);
++            for (i = 0; i < save.zcount; i++)
++            {
++                SECTORp s = &sector[save.sectnum[i]];
++                fprintf(f, "moved %d %s %d -> %d pic %d -> %d heinum %d -> %d\n", save.sectnum[i],
++                    side ? "ceiling" : "floor", save.zval[i], side ? s->ceilingz : s->floorz, save.pic[i],
++                    side ? s->ceilingpicnum : s->floorpicnum, save.slope[i], side ? s->ceilingheinum : s->floorheinum);
++                if (side)
++                {
++                    s->ceilingz = save.zval[i]; s->ceilingpicnum = save.pic[i]; s->ceilingheinum = save.slope[i];
++                }
++                else
++                {
++                    s->floorz = save.zval[i]; s->floorpicnum = save.pic[i]; s->floorheinum = save.slope[i];
++                }
++            }
++            save.zcount = 0;
++        }
++        return;  // the game draws at most one: the ceiling view first
++    }
++    fprintf(f, "overlap none opening_seen_last_frame %d\n",
++        (gotpic[FAF_MIRROR_PIC >> 3] >> (FAF_MIRROR_PIC & 7)) & 1);
++}
++
++static void OvMirrorInfo(FILE *f)
++{
++    int cnt;
++    fprintf(f, "mirrors %d\n", mirrorcnt);
++    for (cnt = 0; cnt < mirrorcnt; cnt++)
++    {
++        MIRRORTYPE *m = &mirror[cnt];
++        int seen = TEST_GOTPIC(cnt + MIRRORLABEL) != 0;
++        int camseen = m->campic >= 0 && TEST_GOTPIC(m->campic) != 0;
++        fprintf(f, "mirror %d wall %d sector_behind %d magic %d camera %d camsprite %d campic %d seen %d camseen %d",
++            cnt, m->mirrorwall, m->mirrorsector, m->ismagic, m->camera, m->camsprite, m->campic, seen, camseen);
++        if (m->camera >= 0)
++        {
++            SPRITEp sp = &sprite[m->camera];
++            fprintf(f, " cam_xyz %d %d %d cam_sect %d cam_ang %d cam_tag5 %d tv %d", sp->x, sp->y, sp->z, sp->sectnum,
++                sp->ang, SP_TAG5(sp), TEST_BOOL1(sp) ? 1 : 0);
++        }
++        fprintf(f, "\n");
++    }
++}
++
++static void OvOverrideInfo(FILE *f)
++{
++    short i, nexti;
++    TRAVERSE_SPRITE_STAT(headspritestat[STAT_CEILING_FLOOR_PIC_OVERRIDE], i, nexti)
++    {
++        SPRITEp sp = &sprite[i];
++        int s = sp->sectnum;
++        fprintf(f, "override sprite %d sector %d %s pic %d orbits %d now_pic %d now_stat %d\n", i, s,
++            SP_TAG3(sp) == 0 ? "ceiling" : SP_TAG3(sp) == 1 ? "floor" : "none", SP_TAG2(sp), SP_TAG6(sp) & 0xffff,
++            SP_TAG3(sp) == 0 ? sector[s].ceilingpicnum : sector[s].floorpicnum,
++            (SP_TAG3(sp) == 0 ? sector[s].ceilingstat : sector[s].floorstat) & 0xffff);
++    }
++}
++
++static void OvDraw(const OVPOSE *c)
++{
++    // drawscreen's 3D part with the frame at the end of the tick (smoothratio
++    // 65536: interpolated sector and sprite positions are the current ones)
++    smoothratio = 65536;
++    PreDraw();
++    OverlapDraw = TRUE;
++    DrawOverlapRoom(c->x, c->y, c->z, c->ang, c->horiz, c->sect);
++    OverlapDraw = FALSE;
++    JS_DrawMirrors(Player + screenpeek, c->x, c->y, c->z, c->ang, c->horiz);
++    FAF_DrawRooms(c->x, c->y, c->z, c->ang, c->horiz, c->sect);
++    PicInView(FAF_MIRROR_PIC, FALSE);
++    analyzesprites(c->x, c->y, c->z, FALSE);
++    post_analyzesprites();
++    drawmasks();
++    PostDraw();
++}
++
++static void DoViewPic(const char *name, int w, int h, const OVPOSE *c, const OVPOSE *req)
++{
++    int pass, y, i;
++    FILE *f;
++    OvSetMode(w, h);
++    for (pass = 0; pass < OV_PASSES; pass++)
++    {
++        if (pass == OV_PASSES - 1)
++        {
++            f = OpenOut(name, ".view", "w");
++            fprintf(f, "tick %d\ntotalclock %d\nmirrormoveskip16_before %d\nmoveskip4 %d\nmoveskip2 %d\n", gTick,
++                totalclock, MirrorMoveSkip16, MoveSkip4, MoveSkip2);
++            OvOverlapInfo(f, c);
++            OvMirrorInfo(f);
++            OvOverrideInfo(f);
++            fclose(f);
++        }
++        OvClear();
++        OvDraw(c);
++    }
++
++    f = OpenOut(name, ".pix", "wb");
++    for (y = 0; y < ydim; y++) fwrite((const uint8_t *)frameplace + ylookup[y], 1, xdim, f);
++    fclose(f);
++
++    f = OpenOut(name, ".rgb", "wb");
++    for (i = 0; i < 256; i++) { W8(f, curpalette[i].r); W8(f, curpalette[i].g); W8(f, curpalette[i].b); }
++    fclose(f);
++
++    f = OpenOut(name, ".pose", "w");
++    fprintf(f, "tick %d\nwidth %d\nheight %d\n", gTick, xdim, ydim);
++    fprintf(f, "x %d\ny %d\nz %d\nang %d\nhoriz %d\nsect %d\n", c->x, c->y, c->z, c->ang, c->horiz, c->sect);
++    fprintf(f, "req_x %d\nreq_y %d\nreq_z %d\nreq_ang %d\nreq_horiz %d\nreq_sect %d\n", req->x, req->y, req->z,
++        req->ang, req->horiz, req->sect);
++    fprintf(f, "viewingrange %d\nyxaspect %d\nvisibility %d\nparallaxyscale %d\nparallaxtype %d\npskybits %d\n",
++        viewingrange, yxaspect, visibility, parallaxyscale, parallaxtype, pskybits);
++    fclose(f);
++}
++
++// 1 when `cmd` is a picture command (handled), 0 otherwise.
++static int ViewCommand(const char *cmd, char **s)
++{
++    OVPOSE c, req;
++    const char *nm;
++    int w, h;
++    if (strcmp(cmd, "pic") && strcmp(cmd, "picplayer")) return 0;
++    NeedMap(cmd);
++    nm = NeedStr(s, cmd);
++    w = NeedInt(s, cmd);
++    h = NeedInt(s, cmd);
++    if (!strcmp(cmd, "pic"))
++    {
++        const char *zs;
++        int zrel;
++        c.x = NeedInt(s, cmd);
++        c.y = NeedInt(s, cmd);
++        zs = NeedStr(s, cmd);
++        c.ang = NeedInt(s, cmd) & 2047;
++        c.horiz = NeedInt(s, cmd);
++        c.sect = NeedInt(s, cmd);
++        zrel = zs[0] == 'f' || zs[0] == 'c';
++        c.z = atoi(zs + zrel);
++        req = c;
++        if (c.sect < 0)
++        {
++            short sn = Player[0].cursectnum;
++            if (!zrel) updatesectorz(c.x, c.y, c.z, &sn);
++            if (zrel || sn < 0) updatesector(c.x, c.y, &sn);
++            if (sn < 0) OFAIL("pic: pose is in no sector");
++            c.sect = sn;
++        }
++        else if (c.sect >= numsectors) OFAIL("pic: sector %d", c.sect);
++        if (zs[0] == 'f') c.z = getflorzofslope(c.sect, c.x, c.y) - c.z;
++        else if (zs[0] == 'c') c.z = getceilzofslope(c.sect, c.x, c.y) + c.z;
++    }
++    else
++    {
++        // drawscreen's camera of the local player at the end of the tick
++        PLAYERp pp = Player + screenpeek;
++        short sn = pp->cursectnum;
++        c.x = pp->posx;
++        c.y = pp->posy;
++        c.z = pp->posz + pp->bob_amt + pp->bob_z;
++        c.ang = pp->pang;
++        c.horiz = pp->horiz + pp->recoil_horizoff;
++        if (c.horiz < PLAYER_HORIZ_MIN) c.horiz = PLAYER_HORIZ_MIN;
++        if (c.horiz > PLAYER_HORIZ_MAX) c.horiz = PLAYER_HORIZ_MAX;
++        COVERupdatesector(c.x, c.y, &sn);
++        if (sn < 0) OFAIL("picplayer: the eye is in no sector");
++        c.sect = sn;
++        req = c;
++    }
++    DoViewPic(nm, w, h, &c, &req);
++    return 1;
++}

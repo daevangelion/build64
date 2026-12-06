@@ -47,6 +47,10 @@
 #      Controllers 2-4 (local multiplayer, D23): stick up/down/left/right,
 #      A, Z, START = 2: t/g/f/h, y, r, u; 3: i/m/n/o, p, l, b; 4: c/v/x/z,
 #      KP_1, KP_3, KP_5. All four ports hold a controller in this ares.
+#      Emulator keys: F1 captures the emulator's screen (the VI's output as
+#      it shows it, not a frame buffer) as a PNG into OUTPUT-DIR/vi/ at the
+#      next frame shown, F2 pauses or resumes, F3 advances one frame
+#      (pausing first; test/run/vi-shots.sh).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$ROOT/test/run/xvfb.sh"
@@ -89,6 +93,9 @@ if [[ -n "$driver" ]]; then
             4/L-Up=37 4/L-Down=56 4/L-Left=58 4/L-Right=60 4/A..South=70 4/R-Trigger=72 4/Start=74; do
   pad+=(--setting "VirtualPad${map%%=*}=0x1/0/${map#*=}")
  done
+ mkdir -p "$dir/vi"
+ pad+=(--setting Hotkey/CaptureScreenshot=0x1/0/1 --setting Hotkey/PauseEmulation=0x1/0/2
+       --setting Hotkey/FrameAdvance=0x1/0/3 --setting "Paths/Screenshots=$(cd "$dir/vi" && pwd)/")
  command -v xdotool >/dev/null || { echo 'ares: ARES_DRIVER needs xdotool' >&2; exit 2; }
 fi
 locks=$work/locks

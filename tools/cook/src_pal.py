@@ -46,3 +46,29 @@ def translucency(data, label="translucency"):
 def lookup(data, label="lookup"):
     """One 256-entry palette index remap."""
     return _array(data, (256,), label)
+
+
+def palette_dat(data, label="palette.dat"):
+    """The plain Build palette file (public format): 256 x RGB at 6 bits a
+    level, u16 numshades, numshades x 256 shade table (row 0 brightest),
+    256 x 256 translucency table, nothing after. Returns (palette as stored,
+    shade table, translucency table). Shadow Warrior's has 32 shades, and
+    three entries of its translucency diagonal are not the colour itself
+    (so `translucency`'s check does not apply)."""
+    data = bytes(data)
+    need(len(data) >= 770, f"{label}: too short", len(data))
+    shades = int.from_bytes(data[768:770], "little")
+    need(0 < shades <= 256 and len(data) == 770 + 256 * shades + 65536,
+         f"{label}: {len(data)} bytes for {shades} shades")
+    pal = _array(data[:768], (256, 3), label)
+    need(int(pal.max()) < 64, f"{label}: palette is not 6-bit")
+    return (pal, _array(data[770:770 + 256 * shades], (shades, 256), label),
+            _array(data[770 + 256 * shades:], (256, 256), label))
+
+
+def widen6(pal):
+    """A 6-bit palette at 8 bits a level: (v << 2) | (v >> 4), 63 -> 255."""
+    pal = np.asarray(pal, np.uint8)
+    out = (pal << 2) | (pal >> 4)
+    out.setflags(write=False)
+    return out

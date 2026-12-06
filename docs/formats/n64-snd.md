@@ -110,6 +110,29 @@ and 22,050 Hz, are one sample each with two entries (the rate belongs to
 the entry; both keep shift 0). 941 entries, 787 samples (267 at shift 1),
 28 loops. Unreferenced RAWs and the LOGO/GT WAVs are not stored.
 
+### 3.1 SNDN: name-keyed samples (Shadow Warrior)
+
+A game whose effect table is its own code (Shadow Warrior,
+`docs/specs/sw-data.md` 5) gets, in place of SFXT (same id 5, same SFXB id
+6), a directory of samples by file name. Writer: `n64_snd.named`
+(`tools/cook/shadow/cart.py`); no engine reader yet.
+
+Header, 32 B: `"SNDN"`, version 1, codec 2, bits (4), sample count S, name
+count N, 8 B zero. Then:
+
+- N name entries, 16 B, sorted by name: 12 B name (upper case 8.3 as
+  stored, e.g. `40MMBNCE.VOC`, zero padded), u16 sample, u16 0. Twin
+  Dragon's cart: its loose VOCs replace Shadow Warrior's same-named ones.
+- S sample entries, 16 B: u32 offset in SFXB (multiple of 16), u32 stored
+  samples, u16 source rate (Hz, the VOC's), u8 rate shift, u8 0, u32 source
+  samples. Shift 1 for a source above 16,537 Hz (1.5 x 11,025: the 22,050 Hz
+  class, 21,739 and 22,222 Hz in the data), low-passed and halved as in
+  section 3; every other sample keeps its rate (6,000 to 11,111 Hz). A voice
+  plays at source rate x pitch >> shift.
+
+Names whose files decode to the same samples at the same rate share one
+sample. Padded to 16. Counts per cart: `sizing-sw.md`.
+
 ## 4. Streaming (architecture 4.4, D17)
 
 Everything streams except a resident set. A stream reads its frames by
@@ -118,7 +141,8 @@ no piece splits a frame) into **four slots**: the piece playing and the
 three after it (after the last piece, the loop's), every missing one asked
 for at once, every stream's nearest missing piece before anyone's next one,
 at most 6 audio reads in `engine/io`'s queue (it holds 16; the tile cache
-keeps up to 8). A slot whose read is in flight is never reused. Three ahead:
+keeps up to 8). A slot whose read is in flight is never reused, nor one
+holding data while a mix job is queued (section 6.1). Three ahead:
 the output keeps playing while the frame loop is busy (section 6), so the
 lookahead (at least 3 x 1,008 B: 488 ms of a sample stored at 11,025 Hz,
 244 ms of one kept at 22,050) covers a slow tick; with one read in flight
@@ -290,6 +314,27 @@ bit-exact, so either may mix the next buffer. The microcode
 is a ROM file (`rsp_snd.b64rsp`, after the pack, found through the ROM's
 table of contents) loaded into the audio pool at boot, so it takes no
 resident image.
+
+**Slots and queued jobs.** A job names its segments by their addresses in
+the streams' slots, and the RSP reads them when it runs the job, after the
+CPU planned it (at the next command boundary: at 640x400 the RSP has about
+twice the graphics work). Once the plan has moved a stream past a piece,
+section 4's planning no longer wants that piece's slot; a read into it that
+lands before the job runs puts a stretch of a later piece where the job
+decodes the end of the old one (the effects' "pitch wobble" the user heard
+on the M64 at 640x400, HiRes4, 2026-12-05). So no slot holding data is
+read over while a job is queued and not executed
+(`sys_snd_planned != *sys_snd_done`, snd_sys.h; where every buffer is
+mixed at once the two are the same word): the read waits for a later pump,
+within the three-piece lookahead. Measurement builds (`B64_RCPPROF`)
+count the reads put off (`pinned`). Host check, `B64_SND_HOLD=N`
+(plat/host/snd.c): every N+1-th pump plans the buffers due and the N-th
+pump after it executes them, `now` executes them as planned, `blind` keeps
+`*sys_snd_done` equal to `sys_snd_planned` (an engine that cannot see the
+queue). `m4.sh` requires the WAVs of burst, ambient, music, bench and play
+held a pump (N = 1) to equal `now`'s and the blind control's to differ;
+with the rule removed from `request` all five held WAVs differ from
+`now`'s and every scene check still passes.
 
 **Exactness.** Host: the planner and the C executor give WAV files byte
 for byte equal to the earlier mixer on all seven `m4.sh` scenes (both

@@ -16,7 +16,7 @@
 #include "plat/n64/harness.h"
 #include "engine/ui/online.h"
 #include "build_id.h"
-extern void sys_surfaces_check(void);
+#include "plat/n64/surfaces.h"
 /* The front end's JOIN SERVER (engine/ui/online.h): the SummerCart64's
  * registers answer after their unlock (plat/n64/net.c does the same at the
  * link's open; a cart without the SC64 ignores the writes). */
@@ -29,8 +29,7 @@ int main(void)
 {
  uint16_t *pixels=NULL; b64_route_t route; uint32_t tick=0; b64_pace_t pace;
  sys_memory_boot(); debug_init_isviewer(); timer_init();
- display_init(RESOLUTION_320x240,DEPTH_16_BPP,2,GAMMA_NONE,FILTERS_DISABLED);
- (void)display_get_zbuf(); sys_surfaces_check(); sys_pad_boot();
+ sys_display_boot(); sys_pad_boot();
  b64_eng_boot(); code_boot();
  /* Audio output and arena are boot allocations in the audio pool. */
  b64_snd_boot();
