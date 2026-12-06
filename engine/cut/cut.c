@@ -34,7 +34,7 @@
 #include "engine/core/sys.h"
 #include "engine/core/log.h"
 #define ID_CUTS 39u
-#define ROWS_MAX 8u
+#define ROWS_MAX 16u
 #define FRAMES_MAX 1024u
 #define WINDOW (128u*1024u)
 #define CHUNK 8192u
@@ -83,8 +83,9 @@ static void submit(b64_io_req_t *r,void *dst,uint32_t rom,uint32_t bytes)
  }
  if(result)sys_error("cut: read rejected rom=%lu bytes=%lu",(unsigned long)rom,(unsigned long)bytes);
 }
-/* The section's header and rows, once: "B64V", version 1, rows A, 0; rows
- * of u16 width, height, rate, frames, u32 block offset, u32 block bytes. */
+/* The section's header and rows, once: "B64V", version 2, rows A, 0; rows
+ * of u16 width, height, period (1/120 s, 0 none), frames, u32 block offset,
+ * u32 block bytes. */
 static int read_rows(void)
 {
  b64_io_req_t r; uint32_t n;
@@ -95,7 +96,7 @@ static int read_rows(void)
  if(C.file.size<16u)sys_error("cut: B64V header");
  n=C.file.size<sizeof(rows) ? A16(C.file.size) : (uint32_t)sizeof(rows);
  submit(&r,rows,b64_pack_rom(&C.file,0),n); wait_req(&r);
- if(memcmp(rows,"B64V",4) || b64_be32(rows+4)!=1u || b64_be32(rows+12) || !b64_be32(rows+8) ||
+ if(memcmp(rows,"B64V",4) || b64_be32(rows+4)!=2u || b64_be32(rows+12) || !b64_be32(rows+8) ||
     b64_be32(rows+8)>ROWS_MAX || 16u+16u*b64_be32(rows+8)>C.file.size)
   sys_error("cut: B64V header");
  row_count=b64_be32(rows+8);
@@ -110,6 +111,11 @@ int32_t eng_cut_frames(int32_t anim)
 {
  const uint8_t *r=row_of(anim);
  return r ? (int32_t)be16(r+6) : -1;
+}
+int32_t eng_cut_period(int32_t anim)
+{
+ const uint8_t *r=row_of(anim);
+ return r ? (int32_t)be16(r+4) : -1;
 }
 
 /* ---- the read window ---- */

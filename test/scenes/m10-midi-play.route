@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+# D31 on the Blood shareware cart: game/blood plays e1m1 from m4-play's
+# scripted pad input for 600 ticks (walking, turning, firing: its effects
+# and ambient sounds) while the shareware's song for e1m1 (Cblood2, its INI
+# Song) plays looped, started by engine/snd/scene-midiplay.c at tick 0 (the
+# game's own song call, D31 wiring, is a game-side change). No stream or
+# output underrun; mixer cost, MIDI counts and pool peak are recorded.
+scene m10-midi-play
+start boot
+map e1m1
+ticks 600
+seed 0
+game blood play
+hash every 0
+render every-tick
+observe pools
+observe m4-pool
+observe m4-driver midiplay
+observe m4-voices underruns=0
+observe m4-out ai_underruns=0
+observe m4-io tick_peak<=24576
+observe m4-cost
+at 0 pad 0 0 0
+at 30 pad 0 0 60
+at 90 pad 0x2000 0 60
+at 150 pad 0x2000 40 40
+at 210 pad 0 -40 60
+at 270 pad 0x2000 0 0
+at 330 pad 0x0010 30 50
+at 390 pad 0 0 0
+at 450 pad 0x2000 40 40
+at 510 pad 0 0 60
+at 570 pad 0 0 0

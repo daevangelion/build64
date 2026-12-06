@@ -1,0 +1,2 @@
+# patches keep the CRLF lines of the sources they apply to (jfduke3d src/menues.c)
+*.patch -text

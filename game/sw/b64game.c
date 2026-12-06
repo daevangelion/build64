@@ -126,7 +126,7 @@ void game_init(void)
     uint32_t palBytes;
     int i;
 
-    build_set_variant(BUILD_VARIANT_SW);
+    build_set_variant(BUILD_VARIANT_3DR);
     build_set_spritelists(BUILD_LISTS_HEAD);
     // the tile bound, the game state row, the edition's tables, the sound
     // table's samples, the break tables: gstart's boot op

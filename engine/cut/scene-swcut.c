@@ -85,6 +85,10 @@ void b64_snd_scene(uint32_t tick)
  held=buttons;
  if(tick==0) {
   want(eng_cut_frames(4)==-1 && eng_cut_frames(-1)==-1,"absent rows");
+  /* B64V version 2's periods, 120 / the files' rates 10, 7, 15, 10 (none
+   * whole for 7). */
+  want(eng_cut_period(0)==12 && eng_cut_period(1)==0 && eng_cut_period(2)==8 && eng_cut_period(3)==12 &&
+       eng_cut_period(4)==-1,"row periods");
   log_printf("snd-scene: driver=swcut frames=%ld,%ld,%ld,%ld\n",(long)eng_cut_frames(0),(long)eng_cut_frames(1),
              (long)eng_cut_frames(2),(long)eng_cut_frames(3));
   start(tick,0,360,8,120,0,cues0);

@@ -8,7 +8,7 @@
 # Before: tools/net/hw-build.sh has run; the SC64 is on this PC's USB (the bridge opens it through libftdi, net.md
 # 7.2); `sc64deployer upload` of the ROM has exited.
 # Then, once hw-run says so (the bridge has claimed the SC64; a device the deployer still holds is retried for about
-# 5 s): press RESET (or switch the console on), pick JOIN SERVER in the main menu (controller 1 plays). A bridge that
+# 5 s): press RESET (or switch the console on), pick MULTIPLAYER > ONLINE in the main menu (controller 1 plays). A bridge that
 # fails to start (busy, no access, no SC64) ends the run with its message and exit 1.
 # The bridge starts first; the server starts with its bots when the cart's HELLO reaches the bridge, so a late
 # join still finds a match (b64-server --bots BOTS --bot-skill BOT_SKILL; the walk graph comes from the server's

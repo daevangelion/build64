@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# D31: the synthetic song TEMPO (test/run/midi-check.py --make-tempo: tempo
+# 120, 150 and 80 beats per minute, 13.2 s) looped from tick 0
+# (engine/snd/scene-miditempo.c) for 20 s: test/run/midi-check.py checks
+# its notes, tempo, length and onsets.
+scene m10-miditempo
+start boot
+ticks 600
+seed 1
+observe pools
+observe m4-pool
+observe m4-driver miditempo
+observe m4-voices underruns=0
+observe m4-out ai_underruns=0
+observe m4-cost
+at 0 pad 0 0 0

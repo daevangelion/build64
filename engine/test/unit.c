@@ -89,6 +89,8 @@ static int operation_rejected(int operation,const char *reason)
   case 32: code_map_log("e6m5",B64_BYTES_code/4096u+1u);break;
   case 33: { game_decl_t blood={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u}; game_input_t gi; b64_rate_set(&blood);
    b64_route_game_input(&packet_route,0,1,&gi); break; }
+  /* A pad layout past the last (GAME_PAD_DUKE + 1). */
+  case 36: { game_decl_t d={30u,GAME_PAD_DUKE+1u,10u,0u,NULL,0u}; b64_rate_set(&d); break; }
   /* The tile arena lent to engine/save: never inside a frame, before boot, or returned unlent. */
   case 26: { b64_gpu_view_t v; uint32_t n; v.horizon_q8=120*256; v.clear=1; b64_gpu_frame_begin(&v); (void)b64_tiles_borrow(&n); break; }
   case 27: { uint32_t n; (void)b64_tiles_borrow(&n); break; }
@@ -137,6 +139,9 @@ static const uint8_t pak_row[]={
 #include B64_POOLS_DEF
 #undef B64_POOL
 };
+/* Every stock 4 MiB pool table's rows (docs/architecture.md 4.1): 4,090 KiB,
+ * 6 KiB reserve. Pak tables keep their own total. */
+#define STOCK_KIB 4090u
 int b64_selftest(void)
 {
  unsigned checks=0,i; uint32_t total=0,pak=0,rng=1,bitmap[32]; uint8_t *end=NULL;
@@ -152,18 +157,24 @@ int b64_selftest(void)
  /* Shadow Warrior's two tables (include/b64/pools-sw*.def): the low rows
   * fill the stock 4 MiB less the reserve in both, the PAK rows fit the
   * Pak's two rooms, and a stock fb row holds the stock display. */
- CHECK(B64_MEM_COUNT==15 && total==4082u*1024u && pak<=B64_PAK_ROOM0_BYTES+B64_PAK_ROOM1_BYTES);
+ CHECK(B64_MEM_COUNT==15 && total==(mem_pak() ? 4082u : STOCK_KIB)*1024u && pak<=B64_PAK_ROOM0_BYTES+B64_PAK_ROOM1_BYTES);
  CHECK(mem_pak() ? pak && !B64_POOL_BYTES(fb) && !B64_POOL_BYTES(zbuf) :
        !pak && B64_POOL_BYTES(fb)==2u*B64_WIDTH*B64_HEIGHT*2u && B64_POOL_BYTES(zbuf)==B64_WIDTH*B64_HEIGHT*2u);
+#elif defined(B64_POOLS_GAME)
+ /* A game's own stock table (include/b64/pools-duke.def, engine/test/module.mk):
+  * the rows fill the stock 4 MiB less architecture 4.1's 6 KiB reserve, with
+  * the stock display. */
+ CHECK(B64_MEM_COUNT==15 && total==STOCK_KIB*1024u && B64_RDRAM_BYTES-total==6u*1024u && !pak);
+ CHECK(B64_BYTES_fb==2u*B64_WIDTH*B64_HEIGHT*2u && B64_BYTES_zbuf==B64_WIDTH*B64_HEIGHT*2u);
 #else
  /* docs/architecture.md section 4.1, row by row. */
- CHECK(B64_BYTES_image==704u*1024u && B64_BYTES_code==128u*1024u && B64_BYTES_stack==64u*1024u);
+ CHECK(B64_BYTES_image==712u*1024u && B64_BYTES_code==128u*1024u && B64_BYTES_stack==64u*1024u);
  CHECK(B64_BYTES_fb==300u*1024u && B64_BYTES_zbuf==150u*1024u && B64_BYTES_gpu==144u*1024u);
  CHECK(B64_BYTES_audio==128u*1024u && B64_BYTES_libheap==4u*1024u && B64_BYTES_map==664u*1024u);
  CHECK(B64_BYTES_tiles==1056u*1024u && B64_BYTES_lists==128u*1024u);
  CHECK(B64_BYTES_state==256u*1024u && B64_BYTES_io==48u*1024u);
  CHECK(B64_BYTES_gameres==112u*1024u && B64_BYTES_render==196u*1024u);
- CHECK(B64_MEM_COUNT==15 && total==4082u*1024u && B64_RDRAM_BYTES-total==14u*1024u && !pak);
+ CHECK(B64_MEM_COUNT==15 && total==STOCK_KIB*1024u && B64_RDRAM_BYTES-total==6u*1024u && !pak);
  CHECK(B64_BYTES_fb==2u*B64_WIDTH*B64_HEIGHT*2u && B64_BYTES_zbuf==B64_WIDTH*B64_HEIGHT*2u);
 #endif
  CHECK(sizeof(void *)==4);
@@ -584,6 +595,56 @@ int b64_selftest(void)
   p.buttons=B64_PAD_UP;b64_input_game(p,0,&gi);CHECK(gi.buttons==(GAME_IN_PREVITEM|GAME_IN_RUN));
   b64_rate_restart(); for(n=0,sum=0;n<6;++n)sum+=b64_rate_step();
   CHECK(sum==6 && eng_view_frac()==0);
+ }
+ {
+  /* docs/specs/duke-sim.md 1.1 and 2.4: Duke Nukem 3D's declaration, one
+   * game tick per engine tick, and GAME_PAD_DUKE; Shadow Warrior's table
+   * is the control (the same pad states give its answers). */
+  static const game_decl_t duke={30u,GAME_PAD_DUKE,10u,0u,NULL,0u},sw={40u,GAME_PAD_SW,10u,6144u,NULL,1u};
+  static const game_decl_t blood={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u};
+  b64_input_t p={0,0,0}; game_input_t gi; uint32_t n,sum=0;
+  b64_rate_set(&duke); b64_rate_restart();
+  for(n=0;n<6;++n)sum+=b64_rate_step();
+  CHECK(sum==6 && eng_view_frac()==0);
+  p.x=80;p.y=80;b64_input_game(p,0,&gi);CHECK((gi.turn>>16)==30 && gi.forward==2048 && !gi.buttons && !gi.packet_bytes);
+  p.x=-7;p.y=7;b64_input_game(p,0,&gi);CHECK(!gi.turn && !gi.forward);
+  p.x=p.y=0;
+  p.buttons=B64_PAD_A|B64_PAD_B|B64_PAD_L;b64_input_game(p,p.buttons,&gi);
+  CHECK(gi.buttons==(GAME_IN_JUMP|GAME_IN_USE|GAME_IN_CROUCH));
+  p.buttons=B64_PAD_Z;b64_input_game(p,B64_PAD_Z,&gi);CHECK(gi.buttons==GAME_IN_FIRE);
+  p.buttons=B64_PAD_R|B64_PAD_Z;b64_input_game(p,p.buttons,&gi);CHECK(gi.buttons==GAME_IN_FIRE);
+  p.buttons=B64_PAD_C_LEFT;b64_input_game(p,0,&gi);CHECK(gi.strafe==2048 && !gi.buttons);
+  p.buttons=B64_PAD_C_RIGHT;b64_input_game(p,0,&gi);CHECK(gi.strafe==-2048 && !gi.buttons);
+  p.buttons=B64_PAD_C_UP;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_AIMUP && !gi.look);
+  p.buttons=B64_PAD_C_DOWN;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_AIMDOWN);
+  p.buttons=B64_PAD_C_UP|B64_PAD_C_DOWN;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_LOOKCENTER);
+  p.buttons=B64_PAD_R|B64_PAD_C_UP;b64_input_game(p,p.buttons,&gi);CHECK(gi.buttons==GAME_IN_LOOKUP);
+  p.buttons=B64_PAD_R|B64_PAD_C_DOWN;b64_input_game(p,p.buttons,&gi);CHECK(gi.buttons==GAME_IN_LOOKDOWN);
+  p.buttons=B64_PAD_R|B64_PAD_C_LEFT;b64_input_game(p,p.buttons,&gi);CHECK(gi.buttons==GAME_IN_LOOKLEFT && !gi.strafe);
+  p.buttons=B64_PAD_R|B64_PAD_C_RIGHT;b64_input_game(p,p.buttons,&gi);CHECK(gi.buttons==GAME_IN_LOOKRIGHT && !gi.strafe);
+  p.buttons=B64_PAD_LEFT;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_PREVWEAPON);
+  p.buttons=B64_PAD_RIGHT;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_NEXTWEAPON);
+  p.buttons=B64_PAD_UP;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_QUICKKICK);
+  b64_input_game(p,B64_PAD_UP,&gi);CHECK(gi.buttons==0);
+  p.buttons=B64_PAD_DOWN;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_USEITEM);
+  p.buttons=B64_PAD_R|B64_PAD_LEFT;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.buttons==GAME_IN_PREVITEM);
+  p.buttons=B64_PAD_R|B64_PAD_RIGHT;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.buttons==GAME_IN_NEXTITEM);
+  p.buttons=B64_PAD_R|B64_PAD_DOWN;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.buttons==GAME_IN_HOLSTER);
+  p.buttons=B64_PAD_R|B64_PAD_UP;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.buttons==GAME_IN_SPIN180);
+  p.buttons=B64_PAD_R|B64_PAD_L;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.item==4 && !gi.buttons);
+  b64_input_game(p,p.buttons,&gi);CHECK(!gi.item);
+  p.buttons=B64_PAD_R|B64_PAD_B;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.item==1 && !gi.buttons);
+  p.buttons=B64_PAD_R|B64_PAD_A;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.item==5 && !gi.buttons);
+  p.buttons=B64_PAD_R;b64_input_game(p,0,&gi);CHECK(!gi.buttons && !gi.item && !gi.strafe);
+  p.buttons=B64_PAD_START;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_PAUSE);
+  /* The control: Shadow Warrior's table answers the same states its way. */
+  b64_rate_set(&sw);
+  p.buttons=B64_PAD_UP;b64_input_game(p,0,&gi);CHECK(gi.buttons==GAME_IN_WEAPONMODE);
+  p.buttons=B64_PAD_R|B64_PAD_C_LEFT;b64_input_game(p,B64_PAD_R,&gi);CHECK(gi.item==1 && !gi.buttons);
+  p.buttons=0;p.x=80;b64_input_game(p,0,&gi);CHECK((gi.turn>>16)==28);
+  p.x=0;
+  CHECK(operation_rejected(36,"game: declared rate 30 Hz, pad layout 3, packet 10 bytes"));
+  b64_rate_set(&blood);
  }
 #endif
  {

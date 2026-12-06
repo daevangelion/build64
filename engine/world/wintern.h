@@ -49,26 +49,26 @@ static inline int32_t w_scale(int32_t a, int32_t b, int32_t c)
 }
 
 /* The rules of the engine-call variant in force (build_set_variant: all of
- * them in BUILD_VARIANT_SW, none in BUILD_VARIANT_BLOOD; tests take one
+ * them in BUILD_VARIANT_3DR, none in BUILD_VARIANT_BLOOD; tests take one
  * away for a negative control): sw-sim.md 3.4 a, b, c (clip lines and the
- * sector work lists), 3.5, 3.3 (alignment 48). */
+ * sector work lists), 3.5, 3.3 (alignment 48); duke-sim.md 3.1 (krand). */
 enum {
- WORLD_SW_CLIPCODE = 1, WORLD_SW_CLIPSECTOR = 2, WORLD_SW_CLIPLINES = 4, WORLD_SW_SECTLIST = 8,
- WORLD_SW_NEARTAG = 16, WORLD_SW_ALIGN48 = 32, WORLD_SW_POOLFULL = 64, WORLD_SW_ALL = 127
+ WORLD_3DR_CLIPCODE = 1, WORLD_3DR_CLIPSECTOR = 2, WORLD_3DR_CLIPLINES = 4, WORLD_3DR_SECTLIST = 8,
+ WORLD_3DR_NEARTAG = 16, WORLD_3DR_ALIGN48 = 32, WORLD_3DR_POOLFULL = 64, WORLD_3DR_KRAND = 128, WORLD_3DR_ALL = 255
 };
-extern uint32_t world_sw;
+extern uint32_t world_3dr;
 /* The sector work list (build-collision.md 2.6): ordered, no duplicates, at
- * most 512 entries; an append to a full list is ignored. The Shadow Warrior
- * variant holds 1,024 (sw-sim.md 3.4 c: more than any of its maps has
- * sectors, so its lists never fill). */
-enum { WORLD_SECTLIST = 512, WORLD_SECTLIST_SW = 1024 };
-typedef struct { int32_t count; int16_t at[WORLD_SECTLIST_SW]; } world_sectlist_t;
+ * most 512 entries; an append to a full list is ignored. The 3D Realms
+ * variant holds 1,024 (sw-sim.md 3.4 c: more than any Shadow Warrior or
+ * Duke Nukem 3D map has sectors, so its lists never fill). */
+enum { WORLD_SECTLIST = 512, WORLD_SECTLIST_3DR = 1024 };
+typedef struct { int32_t count; int16_t at[WORLD_SECTLIST_3DR]; } world_sectlist_t;
 static inline void world_sectlist_start(world_sectlist_t *l, int16_t s) { l->count = 1; l->at[0] = s; }
 static inline void world_sectlist_add(world_sectlist_t *l, int16_t s)
 {
  int32_t i;
  for (i = l->count - 1; i >= 0; --i) if (l->at[i] == s) return;
- if (l->count < ((world_sw & WORLD_SW_SECTLIST) ? WORLD_SECTLIST_SW : WORLD_SECTLIST)) l->at[l->count++] = s;
+ if (l->count < ((world_3dr & WORLD_3DR_SECTLIST) ? WORLD_SECTLIST_3DR : WORLD_SECTLIST)) l->at[l->count++] = s;
 }
 
 /* Sprite geometry (build-collision.md section 3). */

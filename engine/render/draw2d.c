@@ -188,6 +188,7 @@ void b64_draw2d_inset(int32_t out[4])
  out[0]=d2.vx ? 0 : x; out[1]=d2.vy ? 0 : y;
  out[2]=d2.vx+d2.vw<B64_WIDTH ? 0 : x; out[3]=d2.vy+d2.vh<d2.rows ? 0 : y;
 }
+int32_t b64_draw2d_left(void) { return d2.vx; }
 /* The inset for the games' HUD pictures (the top, bottom and centred
  * layers; the view layer: weapon, flames, full-screen pictures, stays):
  * across by where the picture's centre lies, cx (16.16 from the view's

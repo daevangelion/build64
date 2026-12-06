@@ -35,7 +35,7 @@ the games' own contents differ.
 | D-pad up / down | previous item / use the item |
 | START | pause menu |
 
-**OPTIONS > CONTROLS > SWAPPED** exchanges Z and R (fire on R, alternate
+**SETTINGS > CONTROLS > LAYOUT SWAPPED** exchanges Z and R (fire on R, alternate
 fire on Z).
 
 ## Controls in play: Shadow Warrior
@@ -69,20 +69,27 @@ In every menu: up / down (D-pad or stick) choose, **A** or **START**
 selects, **B** goes back.
 
 - **Title**: PRESS START.
-- **Main menu**: NEW GAME (episode, then difficulty), LOAD GAME, OPTIONS,
-  MULTIPLAYER. The shareware lists all four episodes but only the first has
-  levels; the others cannot be chosen.
-- **Pause** (START in play): RESUME, SAVE GAME, LOAD GAME, OPTIONS, QUIT TO
+- **Main menu**: NEW GAME (episode, then difficulty), LOAD GAME,
+  MULTIPLAYER, SETTINGS. The shareware lists all four episodes but only the
+  first has levels; the others cannot be chosen.
+- **Multiplayer**: SPLIT SCREEN (a match on this console, below) and
+  ONLINE (a server on the network). Without a network link ONLINE is dimmed,
+  cannot be chosen and a line under it says NO NETWORK LINK.
+- **Pause** (START in play): RESUME, SAVE GAME, LOAD GAME, SETTINGS, QUIT TO
   TITLE. START or B resumes.
-- **Options** (left / right change a value): EFFECTS VOLUME and MUSIC
-  VOLUME 0 to 15, CONTROLS STANDARD / SWAPPED, TURN SPEED and LOOK SPEED 1
-  to 9, TEXTURES (SMOOTH: filtered, the default; SHARP: the original's hard
-  pixels), SCREEN EDGE X and SCREEN EDGE Y 0 to 6 (move the HUD, messages and
+- **Settings** (the same from the main menu and the pause menu): three
+  pages, VIDEO, AUDIO and CONTROLS. MULTIPLAYER, SETTINGS and each page open
+  on the row you left them on. On a page left / right change a value:
+- **VIDEO**: TEXTURES (SMOOTH: filtered, the default; SHARP: the original's hard
+  pixels), RESOLUTION (with an Expansion Pak: 320X240, 640X240, 640X400),
+  SCREEN EDGE X and SCREEN EDGE Y 0 to 6 (move the HUD, messages and
   menu text in from the sides and from the top and bottom, up to 10% at
   6, for TVs that cut the picture's edges; the 3D view stays full; a
   white frame shows the edge while you change them: raise each until the
   frame is whole), CROSSHAIR OFF / ON (a half-transparent aiming mark at
   the view's centre; on by default in Shadow Warrior, off in Blood).
+- **AUDIO**: EFFECTS VOLUME and MUSIC VOLUME 0 to 15.
+- **CONTROLS**: LAYOUT STANDARD / SWAPPED, TURN SPEED and LOOK SPEED 1 to 9.
 - **Level end**: KILLS, SECRETS and TIME; A or START goes on to the next
   level.
 
@@ -100,13 +107,13 @@ If a save would not fit, SAVE TOO LARGE is shown and the slot keeps its
 previous save.
 
 Your options are kept on the cartridge's save memory and come back the next
-time you switch on. They are written when you leave OPTIONS after changing
+time you switch on. They are written when you leave a SETTINGS page after changing
 something, separately from your two saved games. If the record is damaged or
 belongs to another cart, the defaults are used.
 
 ## Multiplayer (2 to 4 players, split screen)
 
-MULTIPLAYER on the main menu sets up a match on one console, one controller
+MULTIPLAYER > SPLIT SCREEN on the main menu sets up a match on one console, one controller
 per player, each with a part of the screen:
 
 | Setting | Values |

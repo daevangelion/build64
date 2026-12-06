@@ -60,7 +60,8 @@ or translate:
   source releases (GPL, but full of engine knowledge the engine side does
   not need). One exception: game agents that write `game/sw/` read the
   Shadow Warrior game sources in `ref/sw-game` (section 5), as Blood's game
-  agents read `ref/nblood-game`.
+  agents read `ref/nblood-game`, and game agents that write `game/duke/`
+  read the Duke Nukem 3D game sources in `ref/duke-game`.
 - Articles and books that reproduce Build engine code (code walk-throughs
   of the renderer or of collision). Their facts reach the clean side only
   through `docs/specs/`.
@@ -119,6 +120,15 @@ startup, console and config files removed (`ref/sw-game/MANIFEST`,
 `excluded.txt`). Game agents port from it into `game/sw/`. Clean agents never
 open it. Nobody opens the fork's jfbuild, jfmact or jfaudiolib, or any other
 port of the game (VoidSW, SWP, Raze and the eduke32-based trees).
+
+`$B64_WORK/ref/duke-game/` holds the Duke Nukem 3D game sources (the GPL-2.0
+3D Realms release of 2003 as maintained in jonof/jfduke3d, pinned at
+55c5f95; vault copy `~/.build64-dirty/duke/jfduke3d`), `src/` only, with the
+editor stub, PC startup, GRP scanning, console, config and version files
+removed (`ref/duke-game/MANIFEST`, `excluded.txt`). Game agents port from it
+into `game/duke/`. Clean agents never open it. Nobody opens the fork's
+jfbuild, jfmact or jfaudiolib, or any other port of the game (EDuke32,
+Rednukem, Chocolate Duke3D, xDuke, Raze, the console versions).
 
 ## 6. What a spec may contain
 

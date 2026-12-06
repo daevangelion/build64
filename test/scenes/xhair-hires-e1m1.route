@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # CROSSHAIR (docs/specs/sw-view.md 11) on the Expansion Pak's 640x400
-# interlaced screen (architecture D27): title, main menu, OPTIONS, up to
-# CROSSHAIR (the last row), A: ON, up to RESOLUTION, right twice: 640x400,
-# B back (the settings record written), NEW GAME, the first episode and
+# interlaced screen (architecture D27): title, main menu, SETTINGS, VIDEO, up to
+# CROSSHAIR (the last row), A: ON, down twice to RESOLUTION, right twice: 640x400,
+# B back (the settings record written), B, down to NEW GAME, the first episode and
 # skill: E1M1 played at 640x400 with the half-blended mark. Runs only with
 # the Pak (ARES_EXPANSION_PAK=true; the host's default): without one there
 # is no RESOLUTION row. B64_GAME=blood, a --game --ui pack, a fresh
@@ -10,7 +10,7 @@
 scene xhair-hires-e1m1
 start boot
 map e1m1
-ticks 230
+ticks 254
 seed 0
 game blood front
 observe pools
@@ -20,33 +20,39 @@ at 14 pad 0x0400 0 0
 at 16 pad 0x0000 0 0
 at 18 pad 0x0400 0 0
 at 20 pad 0x0000 0 0
-at 22 pad 0x8000 0 0
+at 22 pad 0x0400 0 0
 at 24 pad 0x0000 0 0
-at 26 pad 0x0800 0 0
-at 28 pad 0x0000 0 0
 at 30 pad 0x8000 0 0
 at 32 pad 0x0000 0 0
-at 34 pad 0x0800 0 0
+at 34 pad 0x8000 0 0
 at 36 pad 0x0000 0 0
-at 38 pad 0x0100 0 0
-at 40 pad 0x0000 0 0
-at 42 pad 0x0100 0 0
+at 42 pad 0x0800 0 0
 at 44 pad 0x0000 0 0
-at 50 shot options-640x400
-at 54 pad 0x4000 0 0
+at 46 pad 0x8000 0 0
+at 48 pad 0x0000 0 0
+at 50 pad 0x0400 0 0
+at 52 pad 0x0000 0 0
+at 54 pad 0x0400 0 0
 at 56 pad 0x0000 0 0
-at 60 pad 0x0800 0 0
-at 62 pad 0x0000 0 0
-at 64 pad 0x0800 0 0
-at 66 pad 0x0000 0 0
-at 68 pad 0x8000 0 0
-at 70 pad 0x0000 0 0
-at 72 pad 0x8000 0 0
-at 74 pad 0x0000 0 0
-at 76 pad 0x8000 0 0
-at 78 pad 0x0000 0 0
-at 160 shot play-640x400-start
-at 170 pad 0x0000 0 60
-at 210 pad 0x0000 40 0
-at 216 pad 0x0000 0 0
-at 225 shot play-640x400-turned
+at 62 pad 0x0100 0 0
+at 64 pad 0x0000 0 0
+at 66 pad 0x0100 0 0
+at 68 pad 0x0000 0 0
+at 74 shot options-640x400
+at 78 pad 0x4000 0 0
+at 80 pad 0x0000 0 0
+at 84 pad 0x4000 0 0
+at 86 pad 0x0000 0 0
+at 88 pad 0x0400 0 0
+at 90 pad 0x0000 0 0
+at 92 pad 0x8000 0 0
+at 94 pad 0x0000 0 0
+at 96 pad 0x8000 0 0
+at 98 pad 0x0000 0 0
+at 100 pad 0x8000 0 0
+at 102 pad 0x0000 0 0
+at 184 shot play-640x400-start
+at 194 pad 0x0000 0 60
+at 234 pad 0x0000 40 0
+at 240 pad 0x0000 0 0
+at 249 shot play-640x400-turned

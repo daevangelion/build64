@@ -35,7 +35,8 @@ static SAMPLE2D * FindChannel(void)
     return NULL;
 }
 
-/* Music: the CD track of the level (eng_snd_music); stopping is track 0. */
+/* Music: the level's CD track or song (levelTryPlayMusic); track 0 stops
+ * either. */
 void sndFadeSong(int nTime)
 {
     UNREFERENCED_PARAMETER(nTime);

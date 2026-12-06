@@ -2,7 +2,8 @@
 # The Shadow Warrior shareware cart ROM (docs/BUILDING.md): pinned toolchain
 # and SDK, the shareware from its public archive, the one-command builder.
 # The ROM is published only inside a zip with the unmodified archive and the
-# shareware's terms; release assets on main pushes (rolling prerelease
+# shareware's terms, and the MIDI instruments' licence (FluidR3_GM, MIT;
+# docs/formats/n64-midi.md 1); release assets on main pushes (rolling prerelease
 # sw-shareware-latest, apart from Blood's shareware-latest) and v* tags
 # (release <tag>-sw-shareware).
 #
@@ -26,6 +27,7 @@ env:
   LIBDRAGON_REV: 87ae4713d92227df32d9fee8fe2637786bd827c4
   TOOLCHAIN_SHA256: fac8e6572493a66468b7d45df41b042f90b1a630ec96aa218bd5fb1f320a0a4d
   ARCHIVE_SHA256: 6e41b3769d0373fc160c2113469c6f8bc2932dc1a77b69c81c1bd9644a189a8f
+  SOUNDFONT_SHA256: 74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0
 
 jobs:
   build:
@@ -79,6 +81,21 @@ jobs:
       - name: Provenance check
         run: make provcheck
 
+      - name: Soundfont location
+        run: echo "B64_SOUNDFONT_DIR=$HOME/dl/soundfont" >> "$GITHUB_ENV"
+
+      - name: Soundfont cache
+        uses: actions/cache@v4
+        with:
+          path: ~/dl/soundfont/FluidR3_GM.sf2
+          key: soundfont-fluidr3-gm-${{ env.SOUNDFONT_SHA256 }}
+
+      - name: Soundfont (pinned Debian package, SHA-256 checked; fetched on a cache miss)
+        run: |
+          # the MIDI music's instruments (tools/cook/soundfont.py, standard library only)
+          python3 -m tools.cook.soundfont --fetch
+          echo "$SOUNDFONT_SHA256  $B64_SOUNDFONT_DIR/FluidR3_GM.sf2" | sha256sum -c -
+
       - name: Cook venv cache
         uses: actions/cache@v4
         with:
@@ -104,6 +121,7 @@ jobs:
           cp "$HOME/rom/build64.z64" "$stage/$name.z64"
           cp "$HOME/dl/3dsw12.zip" "$stage/3dsw12.zip"
           echo "$ARCHIVE_SHA256  $stage/3dsw12.zip" | sha256sum -c -
+          python3 -m tools.cook.soundfont --license "$stage/FluidR3_GM-LICENSE.txt"
           {
             echo "$name.z64 is a Nintendo 64 ROM built by build64 from commit $GITHUB_SHA."
             echo
@@ -121,10 +139,13 @@ jobs:
             echo "The ROM links build64's game code (game/sw/), licensed GPL-2.0-only; the"
             echo "engine is MIT. Its complete source is build64 at commit $GITHUB_SHA:"
             echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
+            echo
+            echo "Its MIDI music plays instruments cooked from the FluidR3_GM SoundFont (MIT);"
+            echo "see FluidR3_GM-LICENSE.txt."
           } > "$stage/SHAREWARE-TERMS.txt"
           cd "$stage"
-          python3 -m zipfile -c "$HOME/dist/$name.zip" "$name.z64" 3dsw12.zip SHAREWARE-TERMS.txt
-          sha256sum "$name.z64" 3dsw12.zip SHAREWARE-TERMS.txt > "$HOME/stage/members"
+          python3 -m zipfile -c "$HOME/dist/$name.zip" "$name.z64" 3dsw12.zip SHAREWARE-TERMS.txt FluidR3_GM-LICENSE.txt
+          sha256sum "$name.z64" 3dsw12.zip SHAREWARE-TERMS.txt FluidR3_GM-LICENSE.txt > "$HOME/stage/members"
           cd "$HOME/dist"
           sha256sum "$name.zip" > SHA256SUMS
           cat "$HOME/stage/members" >> SHA256SUMS
@@ -158,11 +179,11 @@ jobs:
           cat > notes.md <<EOF
           Shadow Warrior shareware cart ROM for the Nintendo 64, built by build64 at commit ${GITHUB_SHA}.
 
-          The ROM contains the data of Shadow Warrior shareware v1.2 (3D Realms, 1997), distributed free of charge under its terms (LICENSE.TXT in the archive), which require that "all of the Game's files as released by 3D Realms will be included without modification". That is why the ROM is published only inside \`build64-sw-shareware-${GITHUB_SHA::7}.zip\`, together with the original, unmodified shareware archive (\`3dsw12.zip\`, from https://www.classicdosgames.com/files/games/apogee/3dsw12.zip) and \`SHAREWARE-TERMS.txt\`.
+          The ROM contains the data of Shadow Warrior shareware v1.2 (3D Realms, 1997), distributed free of charge under its terms (LICENSE.TXT in the archive), which require that "all of the Game's files as released by 3D Realms will be included without modification". That is why the ROM is published only inside \`build64-sw-shareware-${GITHUB_SHA::7}.zip\`, together with the original, unmodified shareware archive (\`3dsw12.zip\`, from https://www.classicdosgames.com/files/games/apogee/3dsw12.zip) and \`SHAREWARE-TERMS.txt\`. Its MIDI music (with an Expansion Pak) plays instruments cooked from the FluidR3_GM SoundFont (MIT); the zip carries its licence, \`FluidR3_GM-LICENSE.txt\`.
 
           The ROM links the game code in \`game/sw/\`, licensed GPL-2.0-only. Its complete source is this repository at ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}; build instructions are in docs/BUILDING.md, how to play in docs/MANUAL.md.
 
-          \`SHA256SUMS\` lists the SHA-256 of the zip and of its three files.
+          \`SHA256SUMS\` lists the SHA-256 of the zip and of its four files.
           EOF
 
       - name: Publish

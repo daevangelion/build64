@@ -34,6 +34,16 @@ STYLES["DETAIL"] = (1, 4, 0, 0, 0, 0)
 LAYOUT = {name: i * 3 - 10 for i, name in enumerate(n64_ui.LAYOUT)}
 
 
+def texts_with_ms(ms):
+    """The default texts with string MS (id 92) replaced."""
+    return tuple((name, ms if name == "MS" else text) for name, text in n64_ui.TEXTS)
+
+
+def ids(ext_texts):
+    """(name, text) by string id: version 1's, version 2's six, D29's."""
+    return n64_ui.STRINGS + tuple(zip(n64_ui.EXT_STRINGS, ext_texts)) + n64_ui.MENU_STRINGS
+
+
 def build(tilesets=None, **kw):
     args = dict(pictures=PICTURES, styles=STYLES, layout=LAYOUT, specs=SPECS)
     args.update(kw)
@@ -49,7 +59,8 @@ class SectionTest(unittest.TestCase):
         self.assertEqual(report["bytes"], len(data))
         fonts, nfonts, pics, npics, styles, nstyles, layout, nlayout, strings, nstrings = head[3:13]
         self.assertEqual((fonts, nfonts, npics, nstyles, nlayout, nstrings),
-                         (32, 2, len(n64_ui.PICTURES), len(n64_ui.STYLES), len(n64_ui.LAYOUT), len(n64_ui.STRINGS)))
+                         (32, 2, len(n64_ui.PICTURES), len(n64_ui.STYLES), len(n64_ui.LAYOUT),
+                          len(n64_ui.TEXTS) + len(n64_ui.EXT_STRINGS)))
         for off in (fonts, pics, styles, layout, strings):
             self.assertEqual(off % 4, 0)
         rec = 8 + n64_ui.GLYPHS
@@ -65,7 +76,9 @@ class SectionTest(unittest.TestCase):
         self.assertEqual(struct.unpack_from(">BbBBbBH", data, styles + 8), (0, -1, 1, n64_ui.SHADOW, 3, 2, 0))
         self.assertEqual([struct.unpack_from(">h", data, layout + 2 * i)[0] for i in range(nlayout)],
                          [LAYOUT[n] for n in n64_ui.LAYOUT])
-        for i, (name, text) in enumerate(n64_ui.STRINGS):
+        # version 2's ids 93..98 hold single spaces in a version 1 section (n64-ui.md 2, 6.1)
+        self.assertEqual(n64_ui.EXT_AT, 93)
+        for i, (name, text) in enumerate(ids([" "] * len(n64_ui.EXT_STRINGS))):
             at = struct.unpack_from(">H", data, strings + 2 * i)[0]
             self.assertEqual(data[at:data.index(b"\0", at)].decode(), text, name)
 
@@ -109,14 +122,17 @@ class SectionTest(unittest.TestCase):
         enums = [re.findall(r"\b([A-Z_]+)\b", body) for body in re.findall(r"enum\s*\{([^}]*)\}", text)]
         by_prefix = {names[0].split("_")[0]: names for names in enums if names}
         for prefix, names, count in (("PIC", n64_ui.PICTURES, "PIC_COUNT"), ("ST", n64_ui.STYLES, "ST_COUNT"),
-                                     ("L", n64_ui.LAYOUT, "L_COUNT"),
-                                     ("S", [n for n, _ in n64_ui.STRINGS], "S_COUNT")):
+                                     ("L", n64_ui.LAYOUT, "L_COUNT")):
             self.assertEqual(by_prefix[prefix], [f"{prefix}_{n}" for n in names] + [count])
+        # strings: version 1's, S_EXT (version 2's six), D29's from S_EXT + 6
+        menu = [f"S_{n}" for n, _ in n64_ui.MENU_STRINGS]
+        self.assertEqual(by_prefix["S"], [f"S_{n}" for n, _ in n64_ui.STRINGS] + ["S_EXT", menu[0], "S_EXT"] +
+                         menu[1:] + ["S_COUNT"])
         # version 2: the appended ids start at the version 1 counts
         for prefix, names, first, end in (("PX", n64_ui.EXT_PICTURES, "PIC_COUNT", "PX_END"),
                                           ("SX", n64_ui.EXT_STYLES, "ST_COUNT", "SX_END"),
                                           ("LX", n64_ui.EXT_LAYOUT, "L_COUNT", "LX_END"),
-                                          ("SS", n64_ui.EXT_STRINGS, "S_COUNT", "SS_END")):
+                                          ("SS", n64_ui.EXT_STRINGS, "S_EXT", "SS_END")):
             self.assertEqual(by_prefix[prefix], [f"{prefix}_{names[0]}", first] +
                              [f"{prefix}_{n}" for n in names[1:]] + [end])
         self.assertEqual(by_prefix["FX"], [f"FX_{k.upper()}" for k in n64_ui.EXT_TABLES] + ["FX_COUNT"])
@@ -133,14 +149,20 @@ class ExtensionTest(unittest.TestCase):
                "sounds": {"BACK": ("BACK.VOC", -100, 100, 200, 9), 12: ("CUE.VOC", 0, 0, 255, 1)},
                "sequences": [(None, None, [(10, 50), (11, 50)]), (1, 12, [(12, 8), (13, 8)])],
                "font_flags": {0: n64_ui.SKIPS}}
-        data, _ = build(ext=ext, strings=n64_ui.STRINGS[:-1] + (("MS", "@ ms"),))
+        data, _ = build(ext=ext, strings=texts_with_ms("@ ms"))
         head = n64_ui.HEADER.unpack_from(data)
         self.assertEqual(head[1], n64_ui.VERSION_EXT)
         self.assertEqual(head[3], 64)
         self.assertEqual(head[6], len(n64_ui.PICTURES) + len(n64_ui.EXT_PICTURES))
         self.assertEqual(head[8], len(n64_ui.STYLES) + len(n64_ui.EXT_STYLES))
         self.assertEqual(head[10], len(n64_ui.LAYOUT) + len(n64_ui.EXT_LAYOUT))
-        self.assertEqual(head[12], len(n64_ui.STRINGS) + len(n64_ui.EXT_STRINGS))
+        self.assertEqual(head[12], len(n64_ui.TEXTS) + len(n64_ui.EXT_STRINGS))
+        # COMPLETED is id 93, the D29 strings follow version 2's six
+        def string(i):
+            at = struct.unpack_from(">H", data, head[11] + 2 * i)[0]
+            return data[at:data.index(b"\0", at)].decode()
+        self.assertEqual([string(i) for i in range(92, 100)],
+                         ["@ ms", "Completed", " ", " ", " ", " ", " ", "SPLIT SCREEN"])
         tables = dict(zip(n64_ui.EXT_TABLES, zip(*[iter(n64_ui.EXT_HEADER.unpack_from(data, 32))] * 2)))
         self.assertEqual({k: v[1] for k, v in tables.items()},
                          {"menus": 3, "names": 2, "sounds": 13, "lines": 0, "sequences": 2, "frames": 4})
@@ -165,13 +187,13 @@ class ExtensionTest(unittest.TestCase):
         """A string may hold characters the item font lacks only when that
         font skips them (n64-ui.md 6, G7)."""
         styles = dict(STYLES, ITEM=(1, 0, 0, 0, 0, 0))
-        strings = n64_ui.STRINGS[:-1] + (("MS", "# ms"),)
+        strings = texts_with_ms("# ms")
         with self.assertRaises(ValueError):
             build(ext={}, styles=styles, strings=strings)
         build(ext={"font_flags": {1: n64_ui.SKIPS}}, styles=styles, strings=strings)
         with self.assertRaises(ValueError):     # over 40 characters
-            build(ext={}, strings=n64_ui.STRINGS[:-1] + (("MS", "A" * 41),))
-        build(ext={}, strings=n64_ui.STRINGS[:-1] + (("MS", "A" * 40),))
+            build(ext={}, strings=texts_with_ms("A" * 41))
+        build(ext={}, strings=texts_with_ms("A" * 40))
 
     def test_match_only(self):
         """Kind 3: the episodes from `episode` on are match-only; no text, map or times."""

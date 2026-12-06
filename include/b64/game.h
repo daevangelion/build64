@@ -28,17 +28,21 @@
  * selects the pad table (docs/controls.md). packet_bytes: bytes of the
  * game's own per-tick input packet (game_input_t.packet), 0 none, at most
  * GAME_PACKET_MAX. A game tree that does not define game_declare is
- * declared as Blood: 30, GAME_PAD_BLOOD, 0. */
-enum { GAME_PAD_BLOOD, GAME_PAD_SW };
+ * declared as Blood: 30, GAME_PAD_BLOOD, 0. Duke Nukem 3D declares 30,
+ * GAME_PAD_DUKE, 10 (docs/specs/duke-sim.md 1.1). */
+enum { GAME_PAD_BLOOD, GAME_PAD_SW, GAME_PAD_DUKE };
 #define GAME_PACKET_MAX 16
 typedef struct {
- uint32_t tick_hz;      /* game ticks per second: 30 Blood, 40 Shadow Warrior */
+ uint32_t tick_hz;      /* game ticks per second: 30 Blood and Duke Nukem 3D, 40 Shadow Warrior */
  uint32_t pad_layout;   /* GAME_PAD_* */
  uint32_t packet_bytes; /* bytes of the game's own per-tick input packet, 0 none */
  /* Tile numbers the game indexes in gotpic, picanm, tilesiz: 0 = the tile
-  * set's count (Blood); Shadow Warrior 6144 (sw-sim.md 5.2). The engine
-  * binds max(this, the set's count); the extra entries are 0 x 0, no
-  * animation. At most 32256. */
+  * set's count (Blood; Duke Nukem 3D, whose set holds the five run-time
+  * tiles 5,120-5,124 as empty entries: duke-sim.md 3.3); Shadow Warrior
+  * 6144 (sw-sim.md 5.2). The engine binds max(this, the set's count); the
+  * extra entries are 0 x 0, no animation. At most 32256. A tile whose
+  * picture is empty (cooked empty, or past the set) draws nothing at any
+  * size the game writes into tilesiz. */
  uint32_t tile_numbers;
  /* The game's own save unit (docs/architecture.md 6): a game unit the game
   * runs (eng_code_run) only from its save services, beside the engine's
@@ -99,6 +103,9 @@ typedef struct {
 #define GAME_IN_CRAWLLOCK   (1u << 25)
 #define GAME_IN_RUNLOCK     (1u << 26)
 #define GAME_IN_WEAPONMODE  (1u << 27)  /* the current weapon's number again */
+#define GAME_IN_LOOKLEFT    (1u << 28)  /* Duke Nukem 3D (duke-sim.md 2.3) */
+#define GAME_IN_LOOKRIGHT   (1u << 29)
+#define GAME_IN_QUICKKICK   (1u << 30)
 
 /* The loaded map as the game sees it, filled by the engine from the map
  * pack's core header and its game records section (docs/formats/n64-map.md

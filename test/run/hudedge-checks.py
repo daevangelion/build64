@@ -8,9 +8,10 @@ m8-hires-menu.route.
         one STEP per `at T shot` of the scene, in order: X/Y (0..6 each),
         or one number for both. The engine's `hud:` line of each picture
         (engine/test/trace.c) shows that setting, and when message lines
-        were drawn their left column (msg_left) is at least the inset
-        across, max(B64_DRAW2D_MIN_X = 5, 320 * X / 60): clear of the
-        columns the VI never shows (0-3) at 0/0 too.
+        were drawn their leftmost screen column (msg_left, split views'
+        lines at their place on the screen) is at least the inset across,
+        max(B64_DRAW2D_MIN_X = 5, 320 * X / 60): clear of the columns the
+        VI never shows (0-3) at 0/0 too.
     observe hud-moved A B [C D ...]
         pairs of pictures (shot names), the same screen at two settings:
         each pair differs (the HUD or text moved).

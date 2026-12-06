@@ -187,7 +187,7 @@ void *sys_snd_boot(uint32_t bytes)
    * each padded to 16. */
   size_t size=0; pi_addr_t rom=rompak_search_ext(".b64rsp",&size);
   uint32_t *blob=memalign(16,(size+15u)&~15u);
-  for(i=0;i<PREMIX;++i)job[i]=memalign(16,B64_SND_JOB_BYTES);
+  for(i=0;i<PREMIX;++i)job[i]=memalign(16,b64_snd_job_bytes);
   sys_snd_done=memalign(16,16);
 #if B64_SND_RSP==2
   check_out=memalign(16,frames_n*4u);

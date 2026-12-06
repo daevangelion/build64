@@ -23,7 +23,7 @@ at 28 pad 0x0400 0 0
 at 30 pad 0x0000 0 0
 at 36 pad 0x0400 0 0
 at 38 pad 0x0000 0 0
-at 44 pad 0x0400 0 0
+at 44 pad 0x8000 0 0
 at 46 pad 0x0000 0 0
 at 52 pad 0x8000 0 0
 at 54 pad 0x0000 0 0

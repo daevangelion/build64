@@ -5,27 +5,31 @@ one pack section per map, id 0x4000 + the map's index in the map directory.
 Which sectors: the conservative rule B of the static split, from the map
 data (no motion field of src-map.md 8.4, 9.3, 9.5; no point carried or
 moved by a marker); for Shadow Warrior rule S (docs/specs/sw-static.md,
-tools/cook/shadow/static.py) in the same two bits. The lists themselves
+tools/cook/shadow/static.py) and for Duke Nukem 3D rule D
+(docs/specs/duke-static.md, tools/cook/duke/static.py) in the same two
+bits. The lists themselves
 are the engine's own bake: the engine is built for the host with
 BAKE_COOK=1 against a pack holding the maps (the cook's pack without the
 lists sections), and its host binary loads each map and writes every
 listed sector's lists with the hashes the cart checks
 (engine/render/bake_unit.c, B64_BAKE_DUMP). Blood's maps are loaded by the
 game (B64_GAME=blood: the world it starts); Shadow Warrior's by the engine
-alone (no game linked: the cooked map; the few listed sectors whose
-pictures the game's map start changes have their lists dropped by the
-cart's key check, docs/formats/sizing-sw.md 2). This
+alone, and Duke Nukem 3D's likewise (no game linked: the cooked map; the
+few listed sectors whose pictures the game's map start changes have their
+lists dropped by the cart's key check, docs/formats/sizing-sw.md 2,
+duke-cook.md 5.4). This
 module turns those into sections: per sector the lists compressed with the
 pack's LZ (tools/restab/lz.py), in the map's flood order from its start
 sector.
 
     python3 -m tools.cook.n64_lists --ruleb-header OUT.h MAP...
-    python3 -m tools.cook.n64_lists --ruleb-header OUT.h --sw sw|td|wt
+    python3 -m tools.cook.n64_lists --ruleb-header OUT.h --sw sw|td|wt|duke
 
 writes the rule table the host build compiles (engine/render/module.mk,
-BAKE_COOK=1; with --sw every map of that Shadow Warrior cart, BAKE_SW=).
-tools/cook/n64_pack.py --lists and tools/cook/shadow/cart.py --lists cook
-the sections."""
+BAKE_COOK=1; with --sw every map of that Shadow Warrior cart, or of the
+Duke Nukem 3D cart, BAKE_SW=; their data B64_SW_DATA).
+tools/cook/n64_pack.py --lists, tools/cook/shadow/cart.py --lists and
+tools/cook/duke/cart.py --lists cook the sections."""
 import argparse
 import collections
 import importlib.util
@@ -238,8 +242,8 @@ def sections(pack, maps, root, work, jobs=None, sw=None):
     the map directory, name, map)] of the data extract `root`, baked by the
     engine's host build against `pack` (bytes: the cook's pack without them)
     in `work` (a scratch directory, removed afterwards). sw: the Shadow
-    Warrior cart (sw, td, wt) whose maps these are (rule S, no game), else
-    Blood's (rule B, the game linked)."""
+    Warrior cart (sw, td, wt) whose maps these are (rule S, no game), or
+    duke (rule D, no game), else Blood's (rule B, the game linked)."""
     jobs = jobs or os.cpu_count() or 4
     work = pathlib.Path(work)
     if work.exists():
@@ -266,13 +270,18 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ruleb-header", type=pathlib.Path, required=True, metavar="OUT")
     ap.add_argument("--data", type=pathlib.Path, default=pathlib.Path(os.environ.get("B64_DATA", DATA)))
-    ap.add_argument("--sw", choices=("sw", "td", "wt"), help="every map of this Shadow Warrior cart, by rule S "
-                    "(data: $B64_SW_DATA, else the default Shadow Warrior extract)")
+    ap.add_argument("--sw", choices=("sw", "td", "wt", "duke"), help="every map of this Shadow Warrior cart, by "
+                    "rule S, or of the Duke Nukem 3D cart, by rule D (data: $B64_SW_DATA, else the default extract)")
     ap.add_argument("maps", nargs="*")
     ns = ap.parse_args(argv)
     if bool(ns.sw) == bool(ns.maps):
         ap.error("name Blood maps or one Shadow Warrior cart (--sw)")
-    if ns.sw:
+    if ns.sw == "duke":
+        from .duke import cart, source, static
+        data = source.Data(pathlib.Path(os.environ.get("B64_SW_DATA", source.DATA)))
+        text = ruleb_header([(cart.map_name(n), cart.map_view(data.map(n))) for n in data.map_names()],
+                            static.rule_bits)
+    elif ns.sw:
         from .shadow import cart, source, static
         data = source.Data(pathlib.Path(os.environ.get("B64_SW_DATA", source.DATA)))
         text = ruleb_header([(cart.map_name(n), cart.map_view(data.map(ns.sw, n))) for n in data.map_names(ns.sw)],

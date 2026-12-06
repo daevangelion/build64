@@ -115,8 +115,8 @@ void getzrange(int32_t x, int32_t y, int32_t z, int16_t sectnum, int32_t *ceilz,
     break;
    }
    default:
-    /* Alignment 48: no candidate; outside the domain except in the SW variant (sw-sim.md 3.3). */
-    if (!(world_sw & WORLD_SW_ALIGN48)) build_domain_fault("getzrange");
+    /* Alignment 48: no candidate; outside the domain except in the 3D Realms variant (sw-sim.md 3.3). */
+    if (!(world_3dr & WORLD_3DR_ALIGN48)) build_domain_fault("getzrange");
     continue;
    }
    if (z > under && under > *ceilz) { *ceilz = under; *ceilhit = 49152 + i; }

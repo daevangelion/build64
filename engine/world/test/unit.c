@@ -175,6 +175,13 @@ static void test_math(void)
  randomseed = 17;
  for (accumulator = 0, i = 0; i < 1000000; ++i) accumulator = accumulator * 31u + (uint32_t)krand();
  CHECK(accumulator == 148614177u && randomseed == 1403605457);
+ /* The 3D Realms distance approximations: duke-sim.md 6.1's values, then
+  * the swaps (every order of the arguments and signs gives the same). */
+ CHECK(build_dist2d(1000, 0) == 962 && build_dist2d(1000, 1000) == 1360 && build_dist2d(-300, 400) == 504);
+ CHECK(build_dist2d(400, -300) == 504 && build_dist2d(0, -1000) == 962 && build_dist2d(0, 0) == 0);
+ CHECK(build_dist3d(1000, 1000, 1000) == 1688 && build_dist3d(0, 0, 500) == 469 && build_dist3d(300, -400, 1200) == 1387);
+ CHECK(build_dist3d(1200, 300, -400) == 1387 && build_dist3d(-400, 1200, 300) == 1387 && build_dist3d(500, 0, 0) == 469);
+ CHECK(build_dist2d(INT32_MIN, 0) == 2063597568 && build_dist3d(INT32_MIN, 0, 0) == 2013265920);
  wsrand(1);
  for (accumulator = 0, i = 0; i < 1000000; ++i) accumulator = accumulator * 31u + (uint32_t)wrand();
  CHECK(accumulator == 4224037194u && build_wrandstate == 2493285313u);
@@ -670,7 +677,7 @@ static void test_lenient(void)
  CHECK(clipmove(&x, &y, &z, &s, 100 << 14, 0, 64, 0, 0, CLIPMASK0) == 0 && x == 100 && build_clipline_overflows() == overflows + 2);
 }
 
-/* ---- the Shadow Warrior engine-call variant (sw-sim.md 3.3, 3.4 c) ----
+/* ---- the 3D Realms engine-call variant (sw-sim.md 3.3, 3.4 c) ----
  * The rules no probe record decides, each checked against Blood's
  * variant, which must give the other answer (the negative control). */
 static int32_t room_move(int variant, int32_t walls, int32_t target, int32_t *ox, int32_t *oy, int16_t *os)
@@ -719,7 +726,7 @@ static int32_t strip_scan(int variant, int32_t sectors, hitdata_t *hit)
  return hitscan(&from, 0, 16384, 0, 0, hit, CLIPMASK1);
 }
 
-static void test_sw_variant(void)
+static void test_3dr_variant(void)
 {
  uint32_t faults;
  int32_t o[4], cz, ch, fz, fh, x, y, z, r;
@@ -727,7 +734,20 @@ static void test_sw_variant(void)
  vec3_t from;
  hitdata_t hit;
  /* Alignment 48: no part in getzrange, hitscan, clipmove, and no fault. */
- tw_variant = BUILD_VARIANT_SW; world_b(); tw_variant = BUILD_VARIANT_BLOOD;
+ tw_variant = BUILD_VARIANT_3DR; world_b(); tw_variant = BUILD_VARIANT_BLOOD;
+ {
+  /* krand: duke-sim.md 3.1's vectors, from randomseed 17 and 0. */
+  static const int32_t from17[8][2] = {
+   {7155, 468938558}, {1326, 86936935}, {25075, 1643351260}, {34122, -2058724947},
+   {16832, 1103165098}, {36251, -1919216029}, {37310, -1849802712}, {47557, -1178234615}
+  };
+  static const int32_t from0[3][2] = { {0, 1}, {420, 27584622}, {31314, 2052237015} };
+  int k;
+  randomseed = 17;
+  for (k = 0; k < 8; ++k) CHECK(krand() == from17[k][0] && randomseed == from17[k][1]);
+  randomseed = 0;
+  for (k = 0; k < 3; ++k) CHECK(krand() == from0[k][0] && randomseed == from0[k][1]);
+ }
  getzrange(512, 2048, -20000, 0, &o[0], &o[1], &o[2], &o[3], 64, CLIPMASK0);
  sprite[0].cstat = 0;
  getzrange(512, 2048, -20000, 0, &cz, &ch, &fz, &fh, 64, CLIPMASK0);
@@ -745,18 +765,21 @@ static void test_sw_variant(void)
  r = clipmove(&x, &y, &z, &s, -4000 * 16384, 0, 64, 0, 0, CLIPMASK0);
  CHECK(r == 3 - 32768);
  /* 1,024 clip lines: a round room of 300 walls asks for 1,500 (five per
-  * wall, walls 205 on beyond the first 1,024). Toward wall 250 the SW
+  * wall, walls 205 on beyond the first 1,024). Toward wall 250 the 3D Realms
   * variant holds no line of the walls there and leaves the room; Blood's
   * holds them and stops at one of them. */
- r = room_move(BUILD_VARIANT_SW, 300, 250, &x, &y, &s);
+ r = room_move(BUILD_VARIANT_3DR, 300, 250, &x, &y, &s);
  CHECK(build_clipline_peak() >= 1024 && (int64_t)x * x + (int64_t)y * y > 1500 * 1500 && s == -1);
  r = room_move(BUILD_VARIANT_BLOOD, 300, 250, &x, &y, &s);
  CHECK(r >= 32768 + 205 && r < 32768 + 300 && (int64_t)x * x + (int64_t)y * y < 500 * 500 && s == 0);
  /* No 512-sector cap: a row of 600 sectors open end to end. hitscan's
-  * flood reaches the far wall in the SW variant; Blood's list fills at
+  * flood reaches the far wall in the 3D Realms variant; Blood's list fills at
   * 512 sectors and the ray meets nothing. */
- CHECK(strip_scan(BUILD_VARIANT_SW, 600, &hit) == 0 && hit.sect == 599 && hit.wall == 4 * 599 + 1 && hit.x == 600 * 64);
+ CHECK(strip_scan(BUILD_VARIANT_3DR, 600, &hit) == 0 && hit.sect == 599 && hit.wall == 4 * 599 + 1 && hit.x == 600 * 64);
  CHECK(strip_scan(BUILD_VARIANT_BLOOD, 600, &hit) == 0 && hit.sect == -1 && hit.wall == -1);
+ /* The control: Blood's variant (bound last) keeps build-math.md's krand. */
+ randomseed = 17;
+ CHECK(krand() == 435);
 }
 
 /* ---- inside() from the grid's wall-free cells (cache.c) ---- */
@@ -935,7 +958,7 @@ int tw_unit_run(int32_t pool)
  test_misc();
  test_bind();
  if (!WORLD_STRICT) test_lenient();
- if (!WORLD_STRICT) test_sw_variant();
+ if (!WORLD_STRICT) test_3dr_variant();
  test_cells();
  test_passive();
  test_net();

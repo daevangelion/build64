@@ -26,7 +26,7 @@ static int rate_one;
 void b64_rate_set(const game_decl_t *d)
 {
 #if B64_SW
- if((d->tick_hz!=30u && d->tick_hz!=40u) || d->pad_layout>GAME_PAD_SW || d->packet_bytes>GAME_PACKET_MAX ||
+ if((d->tick_hz!=30u && d->tick_hz!=40u) || d->pad_layout>GAME_PAD_DUKE || d->packet_bytes>GAME_PACKET_MAX ||
     d->tile_numbers>32256u)
 #else
  /* frame.h: no schedule, Blood's pad table and no packets in this build */

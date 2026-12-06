@@ -404,6 +404,8 @@ One boot arena plus the output's own buffers, nothing after boot:
 | mixer banks 2 x 256 x 4, decode run (384 samples, section 6.1) | 2,048 + 768 |
 | decoder states 9 x 80 | 720 |
 | **arena** | **88,896** |
+| since D31 (MidiSynth): the slot records 9 x 4 x 40 moved here from the image's bss | +1,440 |
+| carts with MIDI songs (`n64-midi.md`, `docs/design/midi.md` 3): the sequencer state, 16 voices, 16 decoder states; mix jobs 2 x 8,192 B instead of 2 x 4,096 | Blood shareware arena 68,592, pool peak 92,848 (ares) |
 | cart: SDK AI buffers, two premix buffers, allocation headers | 4,832 |
 | **audio pool peak, cart** | **93,728** of 131,072 (95,408 before section 6.1; revision 1: 101,936) |
 | `B64_SND_RSP=1`: two jobs 2 x 4,096, the microcode 2,976 + 16 B header, the done word | +11,232: **104,960** |

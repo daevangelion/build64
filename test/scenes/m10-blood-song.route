@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# D31 on the Blood shareware cart with the game's own song call (the level's
+# INI Song when the cart has no CD tracks, game/blood levelTryPlayMusic):
+# e1m1 from m4-play's scripted pad input for 600 ticks; the song (Cblood2)
+# must start once and play, with no stream or output underrun; mixer cost,
+# MIDI counts and pool peak are recorded.
+scene m10-blood-song
+start boot
+map e1m1
+ticks 600
+seed 0
+game blood play
+hash every 0
+render every-tick
+observe pools
+observe m4-pool
+observe m10-midi starts=1 playing=1 missing=0
+observe m4-voices underruns=0
+observe m4-out ai_underruns=0
+observe m4-io tick_peak<=24576
+observe m4-cost
+at 0 pad 0 0 0
+at 30 pad 0 0 60
+at 90 pad 0x2000 0 60
+at 150 pad 0x2000 40 40
+at 210 pad 0 -40 60
+at 270 pad 0x2000 0 0
+at 330 pad 0x0010 30 50
+at 390 pad 0 0 0
+at 450 pad 0x2000 40 40
+at 510 pad 0 0 60
+at 570 pad 0 0 0

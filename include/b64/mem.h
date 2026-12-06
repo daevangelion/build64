@@ -92,4 +92,9 @@ void b64_mem_log(void);
 void mem_account(int pool, uint32_t used);
 /* Reduce an unused pool by exactly one byte, for a production overflow gate. */
 void mem_limit(int pool, uint32_t capacity);
+/* Boot, once per row, while the CARVE row is empty: take `bytes` (a
+ * multiple of 16) off the row's end for good; the row's budget shrinks by
+ * them (architecture 4.1: the MIDI song row from the tile row). Fatal
+ * otherwise. */
+void *mem_carve_tail(int pool, uint32_t bytes);
 #endif

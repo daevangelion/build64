@@ -12,12 +12,14 @@
  *   image  1008 (Pak table 984): the same ROM's image; the size gate
  *           checks it against pools-sw.def's smaller row
  *   fb, zbuf 300, 150 (as Blood): the stock display
- *   tiles   504 (Pak table 1060): the half-resolution world textures
+ *   tiles   512 (Pak table 1060): the half-resolution world textures
+ *           (504 until the stock reserve became 6 KiB with Blood's, D31,
+ *           Main's decision: the 8 KiB to this, the tightest row)
  *   state   584 (Pak table 1966): what the 4 MiB leaves, 384 KiB of
  *           dynamic records and the game's 200 KiB of statics (fight-heavy
  *           play has overflowed 384 KiB of records)
  *   lists, render, gameres, io: as pools-sw.def, carved here
- * The rows sum to 4082 KiB, 14 KiB reserve.
+ * The rows sum to 4090 KiB, 6 KiB reserve.
  * Tools parse this file: keep one B64_POOL per line, decimal KiB. */
 B64_POOL(image,    1008, IMAGE)
 B64_POOL(stack,      64, FIXED)
@@ -28,7 +30,7 @@ B64_POOL(gpu,       144, CARVE)
 B64_POOL(audio,     128, CARVE)
 B64_POOL(libheap,     4, CARVE)
 B64_POOL(map,       664, CARVE)
-B64_POOL(tiles,     504, CARVE)
+B64_POOL(tiles,     512, CARVE)
 B64_POOL(lists,     128, CARVE)
 B64_POOL(render,    196, CARVE)
 B64_POOL(state,     584, CARVE)

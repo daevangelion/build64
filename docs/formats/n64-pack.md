@@ -36,12 +36,15 @@ decode in place when it is stored compressed (section 4).
 | 21 | MBIT texel mask bitmaps of both tile sets | 64-byte blocks on a texel query miss | as used | `n64-masks.md` |
 | 24 | B64M voxel model impostors and `voxel.dat`'s tile-to-model table (always; `n64_pack.py --no-models` leaves it out) | boot, resident (`tiles` row) | compressed | `n64-models.md` |
 | 25 | B64M of the half-resolution set (with section 12) | boot, resident, in place of 24 on a console without an Expansion Pak | compressed | `n64-tiles.md` 6 |
+| 26 | MIDD MIDI songs: directory, song records, Standard MIDI Files (D31; carts whose data has MIDI songs and no CD music: the Blood and Shadow Warrior shareware, Duke) | directory and records checked at boot; a song's record by byte range at its start, into the song row | as used | `n64-midi.md` |
+| 27 | MIDB MIDI instrument bank: the songs' samples, B64A (with 26) | by byte range at a song's start, into the song row | as used | `n64-midi.md` |
 | 32..35 | B64G game resources: SEQ, QAVSIM, COSINE, SURFACE (`n64_pack.py --game`) | boot, before `game_init`, resident (`gameres` row) | compressed | `n64-game.md` |
 | 36 | B64G game resource QAV (`--game`) | directory at boot (`gameres` row); bodies by byte range on request | as used | `n64-game.md` |
 | 37 | B64G game resource INI (`--game`) | boot, resident (`gameres` row) | compressed | `n64-game.md` |
 | 38 | B64U UI section: front-end look and message lines (`n64_pack.py --ui`) | game scene boot, resident (engine/ui's own 8 KiB buffer; 1,104 B for Blood) | as used (fixed buffer) | `n64-ui.md` |
-| 39 | B64V cutscenes (Shadow Warrior, `tools/cook/shadow/cart.py`): one row per animation in the game's animation order 0..3 (SW.ANM, SWEND.ANM, SUMOCINM.ANM, ZFCIN.ANM) | rows at boot; frames by byte range while playing | as used | `tools/cook/n64_cuts.py` |
+| 39 | B64V cutscenes, version 2 (each row's frame period in 1/120 s, `eng_cut_period`): one row per animation in the game's animation order, at most 16 (Shadow Warrior, `tools/cook/shadow/cart.py`: 0..3 SW.ANM, SWEND.ANM, SUMOCINM.ANM, ZFCIN.ANM; Duke Nukem 3D: the 11 ANM files, `docs/specs/duke-cook.md` 7) | rows at boot; frames by byte range while playing | as used | `tools/cook/n64_cuts.py` |
 | 40..42 | B64G game resources PALETTE, PLOCK, EDITION (Shadow Warrior) | boot, resident (`gameres` row) | as used | `n64-game.md` |
+| 43 | B64G game resource CON (Duke Nukem 3D: the compiled scripts, `docs/specs/duke-cook.md` 4) | boot, resident (`gameres` row), read-only | compressed | `n64-game.md` |
 | 256 + 2m | map m core | map load, `map` row | compressed | `n64-map.md` |
 | 257 + 2m | map m game records | map load, `map` row, handed to `game_map_start` | compressed | `n64-map.md` 5 |
 | 0x4000 + m | map m static lists (`n64_pack.py --lists`; `B64_BAKE=1`, the default, architecture D25) | header and directory at map load (`map` row); a sector's stream by byte range when the flood reaches it, into the lists cache (`lists` row) | as used (each sector's stream compressed) | section 7 |
@@ -260,6 +263,36 @@ merge set 14 cooked it):
 | pack | 51,118,704 | 46,199,040 | 47,479,072 |
 | cart end (2 MiB + pack) | 53,215,856 | 48,296,192 | 49,576,224 |
 | free of 64 MiB | 13,893,008 | 18,812,672 | 17,532,640 |
+
+**The Duke Nukem 3D cart** (D30, `docs/specs/duke-cook.md`;
+`tools/cook/duke/cart.py`): `python3 -m tools.cook.duke.cart --lists --ui
+[--con-dir DIR] -o PACK` cooks `DUKE3D.GRP` and `DUKE.RTS` (both checked by
+SHA-256) into one tile set (0..5,124 and the UI's 5,125..5,421, no
+half-resolution set), TPAL with 26 lookups and three base palette variants
+(view ids 0, 1, 5),
+41 maps with their rule-D static lists (`docs/specs/duke-static.md`,
+`n64_lists --sw duke`), the VOCs the scripts name with the taunts, the 11
+cutscenes (B64V), PALETTE (40), the compiled CON image (43, from the game
+side's `make duke-con`) and the UI section; the MIDI songs and bank (26,
+27) come from `n64_midi` (D31). `tools/cook/duke/check.py` validates every
+section of the pack against the data before the cook writes it. Measured
+at m10-duke-cook (cart bytes; sprite pool 4,096, cutscene rows of R - 1
+frames, GameDuke's CON image of 121,340 bytes, no songs and bank yet):
+
+| Class | Duke Nukem 3D |
+|---|---:|
+| art (TEXL, TDIR, TMET, TPAL) | 13,111,456 |
+| masks (MBIT, MDIR) | 1,254,992 |
+| sound effects and taunts | 3,727,344 |
+| music (songs and bank, D31) | 0 |
+| maps (cores, records, MAPS) | 2,038,976 |
+| static lists | 4,690,672 |
+| cutscenes | 8,356,256 |
+| game resources (PALETTE, CON), UI, TABL | 45,232 |
+| file table | 3,328 |
+| pack | 33,228,256 |
+| cart end (2 MiB + pack) | 35,325,408 |
+| free of 64 MiB | 31,783,456 |
 
 ## 6. Measured (Blood 1.21 data, 2026-11-18)
 

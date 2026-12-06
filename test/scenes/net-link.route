@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # The online link's cart test (test/run/net.sh ares, docs/design/net.md
 # section 6): the cart's front end on ares with its SummerCart64 USB model
-# (ARES_SC64=1), JOIN SERVER (the main menu's last row, present when the SC64
+# (ARES_SC64=1), MULTIPLAYER, ONLINE (selectable when the SC64
 # answers), A on the SERVER BROWSER's first row (the bridge's --server) once
 # its list is in, then the scripted pads from tick 400 as one co-op player on
 # the server's E1M1 (net-qw-server-e1m1) through tools/net/bridge.py's FIFOs,
@@ -12,7 +12,7 @@
 scene net-link
 start boot
 map e1m1
-ticks 3000
+ticks 3024
 seed 0
 game blood front
 pads 1
@@ -21,32 +21,38 @@ observe log '(?s)^qw-client: state=PLAYING.*^qw-client: end slot=[0-9]+ state=PL
 # JOIN SERVER, the browser's first row
 at 20 pad 0x1000 0 0
 at 22 pad 0x0000 0 0
-at 28 pad 0x0800 0 0
+at 28 pad 0x0400 0 0
 at 30 pad 0x0000 0 0
-at 36 pad 0x8000 0 0
+at 36 pad 0x0400 0 0
 at 38 pad 0x0000 0 0
-at 194 pad 0x8000 0 0
-at 196 pad 0x0000 0 0
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x0400 0 0
+at 54 pad 0x0000 0 0
+at 60 pad 0x8000 0 0
+at 62 pad 0x0000 0 0
+at 218 pad 0x8000 0 0
+at 220 pad 0x0000 0 0
 # played
-at 400 pad 0x0000 0 0
-at 430 pad 0x8000 0 60
-at 490 pad 0x0000 40 0
-at 550 pad 0x2000 0 0
-at 610 pad 0x0000 -40 -30
-at 700 pad 0x0002 0 0
-at 850 pad 0x0000 0 60
-at 1000 pad 0x8000 80 0
-at 1150 pad 0x0000 0 0
-at 1300 pad 0x2000 -80 0
-at 1450 pad 0x0000 0 -60
-at 1600 pad 0x4000 0 0
-at 1750 pad 0x0000 30 30
-at 1900 pad 0x0000 0 0
-at 2050 pad 0x0001 0 60
-at 2200 pad 0x0000 -20 40
-at 2350 pad 0x2000 0 0
-at 2500 pad 0x0000 60 -60
-at 2650 pad 0x0000 0 0
-at 2800 pad 0x8000 0 60
-at 2950 pad 0x0000 -60 0
-at 2970 pad 0x0000 0 0
+at 424 pad 0x0000 0 0
+at 454 pad 0x8000 0 60
+at 514 pad 0x0000 40 0
+at 574 pad 0x2000 0 0
+at 634 pad 0x0000 -40 -30
+at 724 pad 0x0002 0 0
+at 874 pad 0x0000 0 60
+at 1024 pad 0x8000 80 0
+at 1174 pad 0x0000 0 0
+at 1324 pad 0x2000 -80 0
+at 1474 pad 0x0000 0 -60
+at 1624 pad 0x4000 0 0
+at 1774 pad 0x0000 30 30
+at 1924 pad 0x0000 0 0
+at 2074 pad 0x0001 0 60
+at 2224 pad 0x0000 -20 40
+at 2374 pad 0x2000 0 0
+at 2524 pad 0x0000 60 -60
+at 2674 pad 0x0000 0 0
+at 2824 pad 0x8000 0 60
+at 2974 pad 0x0000 -60 0
+at 2994 pad 0x0000 0 0

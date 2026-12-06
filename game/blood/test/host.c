@@ -36,6 +36,9 @@ static uint8_t mapPool[HOST_MAP_BYTES] __attribute__((aligned(16)));
 static uint32_t nGameStateUsed, nMapUsed, nMapWorld, nRequests;
 static uint8_t *pXSectors, *pXWalls, *pXSprites;
 static const char *pzHostData;
+/* The data's CD tracks (eng_snd_music_tracks): its bloodNN.ogg files, none
+ * in the shareware's. */
+static int32_t nHostTracks;
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 static int le16(const uint8_t *p) { return (int16_t)(p[0]|(p[1]<<8)); }
@@ -232,6 +235,13 @@ void host_open(const char *pzDataDir)
     pIniText[0] = ReadFile(pzDataDir, "blood.ini", &nIniBytes[0]);
     if (DataPath(pzDataDir, "cryptic/CRYPTIC.INI", path, sizeof(path)))
         pIniText[1] = ReadFile(pzDataDir, "cryptic/CRYPTIC.INI", &nIniBytes[1]);
+    nHostTracks = 0;
+    for (int i = 1; i < 100; i++)
+    {
+        char name[16];
+        snprintf(name, sizeof(name), "blood%02d.ogg", i);
+        nHostTracks += DataPath(pzDataDir, name, path, sizeof(path));
+    }
 }
 
 /* docs/formats/src-sound.md section 2: effect id -> SFX record -> RAW by name. */
@@ -382,7 +392,27 @@ int eng_snd_ambient(int32_t sfx_id, int32_t x, int32_t y, int32_t z, int32_t nea
     return -1;
 }
 void eng_snd_ambient_clear(void) { host_snd_requests++; }
-void eng_snd_music(int32_t track, int32_t loop) { (void)loop; host_music_track = track; host_snd_requests++; }
+void eng_snd_music(int32_t track, int32_t loop) { (void)loop; host_music_track = track; host_music_song[0] = 0; host_snd_requests++; }
+int32_t eng_snd_music_tracks(void) { return nHostTracks; }
+/* A song is BLOOD.RFF's MID entry of that name (any case, ".MID" left
+ * out); playing one stops the CD track. */
+char host_music_song[16];
+int32_t eng_snd_song(const char *name, uint32_t flags)
+{
+    (void)flags;
+    host_snd_requests++;
+    size_t n = 0;
+    while (name[n] && name[n] != '.' && n < sizeof(host_music_song)-1)
+        n++;
+    char song[16];
+    memcpy(song, name, n);
+    song[n] = 0;
+    if (!Lookup(&blood, "MID", song, 0))
+        return -1;
+    memcpy(host_music_song, song, n+1);
+    host_music_track = 0;
+    return 0;
+}
 void eng_snd_volume(int32_t fx, int32_t music) { (void)fx; (void)music; host_snd_requests++; }
 
 /* 2D: logged to host_2d_log when set (blood-trace --draw), counted. */

@@ -5,10 +5,11 @@ coding, which the CPU plays with copies and fills into one 8-bit frame
 buffer converted through the animation's palette.
 
 Section "B64V" (big endian):
-    header 16    "B64V", version 1, animations A, 0
-    A rows 16    u16 width, u16 height, u16 rate (frames per second as
-                 stored), u16 frames F, u32 offset of the animation's block
-                 from the section start (a multiple of 16), u32 its bytes
+    header 16    "B64V", version 2, animations A, 0
+    A rows 16    u16 width, u16 height, u16 period (a frame's time in
+                 1/120 s; 0: none whole), u16 frames F, u32 offset of the
+                 animation's block from the section start (a multiple of
+                 16), u32 its bytes
     block        256 x u16 RGBA5551 palette (index 255 included), then
                  (F + 1) x u32 offsets of each frame's stream from the
                  block start (the last: the end), then the streams, the
@@ -17,6 +18,13 @@ Section "B64V" (big endian):
 A frame's stream draws it over the previous frame (frame 0 over zeros);
 the player reads a frame's stream by its offsets with one cart read
 (pieces of 4 KiB at most) and decodes it at the frame's time.
+
+Version 2 (docs/specs/duke-cook.md 7, Main 2026-12-06) replaced version 1's
+rate (frames per second as stored) by the period, which the engine gives
+the game (eng_cut_period): a game whose call sites choose their own frame
+times (Duke Nukem 3D: 9, 10, 14 or 18) passes them as `periods`; otherwise
+a row's period is 120 / the file's rate where that is whole, else 0 (Shadow
+Warrior's SWEND.ANM, 7 frames a second: its game gives its own frame times).
 
 `scale` 2 decimates each frame to every second pixel of every second row
 (the cut proposed for an over-budget cart) before coding."""
@@ -27,7 +35,7 @@ import numpy as np
 from . import colour, src_anm
 from .strict import need
 
-MAGIC, VERSION = b"B64V", 1
+MAGIC, VERSION = b"B64V", 2
 HEADER = struct.Struct(">4sIII")
 ROW = struct.Struct(">HHHHII")
 MIN_RUN = 4          # a run of this many equal changed pixels is coded as a run
@@ -130,18 +138,28 @@ def block(anim, scale=1):
     return _pad(body), width, height
 
 
-def section(anims, scale=1):
-    """(section bytes, report) of [(name, src_anm.Anim)]."""
+def period_of(anim):
+    """120 / the file's rate in 1/120 s where that is whole, else 0: the
+    row's period when the game gives none."""
+    return 120 // anim.rate if anim.rate > 0 and 120 % anim.rate == 0 else 0
+
+
+def section(anims, scale=1, periods=None):
+    """(section bytes, report) of [(name, src_anm.Anim)]. periods: one u16
+    per row, the frame period in 1/120 s; None: period_of each file."""
+    need(periods is None or len(periods) == len(anims), "one period per animation", len(anims))
     rows, blocks, report = [], [], {}
     at = HEADER.size + ROW.size * len(anims)
     at += -at % 16
-    for name, anim in anims:
+    for k, (name, anim) in enumerate(anims):
         data, width, height = block(anim, scale)
+        period = period_of(anim) if periods is None else periods[k]
         need(len(anim.frames) <= 0xFFFF, "too many frames", name)
-        rows.append(ROW.pack(width, height, anim.rate, len(anim.frames), at, len(data)))
+        need(0 <= period <= 0xFFFF, "period outside 0..65535", name)
+        rows.append(ROW.pack(width, height, period, len(anim.frames), at, len(data)))
         blocks.append(data)
-        report[name] = {"width": width, "height": height, "rate": anim.rate, "frames": len(anim.frames),
-                        "seconds": round(len(anim.frames) / anim.rate, 1) if anim.rate else None,
+        report[name] = {"width": width, "height": height, "rate": anim.rate, "period": period, "frames": len(anim.frames),
+                        "seconds": round(len(anim.frames) * period / 120, 1) if period else None,
                         "bytes": len(data)}
         at += len(data)
     out = HEADER.pack(MAGIC, VERSION, len(anims), 0) + b"".join(rows)

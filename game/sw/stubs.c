@@ -96,7 +96,8 @@ int handleevents(void) { return 0; }
 int MUSIC_ErrorCode;
 int NumVoices = 8, NumChannels = 2, NumBits = 16, MixRate = 22050, MusicDevice, FXDevice;
 void *MusicParams;
-unsigned char lumplockbyte[1];
+/* sounds.c's RTS locks: ClearSoundLocks walks slots 0..10 at every map start */
+unsigned char lumplockbyte[11];
 char cachedebug;
 /* What the simulation still asks the sound library: "not playing", "no
  * voice" (sw-audio.md R1). The sound itself is sounds.c's sound layer on

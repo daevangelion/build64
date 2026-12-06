@@ -30,7 +30,7 @@ int tw_unit_run(int32_t pool);
 enum { TW_MINLINES = 768 };
 extern int tw_discipline; /* BUILD_LISTS_TAIL unless a test sets it */
 extern int tw_variant;    /* BUILD_VARIANT_BLOOD unless a test sets it */
-extern uint32_t tw_sw_off; /* WORLD_SW_* rules taken away after build_set_variant (negative controls) */
+extern uint32_t tw_3dr_off; /* WORLD_3DR_* rules taken away after build_set_variant (negative controls) */
 void tw_world_new(int32_t sectors, int32_t walls, int32_t sprites, int32_t pool, int32_t tiles, int32_t cliplines);
 /* Rebuild the lists after the caller filled sprite[0..sprites-1]. */
 void tw_world_rebind(int32_t sprites);

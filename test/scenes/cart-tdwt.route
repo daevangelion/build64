@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# The Twin Dragon and Wanton Destruction carts (architecture D28): the
+# game's front end from the title over the cart pack, as cart-sw, with the
+# map $whirl (both carts have it; the delivered td and wt ROMs' scene). No
+# pad events: on a console or an interactive emulator it keeps running on
+# the pad; under the test harness it ends after its ticks with a picture.
+# The shipping ROMs: make rom codefit B64_GAME=sw B64_TEST=0 ROUTE_PAD=4096
+#   B64_PACK=<python3 -m tools.cook.shadow.cart --cart td|wt --lists --ui pack>
+#   SCENE=test/scenes/cart-tdwt.route (tools/build.py --game td|wt)
+scene cart-tdwt
+start boot
+map $whirl
+ticks 120
+seed 0
+game sw front
+observe pools
+at 100 shot title

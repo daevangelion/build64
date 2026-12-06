@@ -131,7 +131,7 @@ EXT_LAYOUT = {"MSG_ALIGN": 1, "LOGO_TIME": LOGO_TIME, "FIGURE_IDLE": SEQ_IDLE, "
 # 5.5: the original's texts, else this project's in its style.
 STRINGS = {
     "PRESS_START": "Press Start", "MAIN": "Main Menu", "NEW_GAME": "New Game", "LOAD_GAME": "Load Game",
-    "SAVE_GAME": "Save Game", "OPTIONS": "Options", "RESUME": "Resume", "QUIT": "Quit", "EPISODE": "Episode",
+    "SAVE_GAME": "Save Game", "SETTINGS": "Settings", "RESUME": "Resume", "QUIT": "Quit", "EPISODE": "Episode",
     "SKILL": "Skill", "PAUSED": "Game Paused", "EMPTY": "Empty", "DAMAGED": "Damaged", "NO_MEDIUM": "No Save Medium",
     "SAVING": "Saving...", "LOADING": "Loading...", "SAVED": "Saved", "SAVE_FAILED": "Save Failed",
     "LOAD_FAILED": "Load Failed", "FX": "Sound Volume", "MUSIC": "Music Volume", "CONTROLS": "Controls",
@@ -154,6 +154,8 @@ STRINGS = {
     "BROWSER": "Server Browser", "REFRESH": "Refresh", "SEARCHING": "Searching...",
     "NO_SERVERS": "No Servers Found", "NO_REPLY": "No Reply", "OTHER_VERSION": "Other Version",
     "PC_ONLY": "PC Only", "MS": " ms",
+    "SPLIT_SCREEN": "Split Screen", "NO_LINK": "No Network Link", "VIDEO": "Video", "AUDIO": "Audio",
+    "LAYOUT": "Layout", "RESOLUTION": "Resolution", "CROSSHAIR": "Crosshair",
 }
 # 4.4, 1.5; the original's prompt names the PC's space bar.
 EXT_STRINGS = {"COMPLETED": "Completed", "BEST_TIME": "3D Realms Best Time:  ", "PAR_TIME": "Par Time:  ",
@@ -170,6 +172,9 @@ MENUS = {
     "MAIN": _ROOT, "PAUSE": _ROOT, "NET_PAUSE": _ROOT,
     "EPISODE": (-1, PX["CURSOR"], _PLACED | _LEFT | n64_ui.MENU_SUBTITLES, *_LARGE_ROWS, 30, 55, 38, 0, 20),
     "SKILL": (-1, PX["CURSOR"], _PLACED | _LEFT, *_LARGE_ROWS, 30, 55, 19, 0, 0),
+    # MULTIPLAYER and SETTINGS (architecture D29): short lists as the skill list
+    "MULTI": (-1, PX["CURSOR"], _PLACED | _LEFT, *_LARGE_ROWS, 30, 55, 19, 0, 0),
+    "SETTINGS": (-1, PX["CURSOR"], _PLACED | _LEFT, *_LARGE_ROWS, 30, 55, 19, 0, 0),
     "OPTIONS": (-1, PX["CURSOR"], _PLACED | _LEFT | n64_ui.MENU_VALUES_LEFT, *_MENU_ROWS, 30, 36, 12, 150, 0),
     "LOAD": (-1, PX["CURSOR"], 0, *_MENU_ROWS, 0, 0, 0, 0, 0),
     "SAVE": (-1, PX["CURSOR"], 0, *_MENU_ROWS, 0, 0, 0, 0, 0),
@@ -300,7 +305,7 @@ def section(tiles, game, data, logo_row=None):
     """The section (bytes, report) from the cart's tile dict with
     glyph_tiles() in it; logo_row: the cutscene row of logo_animation(),
     None when the cart has no cutscene section (no logo screen)."""
-    strings = tuple((name, TITLES[game] if name == "TITLE" else STRINGS[name]) for name, _ in n64_ui.STRINGS)
+    strings = tuple((name, TITLES[game] if name == "TITLE" else STRINGS[name]) for name, _ in n64_ui.TEXTS)
     voc = data.files(game, ".VOC")
     missing = sorted({s[0] for s in SOUNDS.values()} - set(voc))
     need(not missing, "UI sounds not in the game's files", missing)

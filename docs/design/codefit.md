@@ -72,7 +72,7 @@ reachable fatals `code unit ... does not fit` and `pool code overflow`.
    plants a pointer into unit test and must be refused. The map start
    peak is then the game's closure + 7 (at most 8 families + mp = 25 + 7).
 2. Units front and save are built for size (-Os): 4 and 3 pages.
-3. A match's menus load front only; leaving OPTIONS with a change in a
+3. A match's menus load front only; leaving a SETTINGS page with a change in a
    match writes the settings record at once by the settings swap: front
    unloaded, save loaded, the record pumped over the next frames (the paused
    view drawn without the menu, pads ignored), save unloaded, front loaded

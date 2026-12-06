@@ -1,0 +1,144 @@
+build64 behaviour oracle: Duke Nukem 3D (jfduke3d 55c5f95), headless, in the vault
+==============================================================================
+Owner: OracleDuke (build64 D30). Dirty side only. Everything here stays in the vault.
+
+DO NOT MODIFY THIS TREE (~/.build64-dirty/oracle-duke/). Fixtures are produced from
+it and must stay reproducible. For your own measurements build a private copy with
+your patches stacked (it never touches this one):
+
+    B64_DUKE_VAULT_DIR=.build64-dirty/notes/<YourName>/oracle-duke \
+    B64_DUKE_PATCHES=<dir with 0001-0004 + yours> test/oracle/duke/build.sh
+
+or copy it (podman unshare cp -a ~/.build64-dirty/oracle-duke ~/.build64-dirty/notes/<YourName>/)
+and build/patch the copy. The pristine clone is ~/.build64-dirty/duke/jfduke3d (with its
+submodules jfbuild, jfmact, jfaudiolib); never build there.
+
+What is here
+------------
+  jfduke3d/          jfduke3d 55c5f95 + submodules (git archives) + the oracle patches
+                     (build64 repo: test/oracle/patches/duke/*.patch), built in place
+  jfduke3d/duke3d    the binary (x86-64, SDL2, classic 8-bit software renderer only)
+  jfduke3d/src/oracle*.c         the exporters (job interpreter and its parts)
+  run-job.sh         runs one job file headless
+  run/<name>/        per-run working directories (log, config, data link)
+  build.log, BUILD.txt   last build log; commit, patches, flags, compiler, binary hash
+
+Build (from the build64 repo, as the login user): test/oracle/duke/build.sh
+  make duke3d USE_POLYMOST=0 USE_OPENGL=0 USE_ASM=0 RELEASE=1 WITHOUT_GTK=1 \
+       CFLAGS="-fomit-frame-pointer -O2 -funsigned-char"
+
+Run
+---
+  podman unshare sh ~/.build64-dirty/oracle-duke/run-job.sh <job-file> [<run-name>]
+  Game data: DUKE3D.GRP from $B64_WORK/data/duke (read-only; the GRP's own CON scripts,
+  not the loose copies beside it). Address randomisation is off for the process.
+
+The job file and its outputs may live outside the vault. The run uses SDL's dummy
+video and audio drivers. The simulation only advances on `run` (one call of the
+game's domovethings() per tick, 30 ticks per second); totalclock is 4 x ticks done
+since the last map start, restart or `loadgame game` (the game resets it at each),
+set before and after every tick; the wall clock is never read. lockclock is the
+game's own (it adds 4 in every tick).
+
+Fixed settings: effects and music off (no devices); messages off (ud.fta_on 0);
+auto-aim on, mouse aiming off, weapon switch mode 3 for every player; auto-run off;
+skill 2 alone, 0 in multiplayer, unless `skill` says otherwise; sprite pool 4096 (the
+original game's MAXSPRITES; jfbuild's own is 16384); the C library generator
+(sound choices, weapon jitter when drawn, computer players) is seeded with 1 just
+before the map loads.
+
+Job file: one command per line, `#` comments.
+  out <dir>                       where the following outputs go
+  skill <0..4>                    before `map` (the game's ud.player_skill: 1 Piece of Cake .. 4)
+  spritepool <n>                  before `map`; sprite slots the engine hands out (64..16384)
+  players <n> <mode>              before `map`: n players (1..8) in one process (the game's
+                                  fake multiplayer, -q), mode = ud.m_coop: 0 dukematch,
+                                  1 co-operative, 2 dukematch without spawn
+  netopts <monsters_off> <respawn_monsters> <respawn_items> <respawn_inventory> <marker> <ffire>
+                                  before `map`, with players > 1; default 1 1 1 1 1 1 (the
+                                  game's fake-multiplayer start)
+  god <0|1>                       the game's god switch (ud.god); before or after `map`
+  restart <0|1>                   1: a dead single player's restart (the player pressed open)
+                                  is carried out as the game's main loop does (the map is
+                                  entered again, the clock starts again); 0 (default): it is
+                                  counted and the player stays dead
+  map <episode> <level>           load and start a map (1 1 = E1L1.MAP ... 4 11)
+  input <file>                    controller script of player 0 (below)
+  inputp <p> <file>               controller script of player p
+  packets <file>                  recorded packets of player 0 (below); replaces `input`
+  packetsp <p> <file>             recorded packets of player p
+  autopilot <mask> <seed>         after `map`: players whose bit is set take every tick's input
+                                  from the oracle's scripted player (it reads the game state:
+                                  runs, turns away when stuck, fires in bursts, presses open,
+                                  changes weapons, turns towards a visible opponent, presses
+                                  open while dead); record its packets to replay the run
+  record <prefix>                 from now on write every player's packets to <prefix>-p<n>.txt
+  endrecord
+  run <n>                         advance n ticks; inputs that run out give all-zero packets
+  trace <name> / endtrace         <name>.trace: one record now and one after every tick;
+                                  <name>.hashes: one text line per record
+  hashes <name> / endhashes       <name>.hashes only (long runs)
+  snapshot <name>                 <name>.snap: world tables, lists, tiles, generator, the game's
+                                  player records, globals, per-sprite records and tables
+  info <name>                     <name>.info: counts, peaks, bounds, settings, players, exits
+
+Engine probes (patch 0002):
+  probe <name> <n> <seed>         <name>.<function>.probe: n recorded calls of each engine
+                                  function Duke calls, on the state of the moment
+                                  (docs/specs/oracle-fixtures.md 7; 24-28:
+                                  docs/specs/duke-oracle-fixtures.md). Tables, lists,
+                                  generator and krand count are unchanged afterwards
+
+Pictures (patch 0003; 0010 extends it):
+  pic <name> <w> <h> <x> <y> <z> <ang> <horiz> <sect>
+                                  the game's 3D view (displayrooms) with the local player's
+                                  view put at the pose for the call: <name>.pix (w*h bytes,
+                                  8-bit), .rgb (256 x RGB), .pose. horiz 100 = level. z:
+                                  absolute, f<n> = n above the floor at (x,y), c<n> = n below
+                                  the ceiling; sect -1 = find it. Drawn 16 times over a frame
+                                  cleared to 0, the last kept. Drawing changes game state:
+                                  trace, snapshot and save in other jobs
+  picplayer <name> <w> <h>        the same from the local player's own view
+
+Saved games (patch 0004; 0040 extends it):
+  savegame <name>                 the game's own save (slot 0, blank screen picture) copied to
+                                  <name>.sav; <name>.savx, text: tick, clock_ticks, result,
+                                  bytes, krand_calls, randomseed, global_random, lockclock,
+                                  everyothertime, players
+  loadgame <name> [game|exact]    the game's own load of <name>.sav over the running map, then
+                                  the tick and krand count from <name>.savx and every player's
+                                  input from that tick on. game (default): the clock, lockclock
+                                  and everyothertime as the load leaves them (0); exact: put
+                                  back to the save's. <name>.loadx: tick, mode, result. The
+                                  game refuses a save of more than one player in a one-machine
+                                  session (it compares with the network player count, 1)
+
+Controller script (`input`): text, `count forward strafe turn aim bits` per line,
+`count` consecutive ticks. forward/strafe -90..90 (40 walk key, 80 running;
+strafe positive = left), turn = the packet's avel (-128..127, positive =
+clockwise), aim = horz, bits = the packet's bits (unsigned decimal). The oracle
+turns forward/strafe into the packet's world momentum with the player's angle
+before the tick, exactly as the game's getinput() does, plus the conveyor push
+the last tick left (fricxv, fricyv):
+  fvel = mulscale9(fwd, sin(ang+2560)) + mulscale9(str, sin(ang+2048)) + fricxv
+  svel = mulscale9(fwd, sin(ang+2048)) + mulscale9(str, sin(ang+1536)) + fricyv
+
+Packet file (`packets`, `record`): text, `count fvel svel avel horz bits` per line:
+the game's own per-tick input packet as it is put into the player's input queue.
+A replay of a recording gives the same trace byte for byte.
+
+Bits: 0 jump, 1 crouch, 2 fire, 3 aim up, 4 aim down, 5 run, 6 look left, 7 look right,
+8-11 weapon key (1-10, 11 previous, 12 next), 12 steroids, 13 look up, 14 look down,
+15 night vision, 16 medkit, 18 centre view, 19 holster, 20 inventory left, 22 quick
+kick, 23 aim mode, 24 holoduke, 25 jetpack, 27 inventory right, 28 turn around,
+29 open, 30 use inventory. Refused in scripts: 17 (multiplayer save/load), 21 pause,
+26 quit, 31 escape.
+
+Level exits set MODE_EOL and the next level number; the oracle counts the exit,
+puts back the level numbers and the game mode, so a run stays on its map (`info`:
+level_exits_ignored, first_exit_tick). If the game itself ends the process (a fatal
+error calls exit), the job leaves ABORTED.txt and a closed trace in `out`; a job
+error leaves FAILED.txt.
+
+Binary layouts: build64 repo, docs/specs/duke-oracle-fixtures.md.
+Capture sets and how jobs are generated: build64 repo, test/oracle/duke/capture.py.

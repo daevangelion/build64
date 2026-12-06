@@ -90,3 +90,40 @@ press actions go to the first only. Turn and movement are per game tick.
 run lock toggles the game's own running mode). The SWAPPED layout
 exchanges Z and R as for Blood. `engine/test/unit.c` checks the table and
 the schedule against Blood's as the control.
+
+## Duke Nukem 3D (`GAME_PAD_DUKE`)
+
+A game that declares `GAME_PAD_DUKE` gets this one (`docs/specs/duke-sim.md`
+2.4: **provisional**, built on the original's key functions; it gets a play
+check when there is a cart). R is a shift as for Shadow Warrior (R + Z
+still fires; R alone does nothing). 30 game ticks a second, one per engine
+tick.
+
+| Pad | game_input_t | |
+|---|---|---|
+| stick up / down | `forward` = y x 2048 / 80 | |
+| stick left / right | `turn` = x x 24,576 (full deflection: the game's turn 30, 60 angle units per tick) | |
+| C-left / C-right | `strafe` = +2048 / -2048 | held |
+| C-up / C-down | `GAME_IN_AIMUP` / `GAME_IN_AIMDOWN`; both: `GAME_IN_LOOKCENTER` | held |
+| R + C-up / R + C-down | `GAME_IN_LOOKUP` / `GAME_IN_LOOKDOWN` | held |
+| R + C-left / R + C-right | `GAME_IN_LOOKLEFT` / `GAME_IN_LOOKRIGHT` | held |
+| Z | `GAME_IN_FIRE` | held |
+| A | `GAME_IN_JUMP` | held |
+| B | `GAME_IN_USE` | held |
+| L | `GAME_IN_CROUCH` | held |
+| D-pad left / right | `GAME_IN_PREVWEAPON` / `GAME_IN_NEXTWEAPON` | press |
+| D-pad up | `GAME_IN_QUICKKICK` | press |
+| D-pad down | `GAME_IN_USEITEM` | press |
+| R + D-pad left / right | `GAME_IN_PREVITEM` / `GAME_IN_NEXTITEM` | press |
+| R + D-pad down | `GAME_IN_HOLSTER` | press |
+| R + D-pad up | `GAME_IN_SPIN180` | press |
+| R + L | `item` = 4 (jetpack) | press |
+| R + B | `item` = 1 (medkit) | press |
+| R + A | `item` = 5 (night vision) | press |
+| START | `GAME_IN_PAUSE` (the engine's pause menu) | press |
+
+`look`, `weapon` and `GAME_IN_RUN` stay 0: full stick is already running
+speed. Steroids and the holoduke are used by selecting them (R + D-pad)
+and using the selected item (D-pad down). The SWAPPED layout exchanges Z
+and R as for Blood. `engine/test/unit.c` checks the table against Shadow
+Warrior's as the control.

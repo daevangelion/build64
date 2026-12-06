@@ -21,6 +21,7 @@ static const uint8_t pak_row[] = {
 static int booted;
 static void *boot_card_borrow;
 static uint8_t library_owned[B64_MEM_COUNT];
+static uint8_t tail_carved[B64_MEM_COUNT];
 #ifdef B64_POOLS_STOCK_DEF
 /* The stock table (include/b64/mem.h B64_POOLS_STOCK_DEF): the same rows
  * in the same order and kinds (a PAK row a CARVE row), no PAK rows, and
@@ -161,6 +162,16 @@ void mem_limit(int id,uint32_t capacity)
  if(!booted || p->kind!=B64_CARVE || p->used || !capacity || capacity>=p->budget)
   sys_error("pool %s invalid limit",p->name);
  p->budget=capacity;
+}
+void *mem_carve_tail(int id,uint32_t bytes)
+{
+ b64_mem_stats_t *p=get(id);
+ if(!booted || p->kind!=B64_CARVE || p->used || library_owned[id] || tail_carved[id] || !bytes || (bytes&15u) ||
+    bytes>=p->budget)
+  sys_error("pool %s invalid tail carve of %lu bytes",p->name,(unsigned long)bytes);
+ tail_carved[id]=1; p->budget-=bytes;
+ log_printf("pool %s tail carve %lu bytes, budget %lu\n",p->name,(unsigned long)bytes,(unsigned long)p->budget);
+ return p->base+p->budget;
 }
 void b64_mem_stats(int id,b64_mem_stats_t *out) { *out=*get(id); }
 void *mem_borrow_boot_card(void)

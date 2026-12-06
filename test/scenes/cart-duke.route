@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# The Duke Nukem 3D cart (architecture D30; stock 4 MiB first,
+# docs/specs/duke-cook.md 10): the game's front end from the title over the
+# cart pack, as cart-sw. No pad events: on a console or an interactive
+# emulator it keeps running on the pad; under the test harness it ends
+# after its ticks with a picture.
+# The shipping ROM: make rom codefit B64_GAME=duke B64_TEST=0 ROUTE_PAD=4096
+#   B64_PACK=<python3 -m tools.cook.duke.cart --con-dir DIR --lists --ui --complete pack>
+#   SCENE=test/scenes/cart-duke.route (tools/build.py --input <Duke directory>)
+scene cart-duke
+start boot
+map e1l1
+ticks 120
+seed 0
+game duke front
+observe pools
+at 100 shot title

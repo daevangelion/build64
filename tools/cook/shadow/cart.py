@@ -93,8 +93,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from .. import (CONTENT, build_map, n64_cuts, n64_game, n64_lists, n64_map, n64_masks, n64_models, n64_music,
-                n64_pack, n64_snd, n64_tiles, n64_ui, src_anm, src_art, src_voc, tilefmt, tilescale)
+from .. import (CONTENT, build_map, n64_cuts, n64_game, n64_lists, n64_map, n64_masks, n64_midi, n64_models,
+                n64_music, n64_pack, n64_snd, n64_tiles, n64_ui, src_anm, src_art, src_voc, tilefmt, tilescale)
 from ..strict import need
 from . import maps as swmaps
 from . import shareware
@@ -582,6 +582,10 @@ def cook(data, cart, cache, jobs=None, music_bits=n64_music.DEFAULT_BITS, music_
             parts, report["music"] = music(data.tracks(), music_bits,
                                            music_rate or n64_music.DEFAULT_RATES[music_bits], snd_cache, workers)
             sections.update(parts)
+        else:
+            # no CD music (the shareware): its MIDI songs (architecture D31)
+            parts, report["midi"] = n64_midi.sections(data.files(game, ".MID"), cache=snd_cache)
+            sections.update(parts)
         animations = data.animations(game, CARTS[cart].animations)
         decoded = [(label, src_anm.parse(body, label)) for label, body in animations]
         if ui:      # the logo screen (shadow/ui.py): the row after the game's animations
@@ -599,7 +603,8 @@ def cook(data, cart, cache, jobs=None, music_bits=n64_music.DEFAULT_BITS, music_
 
 KINDS = (("art: tile texels", ("TEXL",)), ("art: tile tables and palettes", ("TDIR", "TMET", "TPAL", "TABL")),
          ("art: opacity masks", ("MDIR", "MBIT")), ("art: voxel impostors", ("B64M",)),
-         ("maps", ("map cores", "map records", "MAPS")), ("sounds", ("sound effects",)), ("music", ("music",)),
+         ("maps", ("map cores", "map records", "MAPS")), ("sounds", ("sound effects",)),
+         ("music", ("music", "MIDI songs", "MIDI bank")),
          ("cutscenes", ("cutscenes",)), ("game resources", ("game resources",)), ("static lists", ("static lists",)))
 
 
@@ -611,18 +616,19 @@ def section_kind(ident):
     return n64_pack.section_kind(ident)
 
 
-def build(sections, lz_cache):
+def build(sections, lz_cache, kind=section_kind, compressed=()):
     """(pack, stored bytes on the cart per kind, file table bytes): the pack
     as n64_pack writes it (tools/restab). With a half-resolution set the full
     TDIR is stored as it is used: the 2D layer reads its entries by byte
-    range (n64-tiles.md 6)."""
+    range (n64-tiles.md 6). kind: the report's kind of a section id;
+    compressed: ids stored compressed beside n64_pack.compressible's."""
     restab = n64_pack._restab()
     raw = {n64_pack.ID_TILEDIR} if n64_pack.ID_TILEDIR_HALF in sections else set()
-    table, pack = restab.build(sections.items(), {i for i in sections if n64_pack.compressible(i) and i not in raw},
-                               lz_cache)
+    table, pack = restab.build(sections.items(), {i for i in sections if (n64_pack.compressible(i) or i in compressed)
+                                                  and i not in raw}, lz_cache)
     kinds = {}
     for ident, _, size, _, stored, _ in restab.parse(table)[1]:
-        k = kinds.setdefault(section_kind(ident), {"sections": 0, "raw": 0, "cart": 0})
+        k = kinds.setdefault(kind(ident), {"sections": 0, "raw": 0, "cart": 0})
         k["sections"] += 1
         k["raw"] += size
         k["cart"] += (stored + 15) & ~15

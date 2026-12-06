@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# D31: the MIDI song CBLOOD2 looped from tick 0 (engine/snd/scene-midi.c)
+# for 20 s; the same request at tick 30 keeps it. test/run/midi-check.py
+# checks the notes' output frames against the Standard MIDI File (onsets,
+# tempo) and the WAV's onsets against the notes.
+scene m10-midi
+start boot
+ticks 600
+seed 1
+observe pools
+observe m4-pool
+observe m4-driver midi
+observe m4-voices underruns=0
+observe m4-out ai_underruns=0
+observe m4-cost
+at 0 pad 0 0 0

@@ -1,0 +1,349 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle sound probes for JFDuke3D (layer 0020, after patches
+0001-0004): adds src/oracle_audio.c only, picked up by the extension slot of
+src/oracle.c. Job commands `sound`, `soundlog`, `soundwatch`, `soundstate`,
+`teleport`, `voiceprobe` (described at the top of the file), and a tick-clocked
+mixer: the file defines SDL_OpenAudio, so jfaudiolib's SDL driver hands it its
+output callback, and mixes exactly MixRate/30 frames after every tick. Without a
+`sound` command the oracle behaves as before (no effects device, sound option
+off; every fixture unchanged). Used by test/oracle/duke/audio.py for
+docs/specs/duke-audio.md. The added file is build64's own work under
+GPL-2.0-only.
+
+--- /dev/null
++++ b/src/oracle_audio.c
+@@ -0,0 +1,333 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle sound probes for JFDuke3D (patch 0020; not part of
++// jfduke3d). Included by src/oracle.c's extension slot; applied in the vault
++// by build64's test/oracle/duke/build.sh. Used by test/oracle/duke/audio.py for
++// docs/specs/duke-audio.md.
++//
++// The default oracle runs with no effects device and the sound option off.
++// These job commands start the effects device and choose what drives the
++// mixer, so that the game's use of sound state can be compared with sound off:
++//   sound <device 0|1> <sound option 0|1> <ambience option 0|1> <wall|tick>
++//       before `map`. device 1 starts the effects device (SDL driver, the
++//       game's own setup with its default voice count and rate).
++//       wall: SDL's dummy output thread consumes the mix in real time;
++//       tick: that thread gets silence and the oracle mixes exactly
++//             floor(MixRate x ticks / 30) output frames after every tick.
++//   soundlog <name> / endsoundlog   <name>.sndlog, text (below)
++//   soundwatch <id>                 log the voice counts of sound <id> when they change
++//   soundstate <name>               <name>.sndstate: the answers the game's sound
++//                                   queries give now (settings, voice counts, owners)
++//   teleport <x> <y> <ang>          after `map`: player 0 to (x, y) on the floor of
++//                                   that sector, facing ang
++//   voiceprobe <first> <last> <max> after `map`, device on, tick clock: every table
++//                                   entry played alone as a listener sound; ticks of
++//                                   output until its voice ends (at most <max>)
++// Log lines (tick = ticks done after the current one), in order: after the tick
++// `t`, on/off and w lines; then the tick's mix (tick clock), then `m` and the
++// on/off and w lines of changes the mix made (voices that ended call back into
++// the game there):
++//   t <tick> <voices> <3d voices> <ambient voices> <ambient actors on>   when changed
++//   m <tick> <voices after the mix>                                      when changed
++//   on|off <tick> <sprite> <lotag>       a MUSICANDSFX actor's on/off word changed
++//   w <tick> <id> <3d voices> <all voices>   a watched sound's counts changed
++//   probe <id> <pitch low> <pitch high> <ticks> | noname | loop | none
++//
++// The tick clock needs jfaudiolib's SDL output callback. Rather than patch the
++// library, this file defines SDL_OpenAudio itself (the static library's call
++// resolves to it): it records the library's callback, installs its own, and
++// opens the device through the real SDL_OpenAudio found with dlsym.
++
++#include <dlfcn.h>
++#ifndef RTLD_NEXT
++#define RTLD_NEXT ((void *)-1l)
++#endif
++
++extern int numenvsnds;  // sounds.c: ambient voices counted by the last pan3dsound
++
++typedef void (*ACallback)(void *userdata, unsigned char *stream, int len);
++typedef struct  // SDL2's SDL_AudioSpec
++{
++    int freq;
++    unsigned short format;
++    unsigned char channels, silence;
++    unsigned short samples, padding;
++    unsigned int size;
++    ACallback callback;
++    void *userdata;
++} AudSpec;
++
++extern void SDL_LockAudio(void);
++extern void SDL_UnlockAudio(void);
++
++static ACallback aRealCb;
++static void *aRealUd;
++static int aDev, aClock;            // aClock 0 wall, 1 tick
++static long long aMixTicks, aFrames;
++static FILE *aLog;
++static int aWatch[16], aNWatch, aWatchPrev[16][2];
++static signed char aOn[MAXSPRITES];
++static int aPrev[5] = { -1, -1, -1, -1, -1 }, aPrevMix = -1;
++
++static void AudCallback(void *ud, unsigned char *stream, int len)
++{
++    (void)ud;
++    if (aClock == 1 || !aRealCb) memset(stream, 0, len);
++    else aRealCb(aRealUd, stream, len);
++}
++
++int SDL_OpenAudio(AudSpec *desired, AudSpec *obtained)
++{
++    int (*real)(AudSpec *, AudSpec *) = (int (*)(AudSpec *, AudSpec *))dlsym(RTLD_NEXT, "SDL_OpenAudio");
++    if (!real) OFAIL("sound: SDL_OpenAudio not found");
++    aRealCb = desired->callback;
++    aRealUd = desired->userdata;
++    desired->callback = AudCallback;
++    desired->userdata = NULL;
++    return real(desired, obtained);
++}
++
++// one tick of output through the game's mixer (tick clock only)
++static void MixOneTick(void)
++{
++    static unsigned char scratch[4096];
++    long long target;
++    int bytes;
++    if (!aRealCb) return;
++    aMixTicks++;
++    target = (long long)MixRate * aMixTicks / 30;
++    bytes = (int)(target - aFrames) * NumChannels * (NumBits / 8);
++    aFrames = target;
++    SDL_LockAudio();
++    while (bytes > 0)
++    {
++        int n = bytes < (int)sizeof(scratch) ? bytes : (int)sizeof(scratch);
++        aRealCb(aRealUd, scratch, n);
++        bytes -= n;
++    }
++    SDL_UnlockAudio();
++}
++
++static int Voices(int which)
++{
++    int j, n = 0;
++    for (j = 0; j < NUM_SOUNDS; j++) n += which ? Sound[j].num : Sound[j].numall;
++    return n;
++}
++
++static int AmbientOn(void)
++{
++    int i, n = 0;
++    for (i = headspritestat[11]; i >= 0; i = nextspritestat[i])
++        if (sprite[i].picnum == MUSICANDSFX && hittype[i].temp_data[0]) n++;
++    return n;
++}
++
++static void LogCounts(void)
++{
++    int k, v[4];
++    if (!aLog) return;
++    v[0] = Voices(0); v[1] = Voices(1); v[2] = numenvsnds; v[3] = AmbientOn();
++    if (v[0] != aPrev[0] || v[1] != aPrev[1] || v[2] != aPrev[2] || v[3] != aPrev[3])
++    {
++        fprintf(aLog, "t %d %d %d %d %d\n", gTick, v[0], v[1], v[2], v[3]);
++        for (k = 0; k < 4; k++) aPrev[k] = v[k];
++    }
++}
++
++static void LogChanges(void)
++{
++    int i, k;
++    if (!aLog) return;
++    for (i = headspritestat[11]; i >= 0; i = nextspritestat[i])
++    {
++        int on = sprite[i].picnum == MUSICANDSFX && hittype[i].temp_data[0] ? 1 : 0;
++        if (sprite[i].picnum != MUSICANDSFX || on == aOn[i]) continue;
++        fprintf(aLog, "%s %d %d %d\n", on ? "on" : "off", gTick, i, sprite[i].lotag);
++        aOn[i] = (signed char)on;
++    }
++    for (k = 0; k < aNWatch; k++)
++    {
++        int id = aWatch[k];
++        if (Sound[id].num == aWatchPrev[k][0] && Sound[id].numall == aWatchPrev[k][1]) continue;
++        fprintf(aLog, "w %d %d %d %d\n", gTick, id, Sound[id].num, Sound[id].numall);
++        aWatchPrev[k][0] = Sound[id].num;
++        aWatchPrev[k][1] = Sound[id].numall;
++    }
++}
++
++static void AudioAfterTick(void)
++{
++    LogCounts();
++    LogChanges();
++    if (aDev && aClock == 1) MixOneTick();
++    if (aLog)
++    {
++        int v = Voices(0);
++        if (v != aPrevMix) fprintf(aLog, "m %d %d\n", gTick, v);
++        aPrevMix = v;
++        LogChanges();
++    }
++}
++
++static void SoundState(const char *name)
++{
++    FILE *f = OpenOut(name, ".sndstate", "w");
++    int j, k, p, own0[2] = { 0, 0 }, ownv = 0, t2[2] = { 0, 0 }, nosnd[2];
++    fprintf(f, "fxdevice %d musicdevice %d soundtoggle %d musictoggle %d ambiencetoggle %d voicetoggle %d\n",
++            (int)FXDevice, (int)MusicDevice, (int)SoundToggle, (int)MusicToggle, (int)AmbienceToggle, (int)VoiceToggle);
++    fprintf(f, "numvoices %d mixrate %d channels %d bits %d\n", (int)NumVoices, (int)MixRate, (int)NumChannels,
++            (int)NumBits);
++    fprintf(f, "voiceavailable");
++    for (p = 0; p <= 256; p += 64) fprintf(f, " %d:%d", p < 256 ? p : 255, FX_VoiceAvailable(p < 256 ? p : 255));
++    fprintf(f, "\nvoices %d voices3d %d numenvsnds %d\n", Voices(0), Voices(1), numenvsnds);
++    for (j = 0; j < NUM_SOUNDS; j++)
++        for (k = 0; k < 4; k++)
++        {
++            if (SoundOwner[j][k].i == 0) own0[k == 0]++;
++            if (SoundOwner[j][k].voice) ownv++;
++        }
++    fprintf(f, "owner_slots_sprite0 %d of %d first %d of %d; owner_slots_with_voice %d\n", own0[0], NUM_SOUNDS * 3,
++            own0[1], NUM_SOUNDS, ownv);
++    for (k = 0; k < 2; k++)
++    {   // the script's ifnosounds for sprite k
++        for (j = 1; j < NUM_SOUNDS; j++) if (SoundOwner[j][0].i == k) break;
++        nosnd[k] = j == NUM_SOUNDS;
++    }
++    fprintf(f, "ifnosounds sprite0 %d sprite1 %d\n", nosnd[0], nosnd[1]);
++    fprintf(f, "makingsound player %d any %d pain %d\n", ps[0].i, isspritemakingsound(ps[0].i, -1),
++            isspritemakingsound(ps[0].i, DUKE_LONGTERM_PAIN));
++    fprintf(f, "issoundplaying pain listener %d 3d %d all %d\n", issoundplaying(DUKE_LONGTERM_PAIN, 0),
++            issoundplaying(DUKE_LONGTERM_PAIN, 1), issoundplaying(DUKE_LONGTERM_PAIN, 2));
++    for (j = headspritestat[11]; j >= 0; j = nextspritestat[j])
++        if (sprite[j].picnum == MUSICANDSFX) t2[hittype[j].temp_data[1] ? 1 : 0]++;
++    fprintf(f, "musicandsfx_soundcopy 0:%d 1:%d ambient_on %d\n", t2[0], t2[1], AmbientOn());
++    for (p = 0; p < NumPlayers(); p++) fprintf(f, "player %d scream_handle %d\n", p, ps[p].scream_voice);
++    // a request's return value; only probed without a device (it plays nothing then)
++    if (!aDev) fprintf(f, "request_return %d\n", spritesound(DUKE_LONGTERM_PAIN, ps[0].i));
++    fclose(f);
++}
++
++static void Teleport(int x, int y, int ang)
++{
++    short sect = ps[0].cursectnum;
++    struct player_struct *p = &ps[0];
++    updatesector(x, y, &sect);
++    if (sect < 0) OFAIL("teleport: %d %d is in no sector", x, y);
++    p->posx = p->oposx = p->bobposx = x;
++    p->posy = p->oposy = p->bobposy = y;
++    p->posz = p->oposz = sector[sect].floorz - PHEIGHT;
++    p->posxv = p->posyv = p->poszv = 0;
++    p->ang = p->oang = (short)(ang & 2047);
++    p->cursectnum = sect;
++    sprite[p->i].x = x;
++    sprite[p->i].y = y;
++    sprite[p->i].z = sector[sect].floorz;
++    sprite[p->i].ang = p->ang;
++    changespritesect(p->i, sect);
++    if (aLog) fprintf(aLog, "teleport %d %d %d %d sector %d\n", gTick, x, y, p->posz, sect);
++}
++
++static void VoiceProbe(int first, int last, int maxticks)
++{
++    int num, t, before;
++    FILE *f = aLog;
++    if (!aDev || aClock != 1) OFAIL("voiceprobe needs `sound 1 x x tick`");
++    if (first < 0 || last >= NUM_SOUNDS || first > last) OFAIL("voiceprobe: id range");
++    for (num = first; num <= last; num++)
++    {
++        FX_StopAllSounds();
++        clearsoundlocks();
++        if (!sounds[num][0]) { if (f) fprintf(f, "probe %d noname\n", num); continue; }
++        if (soundm[num] & 1) { if (f) fprintf(f, "probe %d loop\n", num); continue; }
++        before = Sound[num].numall;
++        sound(num);
++        if (Sound[num].numall == before) { if (f) fprintf(f, "probe %d %d %d none\n", num, soundps[num], soundpe[num]); continue; }
++        for (t = 1; t <= maxticks; t++)
++        {
++            MixOneTick();
++            if (Sound[num].numall == before) break;
++        }
++        if (f) fprintf(f, "probe %d %d %d %d\n", num, soundps[num], soundpe[num], t <= maxticks ? t : -1);
++    }
++    FX_StopAllSounds();
++    clearsoundlocks();
++}
++
++static int AudioCommand(const char *cmd, char **s)
++{
++    if (!strcmp(cmd, "sound"))
++    {
++        const char *clk;
++        int dev, tog, amb;
++        NoMap(cmd);
++        dev = NeedInt(s, cmd);
++        tog = NeedInt(s, cmd);
++        amb = NeedInt(s, cmd);
++        clk = NeedStr(s, cmd);
++        if (!strcmp(clk, "wall")) aClock = 0;
++        else if (!strcmp(clk, "tick")) aClock = 1;
++        else OFAIL("sound: clock must be wall or tick");
++        SoundToggle = tog ? 1 : 0;
++        AmbienceToggle = amb ? 1 : 0;
++        if (dev && !aDev)
++        {
++            FXDevice = ASS_SDL + 1;
++            SoundStartup();
++            if (!aRealCb) OFAIL("sound: the effects device did not open");
++            aDev = 1;
++        }
++        return 1;
++    }
++    if (!strcmp(cmd, "soundlog"))
++    {
++        const char *nm = NeedStr(s, cmd);
++        if (aLog) fclose(aLog);
++        aLog = OpenOut(nm, ".sndlog", "w");
++        fprintf(aLog, "# device %d soundtoggle %d ambience %d clock %s mixrate %d channels %d bits %d voices %d\n",
++                aDev, (int)SoundToggle, (int)AmbienceToggle, aClock ? "tick" : "wall", (int)MixRate,
++                (int)NumChannels, (int)NumBits, (int)NumVoices);
++        memset(aOn, 0, sizeof(aOn));
++        aPrev[0] = aPrev[1] = aPrev[2] = aPrev[3] = -1;
++        aPrevMix = -1;
++        return 1;
++    }
++    if (!strcmp(cmd, "endsoundlog"))
++    {
++        if (aLog) fclose(aLog);
++        aLog = NULL;
++        return 1;
++    }
++    if (!strcmp(cmd, "soundwatch"))
++    {
++        int id = NeedInt(s, cmd);
++        if (id < 0 || id >= NUM_SOUNDS || aNWatch >= 16) OFAIL("soundwatch: %d", id);
++        aWatchPrev[aNWatch][0] = aWatchPrev[aNWatch][1] = -1;
++        aWatch[aNWatch++] = id;
++        return 1;
++    }
++    if (!strcmp(cmd, "soundstate"))
++    {
++        NeedMap(cmd);
++        SoundState(NeedStr(s, cmd));
++        return 1;
++    }
++    if (!strcmp(cmd, "teleport"))
++    {
++        int x, y;
++        NeedMap(cmd);
++        x = NeedInt(s, cmd);
++        y = NeedInt(s, cmd);
++        Teleport(x, y, NeedInt(s, cmd));
++        return 1;
++    }
++    if (!strcmp(cmd, "voiceprobe"))
++    {
++        int a, b;
++        NeedMap(cmd);
++        a = NeedInt(s, cmd);
++        b = NeedInt(s, cmd);
++        VoiceProbe(a, b, NeedInt(s, cmd));
++        return 1;
++    }
++    return 0;
++}

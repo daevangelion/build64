@@ -1,8 +1,12 @@
 # Building build64
 
-build64 builds a **stock 4 MiB Nintendo 64 ROM** (`.z64`) of **Blood** from
-game data you supply: the free Blood shareware v1.11, or your own copy of
-Blood 1.21 with Cryptic Passage. No game data is in this repository.
+build64 builds a **stock 4 MiB Nintendo 64 ROM** (`.z64`) of **Blood** or
+**Shadow Warrior** from game data you supply: the free Blood shareware
+v1.11 or your own copy of Blood 1.21 with Cryptic Passage; the free Shadow
+Warrior shareware v1.2 or your own copy of Shadow Warrior Complete, which
+gives three carts (Shadow Warrior, Twin Dragon, Wanton Destruction); or
+**Duke Nukem 3D** from your own Atomic Edition. No game data is in this
+repository.
 
 ## 1. Repositories used
 
@@ -24,8 +28,13 @@ sudo apt install build-essential ca-certificates gcc-multilib git make python3 p
   `tools/requirements-cook.txt` (numpy 2.5.5 and Pillow 13.0.0, pinned by
   hash; needs network access once). Running the cook tools by hand outside
   that venv needs numpy and Pillow (`python3-numpy python3-pil`).
-- `ffmpeg`: only for registered data (its CD audio tracks become the
-  cart's music).
+- `ffmpeg`: only for registered Blood or Shadow Warrior data (its CD audio
+  tracks become the cart's music).
+- The shareware carts' MIDI music (architecture D31) is played with
+  instruments cooked from FluidR3_GM (MIT licence, `docs/formats/n64-midi.md`
+  1): the first shareware cook downloads it once (119 MB package, checked
+  by SHA-256) into `$B64_WORK/content/soundfont/` (`B64_SOUNDFONT_DIR`);
+  put `FluidR3_GM.sf2` there by hand to cook offline.
 - `gcc-multilib` (32-bit x86 C library for `cc -m32`): the ROMs need it.
   The cook bakes each map's static lists with the engine's host build,
   which compiles with `-m32` (as do `make host` and `make unit`);
@@ -54,7 +63,9 @@ set those variables instead.
 
 `tools/build.py --input` takes the shareware installer, a directory of
 shareware files, or a Blood 1.21 directory (or the Shadow Warrior
-shareware archive or its files), cooks the pack and links the shipping ROM.
+shareware archive or its files, a Shadow Warrior Complete directory, or a
+Duke Nukem 3D Atomic Edition directory), cooks the pack and links the
+shipping ROM.
 
 ### Blood shareware
 
@@ -113,9 +124,75 @@ sw-derived OUT=DIR SW_GRP=FILE`, in `BUILD/sw-derived`) unless `--sw-derived
 DIR` gives them, checked by SHA-256 either way. The ROM links `B64_GAME=sw`
 with `SCENE=test/scenes/cart-sw.route`.
 
+### Registered Shadow Warrior, Twin Dragon, Wanton Destruction
+
+```bash
+python3 tools/build.py --input /path/to/shadow-warrior --out build64-sw.z64
+python3 tools/build.py --input /path/to/shadow-warrior --game td --out build64-td.z64
+python3 tools/build.py --input /path/to/shadow-warrior --game wt --out build64-wt.z64
+```
+
+The directory is Shadow Warrior Complete's (the GOG layout). Each game is
+its own cart: `--game sw` (the default when the directory has `SW.GRP`,
+else `wt`), `td` or `wt`. Each cart needs (file names in any case; checked
+by name, not by SHA-256, before anything runs, and a missing file is named):
+
+| Files | `sw` | `td` | `wt` | Contents |
+| --- | --- | --- | --- | --- |
+| `SW.GRP` | yes | yes | | Shadow Warrior's archive |
+| `dragon/` with `TILES021.ART` ... `TILES023.ART` | | yes | | Twin Dragon: its maps, tiles, sounds and cutscene, over `SW.GRP` |
+| `WT.GRP` | | | yes | Wanton Destruction's archive |
+| `SW.RTS` | yes | yes | yes | the taunts (its entries 1 to 10) |
+| `music/Track02.ogg` ... `Track14.ogg` | yes | yes | yes | the CD audio tracks 2 to 14 |
+
+The pack (`tools/cook/shadow/cart.py --cart sw|td|wt --lists --ui`, to
+`BUILD/sw.pack`, `td.pack` or `wt.pack`) holds the game's maps, each with
+its static lists:
+
+| Cart | Maps | Pack |
+| --- | --- | --- |
+| `sw` | the game's 28 | 57,503,776 bytes |
+| `td` | 28: Twin Dragon's 16 in place of the same-named Shadow Warrior maps, and the other 12 | 61,810,752 bytes |
+| `wt` | 32: its 28 and its four extra multiplayer maps | 59,238,176 bytes |
+
+and, in every cart, the game's whole tile set with its half-resolution set
+(`docs/formats/n64-tiles.md` 6), every sound effect and the taunts, the
+13 CD tracks as music (decoded by ffmpeg; which track a map plays is the
+game's), the four cutscenes and the logo, and the front end's UI section.
+The palette swaps are made as for the shareware, from the cart's GRP
+(`WT.GRP` for `wt`, else `SW.GRP`; the same bytes for the three). The cook
+reads the directory through `BUILD/sw-data`, links named as it opens them.
+The ROM links `B64_GAME=sw` with `SCENE=test/scenes/cart-sw.route` (`sw`)
+or `test/scenes/cart-tdwt.route` (`td`, `wt`).
+
+**Expansion Pak.** The carts run on a stock 4 MiB console, which draws the
+world's textures from the half-resolution set; with an Expansion Pak the
+full set is read and textures are drawn at full resolution.
+
+### Duke Nukem 3D
+
+```bash
+python3 tools/build.py --input /path/to/duke3d --out build64-duke.z64
+```
+
+The directory is Duke Nukem 3D: Atomic Edition's (GOG, version 1.5):
+`DUKE3D.GRP` and `DUKE.RTS` (names in any case), each checked by SHA-256
+by the cook; nothing else of it is read. First the game's CON compiler
+runs on the host over the GRP (`make duke-con`, to `BUILD/duke-con`), then
+the cook (`tools/cook/duke/cart.py --con-dir BUILD/duke-con --lists --ui
+--complete`, to `BUILD/duke.pack`) writes the whole tile set (no
+half-resolution set: the cart is stock 4 MiB first), the 41 maps with
+their static lists, the sound effects the scripts name and the taunts, the
+11 cutscenes, the compiled scripts, the MIDI songs with their instrument
+bank (`docs/architecture.md` D31) and the front end's UI section, and
+refuses a pack that lacks any of them. It reads the directory through
+`BUILD/duke-data`, links named as it opens them. The ROM links
+`B64_GAME=duke` with `SCENE=test/scenes/cart-duke.route`.
+
 ### Flags
 
 - `--build-dir DIR`: intermediate files (default `$B64_WORK/builds/rom`)
+- `--game sw|td|wt`: the Shadow Warrior Complete cart (above)
 - `--n64-inst DIR`, `--n64-gccprefix DIR`: the SDK and toolchain prefixes
 - `--venv DIR`: the cook's venv (default `$B64_COOK_VENV`, else
   `$B64_WORK/venv-cook`, made on first use); `--python PY` cooks with
@@ -137,7 +214,8 @@ with `SCENE=test/scenes/cart-sw.route`.
      --maps e1m1,e1m2,e1m3,e1m4,e1m5,e1m6,e1m7,e1m8 --game --tiles all --sound --ui --lists -o BUILD/shareware.pack
    ```
    (registered: no `--data-set`, the 68 maps of `test/run/campaign.py`,
-   `--art effect=rows:1`, `-o BUILD/campaign.pack`). The
+   `--art effect=rows:1`, `-o BUILD/campaign.pack`; Shadow Warrior:
+   `tools/cook/shadow/cart.py`, section 4). The
    shareware cook reads only the data directory, the repository, Python and
    its own caches, and only files that are the shareware's. `--lists`
    (`n64-pack.md` 7) adds each map's static lists, baked by the engine's
@@ -189,7 +267,8 @@ A ROM is reproducible byte for byte only with all of these:
   another version or another BLAS kernel change bytes of the tile store)
   and on the C library's `cbrt` (glibc 2.39 and 2.44 differ in the last
   bit), and the caches do not record which one made them;
-- the pack's file name (`shareware.pack`, `campaign.pack`: the ROM's file
+- the pack's file name (`shareware.pack`, `campaign.pack`,
+  `sw-shareware.pack`, `sw.pack`, `td.pack`, `wt.pack`: the ROM's file
   table records it).
 
 The link (`make rom`) does not depend on the host: the same pack gives the
@@ -231,11 +310,14 @@ it is switched off until the shareware's terms are settled
 | `B64_SND_CACHE` | `$B64_CONTENT/snd-codec` | encoded sound cache (registered data) |
 | `B64_TILE_VIEWS` | `0` | `make` variable: 1 compiles the render-to-tile path (TV cameras, `docs/specs/sw-view.md` 5.4) that no game uses; only `engine/test/scene-tvcam.c` needs it |
 
-`B64_GAME` also selects the engine's Shadow Warrior paths (`B64_SW`,
-`engine/test/module.mk`): on with `B64_GAME=sw`, the test game or no game;
-off in Blood's builds, which compile them out (the game's view of the frame,
-its pad table, the 40 Hz schedule, picanm save records, gotpic from the
-renderer, its blend levels and large skies, packet runs).
+`B64_GAME` also selects the engine's 3D Realms paths (`B64_SW`,
+`engine/test/module.mk`): on with `B64_GAME=sw` or `duke`, the test game or
+no game; off in Blood's builds, which compile them out (the game's view of
+the frame, the pad tables, the 40 Hz schedule, picanm save records, gotpic
+from the renderer, blend levels and large skies, packet runs), and the pool
+table (`include/b64/pools-sw.def`, `pools-duke.def`, else `pools.def`).
+`B64_GAME=duke` without a `game/duke/module.mk` links the engine's
+stand-in (`engine/test/dukestub.c`: Duke Nukem 3D's declaration only).
 
 The cook's defaults for the data are `$B64_WORK/data/blood` (registered)
 and `$B64_WORK/data/blood-sw` (shareware); `--data` overrides them.
@@ -276,8 +358,8 @@ select, E use, Backspace back, left Ctrl or C crouch, Q/Tab or the wheel
 previous/next weapon, 1-0 weapons, [ ] previous item / use item,
 PageUp/PageDown look, Home centre, Esc pause, F10 mouse capture.
 
-Online play (`docs/design/net-qw.md`, D26): JOIN SERVER, the main menu's
-last row, opens the server screen: ADDRESS (`HOST:PORT` of a
+Online play (`docs/design/net-qw.md`, D26): MULTIPLAYER > ONLINE on the
+main menu opens the server screen (JOIN SERVER): ADDRESS (`HOST:PORT` of a
 `b64-server`, whose default port is 27464) and NAME (default PLAYER) are
 text fields (Enter on a row edits it, Enter or Esc ends), CONNECT joins.
 The link is direct UDP (`B64_NET_UDP`, no bridge). `--connect HOST:PORT

@@ -1,0 +1,235 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle exporters for JFDuke3D 55c5f9592d2a78e427a2bbdb13ce3c4c9ccf6f04,
+layer on 0001-0004 (it adds only src/oracle_view2.c, found by the extension slot of
+src/oracle.c): view measurements for docs/specs/duke-view.md (place, pic2d, viewstate, hitwall, nextmap, dumptile).
+Applied in the vault by test/oracle/duke/build.sh (patch -p1), in name order.
+The added file is build64's own work under GPL-2.0-only.
+
+--- /dev/null
++++ b/src/oracle_view2.c
+@@ -0,0 +1,224 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 oracle patch 0010: view measurements for docs/specs/duke-view.md.
++// Included by oracle.c (slot ORACLE_HAVE_VIEW2); uses oracle.c's and
++// oracle_view.c's helpers. Applied in the vault by build64's
++// test/oracle/duke/build.sh. Job commands:
++//   place <x> <y> <z> <ang> <horiz> <sect>
++//                       put player 0 there (eye z), at rest, as the game's own
++//                       teleport-like moves do (position, old position, sprite)
++//   pic2d <name> <w> <h> <screen_size>
++//                       the whole frame from player 0's own view: the 3D view
++//                       (displayrooms) and the 2D layer (displayrest: weapon,
++//                       status bar or mini HUD, overlays, crosshair) with the
++//                       game's screen-size option set to <screen_size> for the
++//                       call; drawn 16 times over a cleared frame, the last kept:
++//                       <name>.pix, <name>.rgb (the base palette shown), <name>.frgb
++//                       (the palette after the screen tint), <name>.pose
++//   viewstate <name>    <name>.view: what the view code reads and keeps (below)
++//   hitwall <wall> <atwith>
++//                       the game's wall hit (checkhitwall) by player 0 at the wall's
++//                       midpoint, halfway up the sector across (or the wall's own)
++//   nextmap <episode> <level>
++//                       enter that level as the game's main loop does after a
++//                       level exit (no new game): the sky values carry over
++//   dumptile <name> <tile>
++//                       <name>.tile: `w h` then the tile's bytes (column order)
++// The 16 passes of pic2d change game state as pic does (oracle_view.c).
++
++extern int lastvisinc;
++extern short numclouds, clouds[128], cloudx[128], cloudy[128];
++
++static void V2Pose(FILE *f)
++{
++    const struct player_struct *p = &ps[screenpeek];
++    fprintf(f, "x %d\ny %d\nz %d\nang %d\nhoriz %d\nhorizoff %d\nlook_ang %d\nsect %d\nnewowner %d\n", p->posx,
++        p->posy, p->posz, p->ang, p->horiz, p->horizoff, p->look_ang, p->cursectnum, p->newowner);
++}
++
++static void DoPlace(int x, int y, int z, int ang, int horiz, int sect)
++{
++    struct player_struct *p = &ps[myconnectindex];
++    if (sect < 0 || sect >= numsectors) OFAIL("place: sector %d", sect);
++    p->posx = p->oposx = p->bobposx = x;
++    p->posy = p->oposy = p->bobposy = y;
++    p->posz = p->oposz = z;
++    p->ang = p->oang = (short)ang;
++    p->horiz = p->ohoriz = horiz;
++    p->horizoff = p->ohorizoff = 0;
++    p->posxv = p->posyv = p->poszv = 0;
++    p->cursectnum = (short)sect;
++    setsprite(p->i, x, y, z + PHEIGHT);
++    sprite[p->i].ang = (short)ang;
++    hittype[p->i].bposx = x;
++    hittype[p->i].bposy = y;
++    hittype[p->i].bposz = z + PHEIGHT;
++    setpal(p);
++}
++
++static void DoPic2d(const char *name, int w, int h, int ss)
++{
++    int pass, y, i, keep = ud.screen_size;
++    FILE *f;
++    OvSetMode(w, h);
++    ud.screen_size = ss;
++    vscrn();
++    for (pass = 0; pass < OV_PASSES; pass++)
++    {
++        OvClear();
++        pus = pub = NUMPAGES;
++        displayrooms(screenpeek, 65536);
++        displayrest(65536);
++    }
++    f = OpenOut(name, ".pix", "wb");
++    for (y = 0; y < ydim; y++) fwrite((const uint8_t *)frameplace + ylookup[y], 1, xdim, f);
++    fclose(f);
++    f = OpenOut(name, ".rgb", "wb");
++    for (i = 0; i < 256; i++) { W8(f, curpalette[i].r); W8(f, curpalette[i].g); W8(f, curpalette[i].b); }
++    fclose(f);
++    f = OpenOut(name, ".frgb", "wb");
++    for (i = 0; i < 256; i++) { W8(f, curpalettefaded[i].r); W8(f, curpalettefaded[i].g); W8(f, curpalettefaded[i].b); }
++    fclose(f);
++    f = OpenOut(name, ".pose", "w");
++    fprintf(f, "tick %d\nwidth %d\nheight %d\nkind 2d\nscreen_size %d\nwindow %d %d %d %d\n", gTick, xdim, ydim, ss,
++        windowx1, windowy1, windowx2, windowy2);
++    V2Pose(f);
++    fclose(f);
++    ud.screen_size = keep;
++    vscrn();
++}
++
++static const char *V2Palette(const unsigned char *pal)
++{
++    if (pal == palette) return "base";
++    if (pal == waterpal) return "water";
++    if (pal == slimepal) return "slime";
++    if (pal == titlepal) return "title";
++    if (pal == drealms) return "drealms";
++    if (pal == endingpal) return "ending";
++    return "other";
++}
++
++static void DoViewState(const char *name)
++{
++    const struct player_struct *p = &ps[screenpeek];
++    FILE *f = OpenOut(name, ".view", "w");
++    int k, best = -1, dst = 0x7fffffff;
++    fprintf(f, "tick %d\n", gTick);
++    V2Pose(f);
++    fprintf(f, "mirrors %d\n", mirrorcnt);
++    for (k = 0; k < mirrorcnt; k++)
++    {
++        int d = klabs(wall[mirrorwall[k]].x - p->posx) + klabs(wall[mirrorwall[k]].y - p->posy);
++        if (d < dst) { dst = d; best = k; }
++        fprintf(f, "mirror %d wall %d behind %d overpicnum %d cstat %d manhattan %d\n", k, mirrorwall[k],
++            mirrorsector[k], wall[mirrorwall[k]].overpicnum, wall[mirrorwall[k]].cstat, d);
++    }
++    fprintf(f, "mirror_nearest %d\n", best);
++    fprintf(f, "pskybits %d\nparallaxyscale %d\nparallaxtype %d\npskyoff", pskybits, parallaxyscale, parallaxtype);
++    for (k = 0; k < 8; k++) fprintf(f, " %d", pskyoff[k]);
++    fprintf(f, "\nclouds %d", numclouds);
++    for (k = 0; k < numclouds; k++)
++        fprintf(f, " %d:%d,%d", clouds[k], sector[clouds[k]].ceilingxpanning, sector[clouds[k]].ceilingypanning);
++    fprintf(f, "\ncloud_offsets %d %d\n", numclouds ? cloudx[0] : 0, numclouds ? cloudy[0] : 0);
++    fprintf(f, "camsprite %d", camsprite);
++    if (camsprite >= 0)
++        fprintf(f, " picnum %d counter %d owner %d yvel %d", sprite[camsprite].picnum,
++            hittype[camsprite].temp_data[0], sprite[camsprite].owner, sprite[camsprite].yvel);
++    fprintf(f, "\nscreen_tile %d size %d %d lock %d loaded %d\n", TILE_VIEWSCR, tilesizx[TILE_VIEWSCR],
++        tilesizy[TILE_VIEWSCR], walock[TILE_VIEWSCR], waloff[TILE_VIEWSCR] != 0);
++    fprintf(f, "camerasprite %d\nvisibility %d\nplayer_visibility %d\nconst_visibility %d\nlastvisinc %d\n"
++        "totalclock %d\n", ud.camerasprite, visibility, p->visibility, ud.const_visibility, lastvisinc, totalclock);
++    fprintf(f, "palette %s\npals %d %d %d\npals_time %d\nloogcnt %d\nrotscrnang %d\nearthquaketime %d\n",
++        V2Palette(p->palette), p->pals[0], p->pals[1], p->pals[2], p->pals_time, p->loogcnt, p->rotscrnang,
++        earthquaketime);
++    fprintf(f, "viewingrange %d\nyxaspect %d\nplayer_yrepeat %d\nscreen_size %d\n", viewingrange, yxaspect,
++        sprite[p->i].yrepeat, ud.screen_size);
++    fclose(f);
++}
++
++static void DoHitWall(int w, int atwith)
++{
++    int x, y, z, s;
++    if (w < 0 || w >= numwalls) OFAIL("hitwall: wall %d", w);
++    x = (wall[w].x + wall[wall[w].point2].x) >> 1;
++    y = (wall[w].y + wall[wall[w].point2].y) >> 1;
++    s = wall[w].nextsector >= 0 ? wall[w].nextsector : sectorofwall((short)w);
++    z = (sector[s].ceilingz + sector[s].floorz) >> 1;
++    checkhitwall(ps[myconnectindex].i, (short)w, x, y, z, (short)atwith);
++}
++
++static void DoNextMap(int vol, int lev)
++{
++    int p;
++    if (vol < 1 || vol > 4 || lev < 1 || lev > 11) OFAIL("nextmap %d %d", vol, lev);
++    ud.volume_number = ud.m_volume_number = vol - 1;
++    ud.level_number = ud.m_level_number = lev - 1;
++    for (p = 0; p < NumPlayers(); p++) ps[p].gm = MODE_EOL;
++    if (enterlevel(MODE_EOL)) OFAIL("nextmap %d %d: the game could not enter the level", vol, lev);
++    for (p = 0; p < NumPlayers(); p++) ps[p].gm = MODE_GAME;
++    ready2send = 0;
++    gVolume = vol - 1;
++    gLevel = lev - 1;
++    gClk = 0;
++    PinClock();
++}
++
++static void DoDumpTile(const char *name, int t)
++{
++    FILE *f;
++    if (t < 0 || t >= MAXTILES) OFAIL("dumptile %d", t);
++    if (!waloff[t]) loadtile((short)t);
++    f = OpenOut(name, ".tile", "wb");
++    fprintf(f, "%d %d\n", tilesizx[t], tilesizy[t]);
++    if (waloff[t]) fwrite((const void *)waloff[t], 1, (size_t)tilesizx[t] * tilesizy[t], f);
++    fclose(f);
++}
++
++static int View2Command(const char *cmd, char **s)
++{
++    if (!strcmp(cmd, "place"))
++    {
++        int x, y, z, a, h, sect;
++        NeedMap(cmd);
++        x = NeedInt(s, cmd); y = NeedInt(s, cmd); z = NeedInt(s, cmd);
++        a = NeedInt(s, cmd); h = NeedInt(s, cmd); sect = NeedInt(s, cmd);
++        DoPlace(x, y, z, a, h, sect);
++    }
++    else if (!strcmp(cmd, "pic2d"))
++    {
++        const char *name;
++        int w, h, ss;
++        NeedMap(cmd);
++        name = NeedStr(s, cmd);
++        w = NeedInt(s, cmd); h = NeedInt(s, cmd); ss = NeedInt(s, cmd);
++        DoPic2d(name, w, h, ss);
++    }
++    else if (!strcmp(cmd, "viewstate"))
++    {
++        NeedMap(cmd);
++        DoViewState(NeedStr(s, cmd));
++    }
++    else if (!strcmp(cmd, "hitwall"))
++    {
++        int w, a;
++        NeedMap(cmd);
++        w = NeedInt(s, cmd);
++        a = NeedInt(s, cmd);
++        DoHitWall(w, a);
++    }
++    else if (!strcmp(cmd, "nextmap"))
++    {
++        int v, l;
++        NeedMap(cmd);
++        v = NeedInt(s, cmd);
++        l = NeedInt(s, cmd);
++        DoNextMap(v, l);
++    }
++    else if (!strcmp(cmd, "dumptile"))
++    {
++        const char *name = NeedStr(s, cmd);
++        DoDumpTile(name, NeedInt(s, cmd));
++    }
++    else return 0;
++    return 1;
++}

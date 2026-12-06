@@ -9,9 +9,11 @@ its result line is cleared; 12 ticks after a pause, a quit or a load.
 
 blood, pp-cp: test/scenes/cartset-<cart>-menu.route, every path a player of
 that cart takes from the pad, on an erased medium:
-  - title, main menu; MULTIPLAYER: co-op's episodes and maps, then
-    BloodBath's, stepped through (pictures: only the cart's own), B back
-  - options: every item past both ends and back to its default
+  - title, main menu; MULTIPLAYER, SPLIT SCREEN: co-op's episodes and maps,
+    then BloodBath's, stepped through (pictures: only the cart's own), B
+    back twice
+  - SETTINGS: AUDIO's and CONTROLS' items past both ends and back to their
+    defaults (architecture D29 pages)
   - every listed episode started (the cart's own only: front-paths with
     the cart's episodes and its absent mask), each skill at least once, 60
     ticks walked, paused and quit to the title
@@ -116,9 +118,10 @@ def menu(name):
     rows = cart["rows"]
     r = Route()
     r.lines.append("at 16 shot title")
-    r.comment("title, main menu, MULTIPLAYER: co-op's episodes and maps, then BloodBath's")
+    r.comment("title, main menu, MULTIPLAYER, SPLIT SCREEN: co-op's episodes and maps, then BloodBath's")
     r.press(START, "main")
-    r.presses(DOWN, 3)
+    r.presses(DOWN, 2)                       # MULTIPLAYER
+    r.press(A, "multiplayer")
     r.press(A, "mp-coop")
     r.presses(DOWN, 2)                       # EPISODE
     for k, levels in enumerate(cart["coop"]):
@@ -134,16 +137,21 @@ def menu(name):
         r.presses(RIGHT, levels - 1, f"mp-bb-ep{k}-last")
         r.press(UP)
         r.press(RIGHT, f"mp-bb-ep{k}-next")
+    r.press(B, "multiplayer-after-mp")       # MULTIPLAYER, cursor on SPLIT SCREEN
     r.press(B, "main-after-mp")              # main menu, cursor on MULTIPLAYER
-    r.press(DOWN)                            # wraps to NEW GAME
-    r.comment("options: every item past both ends, back to the defaults")
-    r.presses(DOWN, 2)
+    r.comment("SETTINGS: AUDIO's and CONTROLS' items past both ends, back to the defaults")
+    r.press(DOWN)                            # SETTINGS
+    r.press(A, "settings")
+    r.press(DOWN)                            # AUDIO
     r.press(A, "options")
     for low, high, default in ((0, 15, 12), (0, 15, 12)):
         r.presses(RIGHT, high - default + 1)
         r.presses(LEFT, high - low + 1)
         r.presses(RIGHT, default - low)
         r.press(DOWN)
+    r.press(B, "settings-after-audio")       # SETTINGS, cursor on AUDIO
+    r.press(DOWN)                            # CONTROLS
+    r.press(A)
     r.press(RIGHT); r.press(LEFT); r.press(A); r.press(A, "options-controls")
     r.press(DOWN)
     for k in range(2):
@@ -152,7 +160,8 @@ def menu(name):
         r.presses(RIGHT, 5 - 1)
         if not k:
             r.press(DOWN)
-    r.press(B)
+    r.press(B)                               # SETTINGS
+    r.press(B)                               # main menu
     r.press(B, "title-after-options")
     r.wait(4)
     r.comment("every listed episode started; every skill used")
@@ -211,7 +220,7 @@ def menu(name):
         "# on the other cart.",
         f"scene cartset-{name}-menu", "start boot", "map e1m1", f"ticks {r.t}", "seed 0", "game blood front",
         "observe pools", "observe front", f"observe front-paths {playable} {cart['absent']}", "observe res-miss",
-        "observe log '^snd-music: .* playing=0$'", f"observe saves {loads}",
+        "observe log '^snd-music: .* playing=0 paused=0$'", f"observe saves {loads}",
     ]
     return "\n".join(head + r.lines) + "\n"
 

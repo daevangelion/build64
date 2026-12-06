@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# The power-on after sw-front-menus.route on its medium (B64_SAVE_FILE on
+# the host; ares: ARES_FLASH_IN the image its ARES_FLASH_OUT wrote): the
+# settings record is read, not defaulted, and holds the three values that
+# scene changed: VIDEO TEXTURES SHARP (textures=1), AUDIO EFFECTS VOLUME
+# 11, CONTROLS TURN SPEED 6. B64_GAME=sw, the same pack.
+scene sw-front-menus-boot
+start boot
+map $bullet
+ticks 30
+seed 0
+game sw front
+observe pools
+observe log '(?s)^ui: settings read$.*^ui: options fx=11 music=12 layout=0 turn=6 look=5 .* textures=1 '
+at 20 shot logo

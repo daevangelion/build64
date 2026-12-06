@@ -634,6 +634,9 @@ def main(argv=None):
     ap.add_argument("--bits", type=int, choices=BITS, default=4)
     ap.add_argument("--pack", type=Path, help="write a sound-only pack (restab) here")
     ap.add_argument("--music", action="store_true", help="add MUSD/MUSB (n64_music) to --pack")
+    ap.add_argument("--midi", action="store_true", help="add MIDD/MIDB (n64_midi: SOUNDS.RFF's songs) to --pack")
+    ap.add_argument("--midi-song", action="append", default=[], metavar="NAME=SMF",
+                    help="with --midi: one more song from a file (a test song, test/run/midi.sh)")
     ap.add_argument("--music-bits", type=int, choices=BITS, help="default: n64_music.DEFAULT_BITS")
     ap.add_argument("--music-rate", type=int, help="Hz (default: n64_music.DEFAULT_RATES by music bits)")
     ap.add_argument("--report", type=Path)
@@ -641,8 +644,8 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=WORKERS)
     ap.add_argument("--quality", type=Path, metavar="OUTDIR", help="measure effect quality instead of cooking")
     ns = ap.parse_args(argv)
-    if ns.music and not ns.pack:
-        ap.error("--music needs --pack")
+    if (ns.music or ns.midi) and not ns.pack:
+        ap.error("--music and --midi need --pack")
     if not ns.music and (ns.music_bits or ns.music_rate):
         ap.error("--music-bits/--music-rate need --music")
     if ns.quality:
@@ -658,6 +661,15 @@ def main(argv=None):
         music, music_report = n64_music.cook(ns.data, music_bits, music_rate, ns.cache, ns.workers)
         parts.update(music)
         out["music"] = music_report
+    if ns.midi:
+        from . import n64_midi
+        from .blood.source import Extract
+        songs = n64_midi.blood_songs(Extract(ns.data))
+        for spec in ns.midi_song:
+            name, path = spec.split("=", 1)
+            songs[name] = Path(path).read_bytes()
+        midi, out["midi"] = n64_midi.sections(songs, cache=ns.cache)
+        parts.update(midi)
     if ns.pack:
         restab = _restab()
         table, pack = restab.build(parts.items())

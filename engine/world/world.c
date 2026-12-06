@@ -19,15 +19,15 @@ int automapping;
 ClockTicks totalclock;
 int connecthead, connectpoint2[16] = { -1 }, myconnectindex, numplayers = 1;
 static uint32_t domain_faults;
-uint32_t world_sw;
+uint32_t world_3dr;
 
 void build_set_variant(int variant)
 {
- uint32_t rules = variant == BUILD_VARIANT_SW ? WORLD_SW_ALL : 0u;
- if (variant != BUILD_VARIANT_BLOOD && variant != BUILD_VARIANT_SW) sys_error("world: engine-call variant %d", variant);
+ uint32_t rules = variant == BUILD_VARIANT_3DR ? WORLD_3DR_ALL : 0u;
+ if (variant != BUILD_VARIANT_BLOOD && variant != BUILD_VARIANT_3DR) sys_error("world: engine-call variant %d", variant);
  /* The bound map's calls are in one variant. */
- if (sector && rules != world_sw) sys_error("world: engine-call variant changed while a map is bound");
- world_sw = rules;
+ if (sector && rules != world_3dr) sys_error("world: engine-call variant changed while a map is bound");
+ world_3dr = rules;
 }
 
 void build_domain_fault(const char *function)

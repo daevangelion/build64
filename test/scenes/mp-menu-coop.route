@@ -25,7 +25,7 @@ at 28 pad 0x0400 0 0
 at 30 pad 0x0000 0 0
 at 36 pad 0x0400 0 0
 at 38 pad 0x0000 0 0
-at 44 pad 0x0400 0 0
+at 44 pad 0x8000 0 0
 at 46 pad 0x0000 0 0
 at 52 pad 0x8000 0 0
 at 54 pad 0x0000 0 0
@@ -60,7 +60,7 @@ at 316 pad 0x0400 0 0
 at 318 pad 0x0000 0 0
 at 324 pad 0x0400 0 0
 at 326 pad 0x0000 0 0
-at 332 pad 0x0400 0 0
+at 332 pad 0x8000 0 0
 at 334 pad 0x0000 0 0
 at 340 pad 0x8000 0 0
 at 342 pad 0x0000 0 0
@@ -115,7 +115,7 @@ at 699 pad 0x0400 0 0
 at 701 pad 0x0000 0 0
 at 707 pad 0x0400 0 0
 at 709 pad 0x0000 0 0
-at 715 pad 0x0400 0 0
+at 715 pad 0x8000 0 0
 at 717 pad 0x0000 0 0
 at 723 pad 0x8000 0 0
 at 725 pad 0x0000 0 0

@@ -255,10 +255,10 @@ void world_lists_load(int32_t numsprites)
 int32_t insertsprite(int16_t sectnum, int16_t statnum)
 {
  int16_t x = headspritestat[MAXSTATUS];
- /* The SW variant's pool (3,072) is smaller than the original's 4,096, whose
+ /* Shadow Warrior's pool (3,072) is smaller than the original's 4,096, whose
   * game never meets a full pool at these counts: a full pool is fatal there,
   * naming the pool (Main, 2026-12-06). Blood's gets -1. */
- if (x < 0 && (world_sw & WORLD_SW_POOLFULL))
+ if (x < 0 && (world_3dr & WORLD_3DR_POOLFULL))
   sys_error("world: sprite pool full: insertsprite with all %ld slots live (%ld sprites)", (long)build_spritepool,
             (long)Numsprites);
  if (tail_lists) {

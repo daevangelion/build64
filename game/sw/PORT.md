@@ -141,8 +141,10 @@ sound lost its owner is dropped (the original ended the program). Ambient sounds
 track (slot 0: one of slots 4-13's, the layer's draw) start at the first tick after a map start;
 after a load the track is kept if it plays (a save rebuilds its base and loads back: no restart);
 the tick that finishes a level stops the effects and plays track 3, or stops the music before a
-boss cutscene. Music: the cart's CD tracks with loop/once and restart/keep (6); the PC's OGG,
-MIDI and song-file paths are gone. The boss meter (sumo.c BossHealthMeter) is drawn in the local
+boss cutscene. Music: the cart's CD tracks with loop/once and restart/keep (6); without the track
+(a cart with no CD tracks, the shareware) the song file the game names through `eng_snd_song`
+(D31: the original's MIDI path; the level's LevelSong at its start); the PC's OGG and
+song-files-as-voices paths are gone. The boss meter (sumo.c BossHealthMeter) is drawn in the local
 player's view by game_draw_2d; its "boss seen" flags and boss music are sound state the
 simulation never reads.
 `game_cutscene(anim)` (swcut.c, called by the front end: 0 after the logo, 1-3 from
@@ -175,7 +177,7 @@ already ported unchanged, decides at run time. What it changes in the compiled g
 | `cheats.c` | all-weapons gives 0x207F; the level warp 1-4; `swroom` refused (CF_NOTSW) |
 | `sumo.c`, `serp.c`, `zilla.c` | no boss music |
 | `border.c` | the shareware's border tiles |
-| `sounds.c` | PlaySong plays nothing: the original's CD path is registered-only and the MIDI songs are not on the cart |
+| `sounds.c` | PlaySong plays the cart's songs (`eng_snd_song`, D31: THEME.MID, E1L01-E1L04.MID): the original's CD path is registered-only, its MIDI path the shareware's |
 | `swlevels.c` | episode 1 (slots 1-4); episode 2 listed with no levels (the original shows it disabled); the multiplayer episode slots 1-4 (the original's network levels 1-4); every boss's end ends the episode (EndGameSequence), an exit past slot 4 goes to slot 1 (InitLevel) |
 
 Not ported (one front end, AGENTS.md; all inside `SW_PC_FRONTEND` or unported files): the order
@@ -246,7 +248,7 @@ C library generator): the base is then byte for byte the first map start's whate
 | 3.5 | FX_*, MUSIC_*, CD_*, RTS_*: what the simulation still calls answers "not playing" and "no voice" (sw-audio.md R1); taunts (RTS) are online play's | the sound layer (sounds.c, section 2.2) on b64/snd.h |
 | 3.6 | kopen4load and the other group-file reads | eng_res (S13) |
 | 3.7 | packets, logging | engine/net, eng_log (S15) |
-| 3.8 | (closed) `setspritez` is the engine's (sw-sim.md 3.2); `build_set_variant(BUILD_VARIANT_SW)` at game_init (3.4-3.6) | - |
+| 3.8 | (closed) `setspritez` is the engine's (sw-sim.md 3.2); `build_set_variant(BUILD_VARIANT_3DR)` at game_init (3.4-3.6) | - |
 | 3.9 | (closed) `FindDistance2D/3D` (b64sw.c) follow `docs/specs/sw-support.md` 1 | - |
 | 3.10 | `dragpoint` with three arguments (b64sw.c): the engine's with flags 0 | spec S2 |
 | 3.11 | (closed) AllocMem/CallocMem/ReAllocMem/FreeMem (game.c) allocate in the game state row (`swmem.c`, section 5.2) | - |
@@ -265,6 +267,11 @@ C library generator): the base is then byte for byte the first map start's whate
 - Every direct write of a wall point is followed by `build_wall_moved` (track.c, slidor.c,
   wallmove.c, sprite.c PreMapCombineFloors).
 - `DoHitscanDamage` (weapon2.c) returns for hitsprite -1 (the original read sprite[-1]).
+- `WallSetup` (sector.c) marks the wall across a loop wall only when there is one (the original
+  set a bit in wall[-1]: on the cart the 2 bytes before the wall table, the last sector's
+  `extra` for an even sector count; $bullet, 486 sectors, has such a loop wall). `lumplockbyte`
+  (stubs.c) holds the 11 RTS slots ClearSoundLocks walks at every map start (it had 1: the walk
+  read and could write the 10 bytes after it). Both found by AddressSanitizer on the host.
 - `gotpic` cleared with `bitmap_size(numtiles)`; game.h's own declarations of updatesectorz and
   clipmoveboxtracenum removed (the engine's; on the cart int32_t is long).
 - InitLevel takes the start from the bound map (`SwLoadLevel`); `_Assert`/`_ErrMsg` end in sys_error.

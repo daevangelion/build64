@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # CROSSHAIR (docs/specs/sw-view.md 11, GitHub issue #2) on Shadow Warrior:
-# logo, intro, title (START each), main menu, OPTIONS, up to CROSSHAIR (the
+# logo, intro, title (START each), main menu, SETTINGS, VIDEO, up to CROSSHAIR (the
 # last row: the cursor wraps; with or without the Expansion Pak), left ON
 # (SW's default: no settings record), B back, NEW GAME, the first episode
 # and skill: $BULLET played with the half-blended mark (tile 2326, shade
@@ -13,7 +13,7 @@
 scene xhair-sw-bullet
 start boot
 map $bullet
-ticks 340
+ticks 356
 seed 0
 game sw front
 observe pools
@@ -27,24 +27,28 @@ at 36 pad 0x0400 0 0
 at 38 pad 0x0000 0 0
 at 44 pad 0x0400 0 0
 at 46 pad 0x0000 0 0
-at 52 pad 0x8000 0 0
+at 52 pad 0x0400 0 0
 at 54 pad 0x0000 0 0
-at 56 pad 0x0800 0 0
-at 58 pad 0x0000 0 0
-at 64 shot options
-at 68 pad 0x4000 0 0
+at 60 pad 0x8000 0 0
+at 62 pad 0x0000 0 0
+at 68 pad 0x8000 0 0
 at 70 pad 0x0000 0 0
-at 74 pad 0x0800 0 0
-at 76 pad 0x0000 0 0
-at 80 pad 0x0800 0 0
-at 82 pad 0x0000 0 0
-at 86 pad 0x8000 0 0
-at 88 pad 0x0000 0 0
-at 98 pad 0x8000 0 0
-at 100 pad 0x0000 0 0
-at 108 pad 0x8000 0 0
-at 110 pad 0x0000 0 0
-at 278 shot bullet-start
-at 290 pad 0x0000 40 0
-at 300 pad 0x0000 0 0
-at 330 shot bullet-turned
+at 72 pad 0x0800 0 0
+at 74 pad 0x0000 0 0
+at 80 shot options
+at 84 pad 0x4000 0 0
+at 86 pad 0x0000 0 0
+at 90 pad 0x4000 0 0
+at 92 pad 0x0000 0 0
+at 96 pad 0x0400 0 0
+at 98 pad 0x0000 0 0
+at 102 pad 0x8000 0 0
+at 104 pad 0x0000 0 0
+at 114 pad 0x8000 0 0
+at 116 pad 0x0000 0 0
+at 124 pad 0x8000 0 0
+at 126 pad 0x0000 0 0
+at 294 shot bullet-start
+at 306 pad 0x0000 40 0
+at 316 pad 0x0000 0 0
+at 346 shot bullet-turned

@@ -57,7 +57,10 @@ int32_t ksqrt(uint32_t num)
 
 int32_t krand(void)
 {
- randomseed = (int32_t)((uint32_t)randomseed * 1664525u + 221297u);
+ /* The 3D Realms engine's generator (duke-sim.md 3.1); build-math.md's
+  * otherwise. */
+ if (world_3dr & WORLD_3DR_KRAND) randomseed = (int32_t)((uint32_t)randomseed * 27584621u + 1u);
+ else randomseed = (int32_t)((uint32_t)randomseed * 1664525u + 221297u);
  return (int32_t)((uint32_t)randomseed >> 16);
 }
 

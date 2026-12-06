@@ -705,8 +705,8 @@ tools/net/hw-run.sh bb1 3                               # server, 3 bots and the
 
 Once `hw-run.sh` prints `bridge up` (the bridge has claimed the SC64 and
 read its identifier; a device the deployer still holds is retried every
-0.5 s for about 5 s), switch the console on and pick JOIN SERVER in the
-main menu. A bridge that does not start (busy for longer, no access, no
+0.5 s for about 5 s), switch the console on and pick MULTIPLAYER > ONLINE
+in the main menu. A bridge that does not start (busy for longer, no access, no
 SC64) ends `hw-run.sh` with its message and exit 1, before any
 instruction (`tools/net/hw-run-test.sh` checks this with a busy stand-in
 device). The
@@ -736,7 +736,7 @@ another machine:
 4. Start the bridge:
    `tools/net/bridge.py --server SERVER_IP:27464 --usb auto --isv 0x03FF0000 --log bridge.log`.
    It must log `latency timer = 1 ms` and `SC64 identifier SCv2`.
-5. Switch the console on. In the main menu pick JOIN SERVER, then A on
+5. Switch the console on. In the main menu pick MULTIPLAYER > ONLINE, then A on
    the SERVER BROWSER's first row (the bridge's `--server`): the LOADING
    screen, then the match. Controller 1 plays. The bridge logs
    `client HELLO`, `WELCOME` and `link joined`; the server logs the join.
@@ -796,7 +796,7 @@ Expected, from section 6 and the ares run (net-qw.md 14):
   takes;
 - `waits` > 0 if it takes longer than one main-loop pass.
 
-If JOIN SERVER is missing from the menu or the screen stays at
+If MULTIPLAYER's ONLINE is dimmed (NO NETWORK LINK) or the screen stays at
 LOADING:
 
 - the server is unreachable: check the bridge's `udp_out` and `udp_in`.

@@ -20,8 +20,10 @@
 #include "b64/code.h"
 #include "engine/code/boot.h"
 #include "engine/snd/sndint.h"
+#include "engine/snd/midi.h"
 static snd_state_t G;
 snd_state_t *snd_state(void) { return &G; }
+uint32_t b64_snd_job_bytes=B64_SND_JOB_BYTES;
 /* Host builds with B64_SND_VOICELOG set: the events of eng_snd_voice_* and
  * the music, each with its output frame (test/run/sw-snd-wav.py rebuilds
  * the output from them sample for sample). */
@@ -361,20 +363,20 @@ static int plan_op(stream_t *s,uint32_t m,uint32_t at,int32_t gl,int32_t gr,b64_
  if(count<m)return ended ? 0 : full ? 3 : 2;
  return 1;
 }
-/* Mix n output frames of the stream: ops of at most B64_SND_OP_SAMPLES
- * source samples each, executed at once (job NULL) or appended to the
- * job. The ops reproduce one run over the n frames exactly: positions are
- * frac + c x step throughout and the decoded samples are the same
- * sequence. 0: the stream ended; 1: it plays on; 2: starved. */
-static int mix_stream(stream_t *s,uint32_t n,int32_t gl,int32_t gr,b64_snd_job_t *job)
+/* Mix output frames at..n-1 of the stream: ops of at most
+ * B64_SND_OP_SAMPLES source samples each, executed at once (job NULL) or
+ * appended to the job. The ops reproduce one run over the frames exactly:
+ * positions are frac + c x step throughout and the decoded samples are the
+ * same sequence. 0: the stream ended; 1: it plays on; 2: starved. */
+int snd_mix_stream(stream_t *s,uint32_t at,uint32_t n,int32_t gl,int32_t gr,b64_snd_job_t *job)
 {
- uint32_t at=0; int result=1; b64_snd_op_t *first=NULL,*last=NULL;
+ int result=1; b64_snd_op_t *first=NULL,*last=NULL;
  while(at<n) {
   uint32_t m=n-at,cap=((((B64_SND_OP_SAMPLES-17u)<<16)-s->frac)/s->step)+1u;
   b64_snd_op_t *o; b64_snd_seg_t *seg;
   if(m>cap)m=cap;
   if(job) {
-   uint32_t room=B64_SND_JOB_BYTES-job->bytes;
+   uint32_t room=b64_snd_job_bytes-job->bytes;
    /* rsp_snd.S decodes 4-bit frames only. */
    if(room<sizeof(b64_snd_op_t)+B64_SND_SEG_MAX*sizeof(b64_snd_seg_t) || s->bits!=4u)
     sys_error("snd: mix job (%lu bytes, %u-bit)",(unsigned long)job->bytes,s->bits);
@@ -693,6 +695,8 @@ static void music(int32_t track,int32_t loop,int restart)
  const uint8_t *t;
  if(!G.on)return;
  if(track>0 && track==G.music_track && G.music.on && !restart) { G.music.loop=loop ? 0u : NONE; return; }
+ /* A CD track or a stop ends a MIDI song. */
+ midi_stop();
  if(G.music.on)VLOG("snd-mstop: frame=%llu\n",(unsigned long long)G.mix_frames);
  G.music.on=0; G.music_track=0; G.music_paused=0;
  if(track<=0)return;
@@ -860,7 +864,7 @@ static void voices(uint32_t n,b64_snd_job_t *job)
 #endif
   if(!v->s.on)continue;
   ++active;
-  result=mix_stream(&v->s,n,v->gl,v->gr,job);
+  result=snd_mix_stream(&v->s,0,n,v->gl,v->gr,job);
 #ifdef B64_HOST
   if(!was && v->s.started && (v->flags&F_NAMED))
    VLOG("snd-vstart: handle=%ld sample=%u frame=%llu gl=%ld gr=%ld step=%lu loop=%d\n",(long)v->handle,v->sfx,
@@ -883,7 +887,7 @@ static void voices(uint32_t n,b64_snd_job_t *job)
   int was=G.music.started;
 #endif
   ++G.p_music;
-  result=mix_stream(&G.music,n,G.music_gain,G.music_gain,job);
+  result=snd_mix_stream(&G.music,0,n,G.music_gain,G.music_gain,job);
 #ifdef B64_HOST
   if(!was && G.music.started)
    VLOG("snd-mstart: track=%ld frame=%llu gain=%ld\n",(long)G.music_track,(unsigned long long)G.mix_frames,(long)G.music_gain);
@@ -893,6 +897,8 @@ static void voices(uint32_t n,b64_snd_job_t *job)
   else if(result==2)G.music_latency+=n;
   if(G.music.started && G.music_latency>G.music_latency_max)G.music_latency_max=G.music_latency;
  }
+ /* MIDI: the streams the effects and the CD track leave (midi.h). */
+ if(G.on && !G.music_paused)midi_plan(n,MIDI_STREAMS-active-(G.music.on ? 1u : 0u),job);
  if(active>G.peak)G.peak=active;
  G.mix_frames+=n;
 }
@@ -948,12 +954,14 @@ void b64_snd_exec(const b64_snd_job_t *job,int16_t *out)
  }
  output(out,n);
 }
-b64_snd_dec_t *b64_snd_decoders(uint32_t *count) { *count=G.dec ? VOICES+1u : 0u; return G.dec; }
+/* The effects' decoders, the music's, then the MIDI voices' (init_snd.c). */
+b64_snd_dec_t *b64_snd_decoders(uint32_t *count) { *count=G.dec ? VOICES+1u+(b64_midi ? MIDI_VOICES : 0u) : 0u; return G.dec; }
 int b64_snd_decoders_equal(const b64_snd_dec_t *a,const b64_snd_dec_t *b)
 {
- uint32_t i;
- for(i=0;i<=VOICES;++i) {
-  const stream_t *s=i<VOICES ? &G.voice[i].s : &G.music;
+ uint32_t i,count;
+ (void)b64_snd_decoders(&count);
+ for(i=0;i<count;++i) {
+  const stream_t *s=i<VOICES ? &G.voice[i].s : i==VOICES ? &G.music : &b64_midi->voice[i-VOICES-1u].s;
   if(a[i].h1!=b[i].h1 || a[i].h2!=b[i].h2 || memcmp(a[i].pend,b[i].pend,s->npend*2u))return 0;
  }
  return 1;
@@ -970,6 +978,7 @@ void b64_snd_report(void)
  log_printf("snd-music: starts=%lu changes=%lu loops=%lu underruns=%lu missing=%lu latency_max_frames=%lu track=%ld playing=%u paused=%ld\n",
   (unsigned long)G.music_starts,(unsigned long)G.music_changes,(unsigned long)G.music_loops,(unsigned long)G.music_underruns,
   (unsigned long)G.music_missing,(unsigned long)G.music_latency_max,(long)G.music_track,G.music.on,(long)G.music_paused);
+ midi_report();
  log_printf("snd-io: reads=%lu bytes=%llu tick_peak=%lu cap=%lu deferred=%lu busy=%lu read_us_mean=%lu read_us_max=%lu\n",
   (unsigned long)G.reads,
   (unsigned long long)G.read_bytes,(unsigned long)G.tick_peak,(unsigned long)G.read_cap,(unsigned long)G.deferred,
@@ -1195,7 +1204,7 @@ void eng_snd_music_play(int32_t track,uint32_t flags)
 void eng_snd_music_pause(int32_t paused)
 {
  sys_snd_lock();
- if(G.music.on && G.music_paused!=(paused!=0)) {
+ if((G.music.on || (b64_midi && b64_midi->on)) && G.music_paused!=(paused!=0)) {
   G.music_paused=paused!=0;
   VLOG("snd-mpause: paused=%ld frame=%llu\n",(long)G.music_paused,(unsigned long long)G.mix_frames);
  }
@@ -1204,6 +1213,22 @@ void eng_snd_music_pause(int32_t paused)
 int32_t eng_snd_music_playing(void)
 {
  int32_t track;
- sys_snd_lock(); track=G.on && G.music.on ? G.music_track : 0; sys_snd_unlock();
+ sys_snd_lock();
+ track=G.on && G.music.on ? G.music_track : G.on && b64_midi && b64_midi->on ? 256+(int32_t)b64_midi->song-1 : 0;
+ sys_snd_unlock();
  return track;
+}
+int32_t eng_snd_music_tracks(void) { return G.on ? (int32_t)G.track_count : 0; }
+int32_t eng_snd_song(const char *name,uint32_t flags)
+{
+ int32_t r;
+ if(!G.on)return -1;
+ /* The CD track stops; a pause ends. */
+ sys_snd_lock();
+ if(G.music.on) { VLOG("snd-mstop: frame=%llu\n",(unsigned long long)G.mix_frames); G.music.on=0; G.music_track=0; }
+ G.music_paused=0;
+ sys_snd_unlock();
+ r=name ? midi_song(name,(flags&ENG_SND_MUSIC_LOOP)!=0,(flags&ENG_SND_MUSIC_RESTART)!=0) : -1;
+ if(r<0)++G.music_missing;
+ return r;
 }

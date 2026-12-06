@@ -13,7 +13,9 @@ SEQ, QAVSIM, COSINE, SURFACE, QAV, INI = 0, 1, 2, 3, 4, 5
 # Shadow Warrior (tools/cook/shadow/cart.py): ids 40..42; types 6 and 7 are
 # not game resources (sections 38 UI, 39 cutscenes).
 PALETTE, PLOCK, EDITION = 8, 9, 10
-NAMES = ("SEQ", "QAVSIM", "COSINE", "SURFACE", "QAV", "INI", None, None, "PALETTE", "PLOCK", "EDITION")
+# Duke Nukem 3D (tools/cook/duke): id 43, the compiled CON scripts (docs/specs/duke-cook.md 4).
+CON = 11
+NAMES = ("SEQ", "QAVSIM", "COSINE", "SURFACE", "QAV", "INI", None, None, "PALETTE", "PLOCK", "EDITION", "CON")
 INI_FILES = ("blood.ini", "cryptic/CRYPTIC.INI")   # ids 0, 1: the level tables (docs/formats/src-ini.md)
 HEADER = struct.Struct(">4sIII")
 ENTRY = struct.Struct(">iII")

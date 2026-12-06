@@ -102,8 +102,25 @@ void eng_snd_music_play(int32_t track, uint32_t flags);
 /* paused 1: the music holds its place, silent; 0: it goes on from there. */
 void eng_snd_music_pause(int32_t paused);
 /* The track playing (paused included), 0 when none: stopped, ended (a
- * track played once), missing from the cart, never started. */
+ * track played once), missing from the cart, never started; a MIDI song
+ * (eng_snd_song) answers 256 + its index in the cart's song directory. */
 int32_t eng_snd_music_playing(void);
+/* The CD tracks on this cart (0: a cart without CD music). */
+int32_t eng_snd_music_tracks(void);
+/* MIDI music (architecture D31, docs/formats/n64-midi.md): the Standard
+ * MIDI File `name` of the cart's song directory (any letter case; a
+ * trailing ".MID" is ignored on both sides: Blood's INI `Song` key such as
+ * "Cblood2", Shadow Warrior's "E1L01.MID"), played through the engine's
+ * General MIDI synthesiser. Flags as eng_snd_music_play: ENG_SND_MUSIC_LOOP
+ * (from its start again at its end), ENG_SND_MUSIC_RESTART (start over
+ * even if this song plays; without it the same song while it plays only
+ * takes the new loop flag). A song stops a CD track and a CD track or a
+ * stop (eng_snd_music(0, 0)) stops a song; eng_snd_music_pause, _playing
+ * and the music volume of eng_snd_volume act on whichever plays. Reads the
+ * song from the cart at once (a few milliseconds): call it outside a frame
+ * draw (a level start, a game tick). Returns 0, or -1 when the cart has no
+ * such song (nothing plays then; the CD track has stopped). */
+int32_t eng_snd_song(const char *name, uint32_t flags);
 
 /* ---- Cutscenes (engine/cut/cut.c, docs/specs/sw-audio.md 7 and 8.3) ----
  * The pack's B64V section (id 39, tools/cook/n64_cuts.py): the cooked
@@ -114,6 +131,11 @@ int32_t eng_snd_music_playing(void);
  * tick and, in place of its own frame, presents it. */
 /* Frames of animation `anim`, -1 when the pack has no such row. */
 int32_t eng_cut_frames(int32_t anim);
+/* The row's frame period in 1/120 s (B64V version 2, tools/cook/n64_cuts.py:
+ * the game's own period of the animation, docs/specs/duke-cook.md 7, or
+ * 120 / the file's rate), 0 when the row has none, -1 when the pack has
+ * no such row. The game builds hold[] for eng_cut_start from it. */
+int32_t eng_cut_period(int32_t anim);
 /* Start `anim` (between frames, not inside a GPU frame). hold[k], k <
  * frames: frame k's hold in 1/120 s units; frame k is shown from t_k =
  * hold[0] + ... + hold[k-1] and the animation ends at the sum (the table is

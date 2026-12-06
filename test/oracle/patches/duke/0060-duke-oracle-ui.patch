@@ -1,0 +1,324 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle exporters for JFDuke3D 55c5f9592d2a78e427a2bbdb13ce3c4c9ccf6f04
+(submodules: jfbuild:40a98be571e359a70fc60476899e4650e285dbca jfmact:731c0cc4aabd3cc0f510c9322825f1b61b2e47b3 jfaudiolib:68be97f6d33d7be2421a6bea437f21c60d70f8bb).
+On top of 0001-0004: front-end pictures (docs/specs/duke-ui.md). Adds the job
+commands `uipic` and `uiseq` (src/oracle_ui.c, included and dispatched by
+oracle.c's extension slot): menus, the loading screen, message lines and the
+pause line drawn by the game's own functions; the title sequence, the
+end-of-level screen, the dukematch totals and the episode-end screens run by
+the game's own functions with the clock set through 0001's oracle_eventhook.
+Applied in the vault by test/oracle/duke/build.sh (patch -p1), in name order.
+The added file is build64's own work under GPL-2.0-only.
+
+--- /dev/null
++++ b/src/oracle_ui.c
+@@ -0,0 +1,308 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle exporters for JFDuke3D (not part of jfduke3d):
++// front-end pictures (docs/specs/duke-ui.md). Included by oracle.c after
++// oracle_save.c (it uses oracle_view.c's OvSetMode and OvClear and
++// oracle.c's output helpers). Applied in the vault by build64's
++// test/oracle/duke/build.sh.
++//
++// uipic <name> <w> <h> <screen> [<args>]
++//   One front-end screen drawn by the game's own functions at w x h, written
++//   as <name>.pix (w*h bytes, the 8-bit frame buffer), <name>.rgb (256 x RGB,
++//   the palette shown) and <name>.ui (text: screen, arguments, size, clock,
++//   menu and cursor). The clock (totalclock) is 0 for every uipic picture.
++//   Screens:
++//     menu <menu> <cursor>   the game's menu <menu> (its own number: 0 main,
++//                            50 in-game main, 100 episode, 110 skill, 200
++//                            options, 700 sounds, 300 load, 351 save, 500
++//                            quit, 400 help, 990 credits ...) with the cursor
++//                            on row <cursor>. Before `map`: over the
++//                            background the game draws when no demo plays;
++//                            after `map`: over the game's frame (the 3D view
++//                            and its 2D layer)
++//     loading <ep> <lev>     the level-loading screen of E<ep>L<lev>
++//     message <quote>        after `map`: the game's frame just after the
++//                            game showed quote <quote> to the local player
++//                            (the messages switch on for the call)
++//     paused                 after `map`: the game's frame while paused
++//
++// uiseq <prefix> <w> <h> <screen> <clock>...
++//   A screen the game draws in a loop on its own clock (Logo, dobonus,
++//   userack): the game's own function runs with the clock set by the oracle
++//   at every pass of the loop (jfbuild handleevents() calls the event hook):
++//   at each listed clock the frame is written as <prefix>-<clock>-<w>x<h>
++//   (.pix .rgb .ui), then the function is left (longjmp) after the last one.
++//   A clock eN stands for 1000000000 + N (the end-of-level screen's exit).
++//   Screens:
++//     title                  Logo() without its animation (as when the game
++//                            restarts after a demo): first the 3D Realms
++//                            screen, written as <prefix>-logo-<w>x<h>, then
++//                            the title at the listed clocks
++//     bonus                  after `map` and `run`: dobonus(0) for the map
++//                            played (a normal level end)
++//     totals                 after `map` with players > 1: dobonus(1), the
++//                            dukematch totals (written at clock 0, one frame)
++//     end <ep>               dobonus(0) at the end of episode <ep> (1, 2 or 4)
++//                            with the parental lock on (no animations): the
++//                            still the game then waits on (written at clock
++//                            0). Episode 3 plays an animation even then
++//     victory                dobonus(0) at the end of episode 1 with the lock
++//                            off: the victory scene at the listed clocks
++//   A uiseq leaves the game in the middle of that function: it is the last
++//   command of its job.
++
++#include <setjmp.h>
++
++extern void (*oracle_eventhook)(void);  // jfbuild sdlayer2.c: called at the start of handleevents()
++extern unsigned char nomorelogohack;    // game.c
++
++#define UI_MAXSHOTS 32
++
++enum { UI_TITLE, UI_BONUS, UI_LOOP, UI_STILL };
++
++static jmp_buf gUiJmp;
++static int gUiMode, gUiCalls, gUiNext, gUiCount;
++static int gUiClock[UI_MAXSHOTS];
++static char gUiClockText[UI_MAXSHOTS][16];
++static const char *gUiPrefix, *gUiScreen;
++static char gUiArgs[256];
++
++static void UiWrite(const char *name, const char *screen, const char *args)
++{
++    int y, i;
++    FILE *f = OpenOut(name, ".pix", "wb");
++    for (y = 0; y < ydim; y++) fwrite((const uint8_t *)frameplace + ylookup[y], 1, xdim, f);
++    fclose(f);
++    f = OpenOut(name, ".rgb", "wb");
++    for (i = 0; i < 256; i++) { W8(f, curpalette[i].r); W8(f, curpalette[i].g); W8(f, curpalette[i].b); }
++    fclose(f);
++    f = OpenOut(name, ".ui", "w");
++    fprintf(f, "screen %s\nargs %s\nwidth %d\nheight %d\ntotalclock %d\n", screen, args, xdim, ydim, totalclock);
++    fprintf(f, "gm %d\ncurrent_menu %d\nprobey %d\nvolume %d\nlevel %d\nskill %d\n", ps[myconnectindex].gm,
++        current_menu, probey, ud.volume_number, ud.level_number, ud.player_skill);
++    fclose(f);
++}
++
++static void UiShotName(char *out, size_t n, int k)
++{
++    snprintf(out, n, "%s-%s-%dx%d", gUiPrefix, gUiClockText[k], xdim, ydim);
++}
++
++// The event hook: one call per pass of the game's waiting loop.
++static void UiEvent(void)
++{
++    char nm[256];
++    gUiCalls++;
++    if (gUiCalls > 100000) OFAIL("uiseq %s: the game's loop did not reach the listed clocks", gUiScreen);
++    if (gUiMode == UI_TITLE && gUiCalls == 1)
++    {
++        // the 3D Realms screen's wait (drawn before it, the clock just set to 0)
++        snprintf(nm, sizeof(nm), "%s-logo-%dx%d", gUiPrefix, xdim, ydim);
++        UiWrite(nm, gUiScreen, gUiArgs);
++        totalclock = 120 * 7;  // the wait's end
++        return;
++    }
++    if (gUiMode == UI_BONUS && gUiCalls == 1)
++    {
++        // the first pass comes before the loop has drawn a frame
++        totalclock = gUiClock[0];
++        return;
++    }
++    if (gUiMode == UI_STILL)
++    {
++        UiShotName(nm, sizeof(nm), 0);
++        UiWrite(nm, gUiScreen, gUiArgs);
++        longjmp(gUiJmp, 1);
++    }
++    if (totalclock == gUiClock[gUiNext])
++    {
++        UiShotName(nm, sizeof(nm), gUiNext);
++        UiWrite(nm, gUiScreen, gUiArgs);
++        if (++gUiNext == gUiCount) longjmp(gUiJmp, 1);
++    }
++    totalclock = gUiClock[gUiNext];
++}
++
++static int UiClock(const char *t)
++{
++    if (t[0] == 'e') return 1000000000 + atoi(t + 1);
++    return atoi(t);
++}
++
++static void UiClocks(char **s)
++{
++    const char *t;
++    while ((t = Tok(s)) != NULL)
++    {
++        if (gUiCount == UI_MAXSHOTS) OFAIL("uiseq: more than %d clocks", UI_MAXSHOTS);
++        snprintf(gUiClockText[gUiCount], sizeof(gUiClockText[0]), "%s", t);
++        gUiClock[gUiCount++] = UiClock(t);
++    }
++}
++
++static void UiMenuState(int menu, int cursor)
++{
++    ps[myconnectindex].gm |= MODE_MENU;
++    cmenu((short)menu);
++    probey = (short)cursor;
++}
++
++// The game's frame with its 2D layer, as its main loop draws it (passes as
++// oracle_view.c: mirrors and cameras need a frame drawn before).
++static void UiGameFrame(void)
++{
++    int pass;
++    for (pass = 0; pass < OV_PASSES; pass++)
++    {
++        OvClear();
++        pub = pus = NUMPAGES;
++        displayrooms(screenpeek, 65536);
++        displayrest(65536);
++    }
++}
++
++static int UiCommand(const char *cmd, char **s)
++{
++    const char *nm, *scr;
++    int w, h;
++    if (!strcmp(cmd, "uipic"))
++    {
++        nm = NeedStr(s, cmd);
++        w = NeedInt(s, cmd);
++        h = NeedInt(s, cmd);
++        scr = NeedStr(s, cmd);
++        gUiArgs[0] = 0;
++        OvSetMode(w, h);
++        totalclock = 0;
++        if (!strcmp(scr, "menu"))
++        {
++            int menu = NeedInt(s, cmd), cursor = NeedInt(s, cmd);
++            snprintf(gUiArgs, sizeof(gUiArgs), "%d %d", menu, cursor);
++            if (gMapLoaded)
++            {
++                int gm = ps[myconnectindex].gm;
++                UiMenuState(menu, cursor);
++                UiGameFrame();
++                UiWrite(nm, scr, gUiArgs);
++                ps[myconnectindex].gm = gm;  // the menus close again: later pictures show the game alone
++                PinClock();
++                return 1;
++            }
++            else
++            {
++                ps[myconnectindex].gm = MODE_MENU;
++                ready2send = 0;
++                ud.recstat = 0;
++                UiMenuState(menu, cursor);
++                OvClear();
++                drawbackground();
++                menus();
++            }
++        }
++        else if (!strcmp(scr, "loading"))
++        {
++            int ep = NeedInt(s, cmd), lev = NeedInt(s, cmd);
++            if (ep < 1 || ep > 4 || lev < 1 || lev > 11) OFAIL("uipic loading %d %d", ep, lev);
++            snprintf(gUiArgs, sizeof(gUiArgs), "%d %d", ep, lev);
++            ud.volume_number = ep - 1;
++            ud.level_number = lev - 1;
++            ud.recstat = 0;
++            boardfilename[0] = 0;
++            OvClear();
++            dofrontscreens(NULL);
++        }
++        else if (!strcmp(scr, "message"))
++        {
++            int q = NeedInt(s, cmd);
++            NeedMap(cmd);
++            if (q < 0 || q >= NUMOFFIRSTTIMEACTIVE) OFAIL("uipic message %d", q);
++            snprintf(gUiArgs, sizeof(gUiArgs), "%d", q);
++            ud.fta_on = 1;
++            FTA((short)q, &ps[myconnectindex]);
++            ud.fta_on = 0;
++            UiGameFrame();
++        }
++        else if (!strcmp(scr, "paused"))
++        {
++            NeedMap(cmd);
++            ud.pause_on = 1;
++            UiGameFrame();
++            ud.pause_on = 0;
++        }
++        else OFAIL("uipic: screen %s", scr);
++        UiWrite(nm, scr, gUiArgs);
++        if (gMapLoaded) PinClock();
++        return 1;
++    }
++    if (!strcmp(cmd, "uiseq"))
++    {
++        gUiPrefix = NeedStr(s, cmd);
++        w = NeedInt(s, cmd);
++        h = NeedInt(s, cmd);
++        gUiScreen = scr = NeedStr(s, cmd);
++        gUiArgs[0] = 0;
++        gUiCount = gUiNext = gUiCalls = 0;
++        if (!strcmp(scr, "end"))
++        {
++            int ep = NeedInt(s, cmd);
++            if (ep < 1 || ep > 4 || ep == 3) OFAIL("uiseq end %d", ep);
++            snprintf(gUiArgs, sizeof(gUiArgs), "%d", ep);
++            ud.volume_number = ep - 1;
++        }
++        UiClocks(s);
++        OvSetMode(w, h);
++        if (!strcmp(scr, "title"))
++        {
++            if (!gUiCount) OFAIL("uiseq title: no clock");
++            gUiMode = UI_TITLE;
++            nomorelogohack = 1;
++            ps[myconnectindex].gm = MODE_MENU;
++            oracle_eventhook = UiEvent;
++            if (!setjmp(gUiJmp)) Logo();
++        }
++        else if (!strcmp(scr, "bonus"))
++        {
++            NeedMap(cmd);
++            if (!gUiCount) OFAIL("uiseq bonus: no clock");
++            gUiMode = UI_BONUS;
++            ud.last_level = ud.level_number + 1;
++            ud.eog = 0;
++            ps[myconnectindex].gm = MODE_EOL;
++            oracle_eventhook = UiEvent;
++            if (!setjmp(gUiJmp)) dobonus(0);
++        }
++        else if (!strcmp(scr, "totals"))
++        {
++            NeedMap(cmd);
++            if (NumPlayers() < 2) OFAIL("uiseq totals: one player");
++            gUiMode = UI_STILL;
++            snprintf(gUiClockText[0], sizeof(gUiClockText[0]), "0");
++            playerswhenstarted = (unsigned char)NumPlayers();
++            ud.last_level = ud.level_number + 1;
++            oracle_eventhook = UiEvent;
++            if (!setjmp(gUiJmp)) dobonus(1);
++        }
++        else if (!strcmp(scr, "end") || !strcmp(scr, "victory"))
++        {
++            int victory = scr[0] == 'v';
++            if (victory && !gUiCount) OFAIL("uiseq victory: no clock");
++            gUiMode = victory ? UI_LOOP : UI_STILL;
++            if (!victory) snprintf(gUiClockText[0], sizeof(gUiClockText[0]), "0");
++            if (victory) ud.volume_number = 0;
++            ud.multimode = 1;
++            ud.eog = 1;
++            ud.from_bonus = 0;
++            ud.last_level = 1;
++            ud.lockout = !victory;
++            boardfilename[0] = 0;
++            ps[myconnectindex].gm = MODE_EOL;
++            oracle_eventhook = UiEvent;
++            if (!setjmp(gUiJmp)) dobonus(0);
++        }
++        else OFAIL("uiseq: screen %s", scr);
++        oracle_eventhook = NULL;
++        if (gUiMode != UI_STILL && gUiNext < gUiCount)
++            OFAIL("uiseq %s: left before clock %s", gUiScreen, gUiClockText[gUiNext]);
++        return 1;
++    }
++    return 0;
++}

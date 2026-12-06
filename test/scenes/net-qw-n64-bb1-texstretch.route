@@ -10,61 +10,67 @@
 scene net-qw-n64-bb1-texstretch
 start boot
 map bb1
-ticks 660
+ticks 684
 seed 0
 game blood front
 pads 1
 observe log '(?s)^qw-client: state=PLAYING.*^qw-client-stats: '
 at 20 pad 0x1000 0 0
 at 22 pad 0x0000 0 0
-at 28 pad 0x0800 0 0
+at 28 pad 0x0400 0 0
 at 30 pad 0x0000 0 0
-at 36 pad 0x8000 0 0
+at 36 pad 0x0400 0 0
 at 38 pad 0x0000 0 0
-at 60 pad 0x0000 0 40
-at 90 shot online-00
-at 103 pad 0xa000 -15 40
-at 120 shot online-01
-at 127 pad 0x0100 0 60
-at 128 pad 0x0000 0 60
-at 150 shot online-02
-at 158 pad 0x2101 0 40
-at 159 pad 0x2001 0 40
-at 180 shot online-03
-at 186 pad 0xc000 0 80
-at 187 pad 0x8000 0 80
-at 210 shot online-04
-at 232 pad 0x0100 -42 80
-at 233 pad 0x0000 -42 80
-at 240 shot online-05
-at 270 shot online-06
-at 274 pad 0x2010 0 80
-at 300 shot online-07
-at 303 pad 0x0000 47 40
-at 330 shot online-08
-at 338 pad 0x6000 0 -40
-at 339 pad 0x2000 0 -40
-at 360 pad 0x4000 7 60
-at 360 shot online-09
-at 361 pad 0x0000 7 60
-at 390 shot online-10
-at 397 pad 0x6000 0 40
-at 398 pad 0x2000 0 40
-at 420 shot online-11
-at 443 pad 0x6000 0 80
-at 444 pad 0x2000 0 80
-at 450 shot online-12
-at 480 shot online-13
-at 483 pad 0x2002 0 60
-at 510 shot online-14
-at 524 pad 0x4010 -64 -40
-at 525 pad 0x0010 -64 -40
-at 540 shot online-15
-at 570 shot online-16
-at 573 pad 0x0101 0 60
-at 574 pad 0x0001 0 60
-at 600 shot online-17
-at 622 pad 0x8000 46 80
-at 630 shot online-18
-at 658 pad 0x2100 0 60
-at 659 pad 0x2000 0 60
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x0400 0 0
+at 54 pad 0x0000 0 0
+at 60 pad 0x8000 0 0
+at 62 pad 0x0000 0 0
+at 84 pad 0x0000 0 40
+at 114 shot online-00
+at 127 pad 0xa000 -15 40
+at 144 shot online-01
+at 151 pad 0x0100 0 60
+at 152 pad 0x0000 0 60
+at 174 shot online-02
+at 182 pad 0x2101 0 40
+at 183 pad 0x2001 0 40
+at 204 shot online-03
+at 210 pad 0xc000 0 80
+at 211 pad 0x8000 0 80
+at 234 shot online-04
+at 256 pad 0x0100 -42 80
+at 257 pad 0x0000 -42 80
+at 264 shot online-05
+at 294 shot online-06
+at 298 pad 0x2010 0 80
+at 324 shot online-07
+at 327 pad 0x0000 47 40
+at 354 shot online-08
+at 362 pad 0x6000 0 -40
+at 363 pad 0x2000 0 -40
+at 384 pad 0x4000 7 60
+at 384 shot online-09
+at 385 pad 0x0000 7 60
+at 414 shot online-10
+at 421 pad 0x6000 0 40
+at 422 pad 0x2000 0 40
+at 444 shot online-11
+at 467 pad 0x6000 0 80
+at 468 pad 0x2000 0 80
+at 474 shot online-12
+at 504 shot online-13
+at 507 pad 0x2002 0 60
+at 534 shot online-14
+at 548 pad 0x4010 -64 -40
+at 549 pad 0x0010 -64 -40
+at 564 shot online-15
+at 594 shot online-16
+at 597 pad 0x0101 0 60
+at 598 pad 0x0001 0 60
+at 624 shot online-17
+at 646 pad 0x8000 46 80
+at 654 shot online-18
+at 682 pad 0x2100 0 60
+at 683 pad 0x2000 0 60

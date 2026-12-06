@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Build a Blood or Shadow Warrior shareware cart ROM in one command (docs/BUILDING.md).
+"""Build a Blood, Shadow Warrior or Duke Nukem 3D cart ROM in one command
+(docs/BUILDING.md).
 
     python3 tools/build.py --input PATH --out ROM [--build-dir DIR]
-        [--n64-inst DIR] [--n64-gccprefix DIR] [--venv DIR | --python PY]
+        [--game sw|td|wt] [--n64-inst DIR] [--n64-gccprefix DIR] [--venv DIR | --python PY]
         [--sw-derived DIR] [--jobs N] [--dry-run]
 
 PATH is one of:
@@ -20,7 +21,16 @@ PATH is one of:
   - the Shadow Warrior shareware v1.2 archive (3dsw12.zip, checked by
     SHA-256 and unpacked without running anything:
     tools/cook/shadow/shareware.py);
-  - a directory holding its SW.GRP and SW.RTS (each checked by SHA-256).
+  - a directory holding its SW.GRP and SW.RTS (each checked by SHA-256);
+  - a registered Shadow Warrior directory (Shadow Warrior Complete):
+    SW.GRP, SW.RTS, WT.GRP, dragon/ (Twin Dragon) and the CD audio tracks
+    2..14 as music/Track02.ogg..Track14.ogg (names in any case). --game
+    picks its cart: sw Shadow Warrior (SW.GRP), td Twin Dragon (SW.GRP and
+    dragon/ with its TILES021..023.ART), wt Wanton Destruction (WT.GRP);
+    each also needs SW.RTS and the music; default sw when the directory has
+    SW.GRP, else wt. Its music needs ffmpeg.
+  - a Duke Nukem 3D Atomic Edition directory: DUKE3D.GRP and DUKE.RTS
+    (names in any case; each checked by SHA-256 by the cook).
 
 The pack is cooked exactly as test/run/ship.sh cooks it, with its maps'
 static lists (--lists, docs/formats/n64-pack.md 7): shareware, its eight
@@ -46,6 +56,25 @@ archive. Its palette swaps (palookup.bin, transluc.bin) are the game's own
 tables: made from the archive's SW.GRP by the game's palette setup on the
 host (make sw-derived, in BUILD/sw-derived) unless --sw-derived DIR gives
 them; checked by SHA-256 either way.
+
+A registered Shadow Warrior cart is cooked by tools/cook/shadow/cart.py
+--cart sw|td|wt --lists --ui (every map of the game, the 13 tracks, the
+front end's UI section) to BUILD/CART.pack, over BUILD/sw-data (links named
+as the cook opens them to the directory's files) and the palette swaps made
+from the cart's GRP (WT.GRP for wt, else SW.GRP) as above, and linked with
+B64_GAME=sw and SCENE=test/scenes/cart-sw.route (sw) or
+test/scenes/cart-tdwt.route (td, wt), the same ROUTE_PAD, codefit and ELF
+archive.
+
+The Duke Nukem 3D cart (architecture D30): the game's CON compiler builds
+the compiled scripts from the GRP on the host (make duke-con, in
+BUILD/duke-con: con.bin and con-names.txt, docs/specs/duke-cook.md 4), then
+tools/cook/duke/cart.py --con-dir BUILD/duke-con --lists --ui --complete
+cooks BUILD/duke.pack over BUILD/duke-data (links named as the cook opens
+them) and refuses any pack that lacks a shipping section (the CON image,
+the MIDI songs and bank, the UI, every map's lists); it is linked with
+B64_GAME=duke and SCENE=test/scenes/cart-duke.route, the same ROUTE_PAD,
+codefit and ELF archive.
 
 The lists are baked by the engine's host build (make host BAKE_COOK=1,
 tools/cook/n64_lists.py, in a scratch directory of the cook's caches): it
@@ -82,29 +111,70 @@ from tools.cook.shadow import shareware as sw_shareware     # noqa: E402
 COOK = {"shareware": ("shareware", ["--data-set", "shareware", "--maps", ",".join(campaign.SHAREWARE_MAPS)]),
         "registered": ("campaign", ["--maps", ",".join(campaign.MAPS), "--art", campaign.EFFECT_ART])}
 SW_SHAREWARE = "sw-shareware"       # the Shadow Warrior shareware cart (tools/cook/shadow/cart.py)
-ROUTES = {"blood": "test/scenes/cart-blood.route", "sw": "test/scenes/cart-sw.route"}   # the shipping scene by game
+SW_CARTS = ("sw", "td", "wt")       # the registered Shadow Warrior carts (cart.py --cart, build.py --game)
+ROUTES = {"shareware": "test/scenes/cart-blood.route", "registered": "test/scenes/cart-blood.route",
+          SW_SHAREWARE: "test/scenes/cart-sw.route", "sw": "test/scenes/cart-sw.route",
+          "td": "test/scenes/cart-tdwt.route", "wt": "test/scenes/cart-tdwt.route"}    # the shipping scene by cart
 REGISTERED = ["blood.rff", "sounds.rff", "gui.rff", "blood.ini", "surface.dat", "tables.dat", "voxel.dat",
               "cryptic/cryptic.ini", *(f"tiles{n:03d}.art" for n in range(18)),
               *(f"blood{t:02d}.ogg" for t in range(2, 10))]
 SHARE_ART = "share000.art"
+# What each registered Shadow Warrior cart reads (tools/cook/shadow/source.py: the game's layers, the taunts,
+# the 13 CD tracks), lower case, and the names the cook opens the top-level files by.
+SW_TRACKS = [f"music/track{t:02d}.ogg" for t in range(2, 15)]
+SW_FILES = {"sw": ["sw.grp", "sw.rts", *SW_TRACKS],
+            "td": ["sw.grp", *(f"dragon/tiles{n:03d}.art" for n in (21, 22, 23)), "sw.rts", *SW_TRACKS],
+            "wt": ["wt.grp", "sw.rts", *SW_TRACKS]}
+SW_NAMES = {"sw.grp": "SW.GRP", "wt.grp": "WT.GRP", "sw.rts": "SW.RTS", "dragon": "dragon", "music": "music"}
+SW_TITLES = {"sw": "Shadow Warrior", "td": "Twin Dragon", "wt": "Wanton Destruction"}
+DUKE = "duke"                       # the Duke Nukem 3D cart (tools/cook/duke/cart.py)
+ROUTES[DUKE] = "test/scenes/cart-duke.route"
+# What the Duke cart reads (tools/cook/duke/source.py), lower case, and the names it opens them by.
+DUKE_NAMES = {"duke3d.grp": "DUKE3D.GRP", "duke.rts": "DUKE.RTS"}
 WORK_ELF = WORK / "elf"
 
 
 def files(root):
-    """Lower-case relative names of every file below root."""
-    return {p.relative_to(root).as_posix().lower() for p in root.rglob("*") if p.is_file()}
+    """Lower-case relative names of every file below root (links to
+    directories followed)."""
+    return {(pathlib.Path(top) / f).relative_to(root).as_posix().lower()
+            for top, _, names in os.walk(root, followlinks=True) for f in names if os.path.isfile(pathlib.Path(top) / f)}
 
 
-def data_set(path):
-    """('shareware' | 'registered' | 'sw-shareware', data directory or None
-    for the installer or archive)."""
+def data_set(path, game=None):
+    """('shareware' | 'registered' | 'sw-shareware' | 'sw' | 'td' | 'wt' | 'duke',
+    data directory or None for the installer or archive); game: --game."""
     if path.is_file():
-        return (SW_SHAREWARE if path.stat().st_size == sw_shareware.SIZE else "shareware"), None
+        kind = SW_SHAREWARE if path.stat().st_size == sw_shareware.SIZE else "shareware"
+        if game and kind != SW_SHAREWARE:
+            raise SystemExit(f"build: --game picks a Shadow Warrior cart; {path} is not Shadow Warrior data")
+        if game not in (None, "sw"):
+            raise SystemExit(f"build: {path} is the Shadow Warrior shareware, the game sw only (--game {game})")
+        return kind, None
     if not path.is_dir():
         raise SystemExit(f"build: --input {path} is neither an installer, an archive nor a data directory")
     names = files(path)
-    if "sw.grp" in names:
-        return SW_SHAREWARE, path
+    if "duke3d.grp" in names:
+        if game:
+            raise SystemExit(f"build: --game picks a Shadow Warrior cart; {path} is Duke Nukem 3D data")
+        missing = [n for n in DUKE_NAMES if n not in names]
+        if missing:
+            raise SystemExit(f"build: {path} cannot make the Duke Nukem 3D cart: missing {', '.join(missing)}")
+        return DUKE, path
+    if game or "sw.grp" in names or "wt.grp" in names:
+        grp = next((p for p in path.iterdir() if p.name.lower() == "sw.grp"), None)
+        if grp is not None and grp.stat().st_size == sw_shareware.FILES["SW.GRP"][0]:
+            if game not in (None, "sw"):
+                raise SystemExit(f"build: {path} holds the Shadow Warrior shareware, the game sw only (--game {game})")
+            return SW_SHAREWARE, path
+        kind = game or ("sw" if "sw.grp" in names else "wt")
+        missing = [n for n in SW_FILES[kind] if n not in names]
+        if missing:
+            raise SystemExit(f"build: {path} cannot make the {SW_TITLES[kind]} cart (--game {kind}): missing "
+                             f"{', '.join(missing)} (layout in tools/build.py --help)")
+        if shutil.which("ffmpeg") is None:
+            raise SystemExit("build: the Shadow Warrior music needs ffmpeg on PATH")
+        return kind, path
     if SHARE_ART in names:
         return "shareware", path
     missing = [n for n in REGISTERED if n not in names]
@@ -114,6 +184,21 @@ def data_set(path):
     if shutil.which("ffmpeg") is None:
         raise SystemExit("build: the registered data's music needs ffmpeg on PATH")
     return "registered", path
+
+
+def stage(data, stage, dry_run, names=SW_NAMES):
+    """stage with links named as the cook opens them (names: SW_NAMES for
+    tools/cook/shadow/source.py, DUKE_NAMES for tools/cook/duke/source.py)
+    to the data directory's files, whose names may be in any case."""
+    print(f"+ link {data} -> {stage}", flush=True)
+    if dry_run:
+        return
+    shutil.rmtree(stage, ignore_errors=True)        # links only: their targets stay
+    stage.mkdir(parents=True)
+    for p in sorted(data.iterdir()):
+        name = names.get(p.name.lower())
+        if name is not None:
+            (stage / name).symlink_to(p)
 
 
 def step(argv, dry_run, **kw):
@@ -147,8 +232,12 @@ def check_host_cc(build, env, dry_run):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--input", type=pathlib.Path, required=True, help="installer, shareware or Blood 1.21 directory")
+    ap.add_argument("--input", type=pathlib.Path, required=True,
+                    help="installer, archive, shareware, Blood 1.21, Shadow Warrior or Duke Nukem 3D directory")
     ap.add_argument("--out", type=pathlib.Path, required=True, help="the ROM to write")
+    ap.add_argument("--game", choices=SW_CARTS,
+                    help="Shadow Warrior's cart: sw, td (Twin Dragon) or wt (Wanton Destruction) "
+                         "(default: sw when the directory has SW.GRP, else wt)")
     ap.add_argument("--build-dir", type=pathlib.Path, default=WORK / "builds/rom")
     ap.add_argument("--n64-inst", type=pathlib.Path, help="SDK prefix (default: $N64_INST, else the Makefile's)")
     ap.add_argument("--n64-gccprefix", type=pathlib.Path,
@@ -166,14 +255,15 @@ def main(argv=None):
     ns = ap.parse_args(argv)
     if ns.jobs < 1:
         ap.error("--jobs must be positive")
-    kind, data = data_set(ns.input.resolve())
+    kind, data = data_set(ns.input.resolve(), ns.game)
     build = ns.build_dir.resolve()
-    game = "sw" if kind == SW_SHAREWARE else "blood"
-    if not (ROOT / ROUTES[game]).is_file():
-        raise SystemExit(f"build: the {game} cart's shipping scene {ROUTES[game]} is not in this tree")
-    if kind == SW_SHAREWARE and ns.sw_derived and not (ns.sw_derived / "palookup.bin").is_file():
+    shadow = kind == SW_SHAREWARE or kind in SW_CARTS
+    game = "sw" if shadow else DUKE if kind == DUKE else "blood"
+    if not (ROOT / ROUTES[kind]).is_file():
+        raise SystemExit(f"build: the {kind} cart's shipping scene {ROUTES[kind]} is not in this tree")
+    if shadow and ns.sw_derived and not (ns.sw_derived / "palookup.bin").is_file():
         raise SystemExit(f"build: the Shadow Warrior palette swaps need {ns.sw_derived / 'palookup.bin'} (--sw-derived)")
-    name, args = COOK[kind] if kind in COOK else (SW_SHAREWARE, None)
+    name, args = COOK[kind] if kind in COOK else (kind, None)
     pack = build / f"{name}.pack"
     env = dict(os.environ)
     # what test/run/ship.sh leaves out of its make: the builds' variables come from the command lines below
@@ -196,17 +286,31 @@ def main(argv=None):
             for file, blob in sorted(unpacked.items()):
                 shareware.write(data / file, blob)
     extra = dict(venv.BLAS) if ns.python else venv.settings(ns.venv)
-    if kind == SW_SHAREWARE:
+    if kind in SW_CARTS:
+        stage(data, build / "sw-data", ns.dry_run)
+        data = build / "sw-data"
+    if kind == DUKE:
+        stage(data, build / "duke-data", ns.dry_run, DUKE_NAMES)
+        data = build / "duke-data"
+    if shadow:
         derived = ns.sw_derived
         if derived is None:
-            # the game's own palette setup on the host, over the data's SW.GRP (game/sw/module.mk)
+            # the game's own palette setup on the host, over the cart's GRP (game/sw/module.mk)
             derived = build / "sw-derived"
-            grp = next((p for p in sorted(data.iterdir()) if p.name.lower() == "sw.grp"), data / "SW.GRP") \
-                if data.is_dir() else data / "SW.GRP"
+            want = "wt.grp" if kind == "wt" else "sw.grp"
+            grp = next((p for p in sorted(data.iterdir()) if p.name.lower() == want), data / want.upper()) \
+                if data.is_dir() else data / want.upper()
             step(["make", "sw-derived", f"BUILD_DIR={build / 'sw-derived-host'}", f"OUT={derived}", f"SW_GRP={grp}"],
                  ns.dry_run, env=env)
-        cook = [ns.python or venv.python(ns.venv, ns.dry_run), "-m", "tools.cook.shadow.cart", "--cart", SW_SHAREWARE,
+        cook = [ns.python or venv.python(ns.venv, ns.dry_run), "-m", "tools.cook.shadow.cart", "--cart", kind,
                 "--data", data, "--derived", derived.resolve(), "--lists", "--ui", "--jobs", ns.jobs, "-o", pack]
+    elif kind == DUKE:
+        # the game's CON compiler on the host over the GRP (duke-cook.md 4), then the cart
+        con = build / "duke-con"
+        step(["make", "duke-con", f"BUILD_DIR={build / 'duke-con-host'}", f"OUT={con}",
+              f"DUKE_GRP={data / DUKE_NAMES['duke3d.grp']}"], ns.dry_run, env=env)
+        cook = [ns.python or venv.python(ns.venv, ns.dry_run), "-m", "tools.cook.duke.cart", "--data", data,
+                "--con-dir", con, "--lists", "--ui", "--complete", "--jobs", ns.jobs, "-o", pack]
     else:
         cook = [ns.python or venv.python(ns.venv, ns.dry_run), "-m", "tools.cook.n64_pack", "--data", data, *args]
         cook += ["--game", "--tiles", "all", "--sound", "--ui", "--lists", "-o", pack]
@@ -214,7 +318,7 @@ def main(argv=None):
     print("+ export", " ".join(f"{k}={v}" for k, v in sorted(shown.items())), flush=True)
     step(cook, ns.dry_run, env=dict(env, **extra))
     make = ["make", f"-j{ns.jobs}", "rom", "codefit", f"BUILD_DIR={build / 'rom'}", f"B64_PACK={pack}", f"B64_GAME={game}",
-            "B64_TEST=0", "ROUTE_PAD=4096", f"SCENE={ROUTES[game]}"]
+            "B64_TEST=0", "ROUTE_PAD=4096", f"SCENE={ROUTES[kind]}"]
     if ns.n64_inst:
         make.append(f"N64_INST={ns.n64_inst.resolve()}")
     if ns.n64_gccprefix:

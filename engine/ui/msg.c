@@ -101,7 +101,6 @@ void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
   for(k=n<lines ? n++ : n;k>0 && above(m,pick[k-1]);--k)if(k<lines)pick[k]=pick[k-1];
   if(k<lines)pick[k]=m;
  }
- b64_msg_left=-1;
  if(!mq.font || !n)return;
  /* SCREEN EDGE: the lines' corner moves in by the view's inset (across at
   * least the VI's hidden columns); a centred line stays inside it */
@@ -127,7 +126,7 @@ void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
    if(x<e[0])x=e[0];
   }
 #endif
-  if(b64_msg_left<0 || x<b64_msg_left)b64_msg_left=x;
+  if(b64_msg_left<0 || x+b64_draw2d_left()<b64_msg_left)b64_msg_left=x+b64_draw2d_left();
   for(;*c;++c) {
    unsigned g=((unsigned)*c-32u)&127u;
    if(g>=mq.font[2] || !mq.font[8+g])continue;

@@ -7,7 +7,7 @@
 scene xhair-off-e1m1
 start boot
 map e1m1
-ticks 230
+ticks 246
 seed 0
 game blood front
 observe pools
@@ -17,25 +17,29 @@ at 14 pad 0x0400 0 0
 at 16 pad 0x0000 0 0
 at 18 pad 0x0400 0 0
 at 20 pad 0x0000 0 0
-at 22 pad 0x8000 0 0
+at 22 pad 0x0400 0 0
 at 24 pad 0x0000 0 0
-at 26 pad 0x0800 0 0
-at 28 pad 0x0000 0 0
-at 36 shot options
-at 40 pad 0x4000 0 0
-at 42 pad 0x0000 0 0
-at 46 pad 0x0800 0 0
-at 48 pad 0x0000 0 0
-at 50 pad 0x0800 0 0
-at 52 pad 0x0000 0 0
-at 54 pad 0x8000 0 0
-at 56 pad 0x0000 0 0
-at 58 pad 0x8000 0 0
-at 60 pad 0x0000 0 0
-at 62 pad 0x8000 0 0
+at 30 pad 0x8000 0 0
+at 32 pad 0x0000 0 0
+at 34 pad 0x8000 0 0
+at 36 pad 0x0000 0 0
+at 42 pad 0x0800 0 0
+at 44 pad 0x0000 0 0
+at 52 shot options
+at 56 pad 0x4000 0 0
+at 58 pad 0x0000 0 0
+at 62 pad 0x4000 0 0
 at 64 pad 0x0000 0 0
-at 150 shot play-start
-at 160 pad 0x0000 0 60
-at 200 pad 0x0000 40 0
-at 206 pad 0x0000 0 0
-at 220 shot play-turned
+at 66 pad 0x0400 0 0
+at 68 pad 0x0000 0 0
+at 70 pad 0x8000 0 0
+at 72 pad 0x0000 0 0
+at 74 pad 0x8000 0 0
+at 76 pad 0x0000 0 0
+at 78 pad 0x8000 0 0
+at 80 pad 0x0000 0 0
+at 166 shot play-start
+at 176 pad 0x0000 0 60
+at 216 pad 0x0000 40 0
+at 222 pad 0x0000 0 0
+at 236 shot play-turned

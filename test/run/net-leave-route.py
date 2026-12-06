@@ -3,9 +3,11 @@
 """Online play left, then local play in the same session (docs/design/net.md
 7.4): the front-end scenes test/scenes/net-qw-leave-*.route, written from the
 front end's menu rules (test/run/menu-route.py: each press down 2 ticks,
-presses 8 apart). Main menu rows: NEW GAME, LOAD GAME, OPTIONS, MULTIPLAYER,
-JOIN SERVER (the last row: present when the SummerCart64 answers, ARES_SC64=1,
-or on the host when B64_NET_UDP or B64_NET_SOCKET names a link).
+presses 8 apart). Main menu rows: NEW GAME, LOAD GAME, MULTIPLAYER, SETTINGS;
+MULTIPLAYER's: SPLIT SCREEN, ONLINE (selectable when the SummerCart64
+answers, ARES_SC64=1, or on the host when B64_NET_UDP or B64_NET_SOCKET
+names a link; MULTIPLAYER opens with its cursor where it was left).
+"JOIN SERVER" below is MULTIPLAYER, ONLINE.
 
     test/run/net-leave-route.py
 
@@ -36,7 +38,7 @@ START, A, B, UP, DOWN = 0x1000, 0x8000, 0x4000, 0x0800, 0x0400
 
 class Route:
     def __init__(self, browser=False):
-        self.t, self.lines, self.browser = 20, [], browser
+        self.t, self.lines, self.browser, self.online_row = 20, [], browser, False
 
     def press(self, bits):
         self.lines += [f"at {self.t} pad 0x{bits:04x} 0 0", f"at {self.t + 2} pad 0x0000 0 0"]
@@ -75,8 +77,12 @@ class Route:
 
     def join(self):
         self.press(START)
-        self.press(UP)           # JOIN SERVER, the main menu's last row
+        self.presses(DOWN, 2)    # MULTIPLAYER
         self.press(A)
+        if not self.online_row:  # the first time: the cursor on SPLIT SCREEN
+            self.press(DOWN)
+            self.online_row = True
+        self.press(A)            # ONLINE
 
     def pick(self, ticks=150):
         """The cart: the server browser's first row, once its list is in."""

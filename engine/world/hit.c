@@ -96,8 +96,8 @@ static void scan_sprite(const scan_t *scan, int32_t s, int32_t i)
   return;
  }
  default:
-  /* Alignment 48: never hit; outside the domain except in the SW variant (sw-sim.md 3.3). */
-  if (!(world_sw & WORLD_SW_ALIGN48)) build_domain_fault("hitscan");
+  /* Alignment 48: never hit; outside the domain except in the 3D Realms variant (sw-sim.md 3.3). */
+  if (!(world_3dr & WORLD_3DR_ALIGN48)) build_domain_fault("hitscan");
  }
 }
 
@@ -333,7 +333,7 @@ void neartag(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int16_t ange,
  int32_t ex = w_add(xs, vx), ey = w_add(ys, vy), ez = 0, at;
  *neartagsector = *neartagwall = *neartagsprite = -1;
  *neartaghitdist = 0;
- if (world_sw & WORLD_SW_NEARTAG) {
+ if (world_3dr & WORLD_3DR_NEARTAG) {
   neartag_sw(xs, ys, zs, sectnum, ange, neartagsector, neartagwall, neartagsprite, neartaghitdist, neartagrange, tagsearch,
              skip_sprite);
   return;

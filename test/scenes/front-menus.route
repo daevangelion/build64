@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: MIT
+# The front end's menus (docs/architecture.md D29, docs/formats/n64-ui.md 4),
+# one picture per screen: title, main menu (NEW GAME, LOAD GAME, MULTIPLAYER,
+# SETTINGS); MULTIPLAYER with no link (ONLINE dimmed, NO NETWORK LINK under
+# it; DOWN leaves the cursor on SPLIT SCREEN and A then opens SPLIT SCREEN's
+# match settings: the negative control, no browse or join); B, B; SETTINGS;
+# VIDEO: TEXTURES right (SHARP), up three rows to SCREEN EDGE X (its guide
+# frame; with or without the Expansion Pak); B (the record written); AUDIO:
+# EFFECTS VOLUME left (11); B; CONTROLS: TURN SPEED right (6); B (SETTINGS
+# on CONTROLS), B; NEW GAME, the first episode and skill: E1M1 walked;
+# paused, SETTINGS (open on CONTROLS), up twice, VIDEO (open on SCREEN EDGE
+# X, the guide over the paused game), B, B, START: resumed. Its power-on
+# scene front-menus-boot.route reads the three changed values back (the
+# same medium: B64_SAVE_FILE on the host, ARES_FLASH_OUT then ARES_FLASH_IN
+# on ares). B64_GAME=blood, a --game --ui pack, a fresh medium.
+scene front-menus
+start boot
+map e1m1
+ticks 528
+seed 0
+game blood front
+observe pools
+observe front
+observe log '(?s)^ui: settings written$.*^ui: settings written$.*^ui: settings written$.*^ui: new game episode=0 .*^ui: resume game'
+at 12 shot title
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 27 shot main
+at 28 pad 0x0400 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x0400 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 0 0
+at 51 shot multiplayer
+at 52 pad 0x0400 0 0
+at 54 pad 0x0000 0 0
+at 59 shot multiplayer-online-refused
+at 60 pad 0x8000 0 0
+at 62 pad 0x0000 0 0
+at 67 shot split-screen
+at 68 pad 0x4000 0 0
+at 70 pad 0x0000 0 0
+at 76 pad 0x4000 0 0
+at 78 pad 0x0000 0 0
+at 84 pad 0x0400 0 0
+at 86 pad 0x0000 0 0
+at 92 pad 0x8000 0 0
+at 94 pad 0x0000 0 0
+at 99 shot settings
+at 100 pad 0x8000 0 0
+at 102 pad 0x0000 0 0
+at 107 shot video
+at 108 pad 0x0100 0 0
+at 110 pad 0x0000 0 0
+at 115 shot video-textures-sharp
+at 116 pad 0x0800 0 0
+at 118 pad 0x0000 0 0
+at 124 pad 0x0800 0 0
+at 126 pad 0x0000 0 0
+at 132 pad 0x0800 0 0
+at 134 pad 0x0000 0 0
+at 139 shot video-edge-x
+at 140 pad 0x4000 0 0
+at 142 pad 0x0000 0 0
+at 148 pad 0x0400 0 0
+at 150 pad 0x0000 0 0
+at 156 pad 0x8000 0 0
+at 158 pad 0x0000 0 0
+at 163 shot audio
+at 164 pad 0x0200 0 0
+at 166 pad 0x0000 0 0
+at 171 shot audio-fx
+at 172 pad 0x4000 0 0
+at 174 pad 0x0000 0 0
+at 180 pad 0x0400 0 0
+at 182 pad 0x0000 0 0
+at 188 pad 0x8000 0 0
+at 190 pad 0x0000 0 0
+at 195 shot controls
+at 196 pad 0x0400 0 0
+at 198 pad 0x0000 0 0
+at 204 pad 0x0100 0 0
+at 206 pad 0x0000 0 0
+at 211 shot controls-turn
+at 212 pad 0x4000 0 0
+at 214 pad 0x0000 0 0
+at 219 shot settings-back
+at 220 pad 0x4000 0 0
+at 222 pad 0x0000 0 0
+at 227 shot main-back
+at 228 pad 0x0400 0 0
+at 230 pad 0x0000 0 0
+at 236 pad 0x8000 0 0
+at 238 pad 0x0000 0 0
+at 243 shot episodes
+at 244 pad 0x8000 0 0
+at 246 pad 0x0000 0 0
+at 251 shot skill
+at 252 pad 0x8000 0 0
+at 254 pad 0x0000 0 0
+at 320 pad 0x0000 0 60
+at 380 shot play
+at 384 pad 0x0000 0 0
+at 400 pad 0x1000 0 0
+at 402 pad 0x0000 0 0
+at 407 shot pause
+at 408 pad 0x0400 0 0
+at 410 pad 0x0000 0 0
+at 416 pad 0x0400 0 0
+at 418 pad 0x0000 0 0
+at 424 pad 0x0400 0 0
+at 426 pad 0x0000 0 0
+at 432 pad 0x8000 0 0
+at 434 pad 0x0000 0 0
+at 439 shot pause-settings
+at 440 pad 0x0800 0 0
+at 442 pad 0x0000 0 0
+at 448 pad 0x0800 0 0
+at 450 pad 0x0000 0 0
+at 456 pad 0x8000 0 0
+at 458 pad 0x0000 0 0
+at 463 shot pause-video
+at 464 pad 0x4000 0 0
+at 466 pad 0x0000 0 0
+at 472 pad 0x4000 0 0
+at 474 pad 0x0000 0 0
+at 479 shot pause-back
+at 480 pad 0x1000 0 0
+at 482 pad 0x0000 0 0
+at 508 shot resumed

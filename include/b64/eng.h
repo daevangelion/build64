@@ -34,6 +34,9 @@ enum {
  ENG_RES_PALETTE = 8, /* id 0: the 768-byte base palette (6-bit R, G, B per index) as stored */
  ENG_RES_PLOCK,   /* id 0: the parental-lock tile pairs (u16 tile, u16 replacement), big endian */
  ENG_RES_EDITION, /* id 0: the edition word eng_edition gives (u32 big endian) */
+ ENG_RES_CON,     /* id 0: Duke Nukem 3D's compiled CON scripts, the game's
+                     image as its tool wrote it (docs/specs/duke-cook.md 4;
+                     words in the cart's byte order), read in place */
  ENG_RES_COUNT
 };
 const void *eng_res(uint32_t type, int32_t id, uint32_t *bytes);

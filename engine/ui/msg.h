@@ -24,9 +24,10 @@ void b64_msg_preload(void);
  * `layout` (b64/game.h GAME_LAYOUT_*): those for every view and those
  * eng_msg_to sent to that player; a split view shows fewer lines. */
 void b64_msg_draw(int32_t clock, int32_t player, int32_t layout);
-/* The leftmost column (the view's 320x240 layout) a line began at in the
- * last b64_msg_draw, -1 when it drew none (the scenes' SCREEN EDGE
- * observable, engine/test/trace.c). */
+/* The leftmost screen column (320 wide) a line began at in the frame's
+ * views, every split view's lines counted at their place on the screen;
+ * -1 when none drew one. The overlay hook sets it to -1 before a frame's
+ * first view (the scenes' SCREEN EDGE observable, engine/test/trace.c). */
 extern int32_t b64_msg_left;
 /* The lines' look and the ring's cursor (resident, msg.c); b64_msg_begin
  * sets the look from the UI section in code unit `init`

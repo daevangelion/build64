@@ -6,7 +6,7 @@
 scene net-qw-leave-join-cart
 start boot
 map e1m1
-ticks 1238
+ticks 1262
 seed 0
 game blood front
 pads 1
@@ -15,39 +15,45 @@ observe log '(?s)^qw-client: state=PLAYING.*^qw-hash: .*^ui: online end dropped=
 # JOIN SERVER at once (a bridge or server started later is waited for), played, DISCONNECT
 at 20 pad 0x1000 0 0
 at 22 pad 0x0000 0 0
-at 28 pad 0x0800 0 0
+at 28 pad 0x0400 0 0
 at 30 pad 0x0000 0 0
-at 36 pad 0x8000 0 0
+at 36 pad 0x0400 0 0
 at 38 pad 0x0000 0 0
-at 494 pad 0x8000 0 0
-at 496 pad 0x0000 0 0
-at 652 pad 0x0000 0 60
-at 772 pad 0x0000 0 0
-at 774 pad 0x0000 50 0
-at 814 pad 0x0000 0 0
-at 816 pad 0x2000 0 0
-at 836 pad 0x0000 0 60
-at 956 pad 0x0000 0 0
-at 958 pad 0x1000 0 0
-at 960 pad 0x0000 0 0
-at 970 pad 0x0400 0 0
-at 972 pad 0x0000 0 0
-at 978 pad 0x8000 0 0
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x0400 0 0
+at 54 pad 0x0000 0 0
+at 60 pad 0x8000 0 0
+at 62 pad 0x0000 0 0
+at 518 pad 0x8000 0 0
+at 520 pad 0x0000 0 0
+at 676 pad 0x0000 0 60
+at 796 pad 0x0000 0 0
+at 798 pad 0x0000 50 0
+at 838 pad 0x0000 0 0
+at 840 pad 0x2000 0 0
+at 860 pad 0x0000 0 60
 at 980 pad 0x0000 0 0
+at 982 pad 0x1000 0 0
+at 984 pad 0x0000 0 0
+at 994 pad 0x0400 0 0
+at 996 pad 0x0000 0 0
+at 1002 pad 0x8000 0 0
+at 1004 pad 0x0000 0 0
 # NEW GAME episode 1, walked, quit
-at 1006 pad 0x1000 0 0
-at 1008 pad 0x0000 0 0
-at 1014 pad 0x8000 0 0
-at 1016 pad 0x0000 0 0
-at 1022 pad 0x8000 0 0
-at 1024 pad 0x0000 0 0
-at 1030 pad 0x8000 0 0
+at 1030 pad 0x1000 0 0
 at 1032 pad 0x0000 0 0
-at 1068 pad 0x0000 0 60
-at 1158 pad 0x0000 0 0
-at 1160 pad 0x1000 0 0
-at 1162 pad 0x0000 0 0
-at 1172 pad 0x0800 0 0
-at 1174 pad 0x0000 0 0
-at 1180 pad 0x8000 0 0
+at 1038 pad 0x8000 0 0
+at 1040 pad 0x0000 0 0
+at 1046 pad 0x8000 0 0
+at 1048 pad 0x0000 0 0
+at 1054 pad 0x8000 0 0
+at 1056 pad 0x0000 0 0
+at 1092 pad 0x0000 0 60
 at 1182 pad 0x0000 0 0
+at 1184 pad 0x1000 0 0
+at 1186 pad 0x0000 0 0
+at 1196 pad 0x0800 0 0
+at 1198 pad 0x0000 0 0
+at 1204 pad 0x8000 0 0
+at 1206 pad 0x0000 0 0

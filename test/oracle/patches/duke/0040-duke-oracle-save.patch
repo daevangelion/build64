@@ -1,0 +1,336 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle exporters for JFDuke3D 55c5f9592d2a78e427a2bbdb13ce3c4c9ccf6f04
+(submodules: jfbuild:40a98be571e359a70fc60476899e4650e285dbca jfmact:731c0cc4aabd3cc0f510c9322825f1b61b2e47b3 jfaudiolib:68be97f6d33d7be2421a6bea437f21c60d70f8bb).
+On top of 0001-0004: saved games, second layer (build64 docs/specs/duke-save.md
+7.3): the job commands savegame2, loadgame2 and runpeak (src/oracle_save2.c,
+included and dispatched by the extension slot of 0004). It only adds that file.
+Applied in the vault by test/oracle/duke/build.sh (patch -p1), in name order.
+The added lines are build64's own work under GPL-2.0-only.
+
+--- /dev/null
++++ b/src/oracle_save2.c
+@@ -0,0 +1,323 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle exporters for JFDuke3D (not part of jfduke3d):
++// saved games, second layer (build64 docs/specs/duke-save.md 7.3). Included by
++// oracle.c after oracle_save.c; uses that file's save and load and oracle.c's
++// helpers. Applied in the vault by build64's test/oracle/duke/build.sh.
++//
++// savegame2 <name>
++//   `savegame <name>` (0004), then
++//   <name>.sv2   what the game's save leaves out and a port's load restores:
++//                the conveyor push, the viewing camera, the view interpolation
++//                lists, the picture of every animated wall
++//   <name>.dks   the measurement stream: the port's layout of duke-save.md 5.2
++//                at fixed positions, integers at their 32-bit widths, pointers
++//                as tokens
++//   <name>.dksx  text, one line per section: `section <offset> <bytes> <name>`
++//   <name>.sinfo text: live sprites, sector animations and interpolations now
++//                and their peaks since map start, the compiled script's used
++//                words and CRC-32, the reference stream's bytes
++// loadgame2 <name> port|free|keep
++//   `loadgame <name> exact` (0004), then
++//   port  the .sv2 state put back (as a port's load restores it)
++//   free  port, then every sprite slot free after the load gets the sprite and
++//         the actor record it held just before the load (this process's map
++//         start), except the sprite's sectnum and statnum
++//   keep  as free, but the sprite also keeps picnum and filler and the actor
++//         record its hit angle, floorz and ceilingz
++// runpeak <n>
++//   `run <n>`, sampling the sector animations and interpolations after every
++//   tick for the peaks of .sinfo
++
++static int gAnimPeak, gInterpPeak;
++static spritetype gBaseSpr[MAXSPRITES];
++static struct weaponhit gBaseHit[MAXSPRITES];
++
++static void SamplePeaks(void)
++{
++    if (animatecnt > gAnimPeak) gAnimPeak = animatecnt;
++    if (numinterpolations > gInterpPeak) gInterpPeak = numinterpolations;
++}
++
++// 0 normal, 1 water, 2 slime, 3 another palette, 255 none
++static int PaletteToken(const unsigned char *p)
++{
++    if (!p) return 255;
++    if (p == palette) return 0;
++    if (p == waterpal) return 1;
++    if (p == slimepal) return 2;
++    return 3;
++}
++
++// the 32-bit build's player record: the 64-bit record's bytes with the
++// palette pointer as a 4-byte token
++static void PutPlayer32(OBUF *b, int pnum)
++{
++    const struct player_struct *p = &ps[pnum];
++    const uint8_t *raw = (const uint8_t *)p;
++    int off = (int)offsetof(struct player_struct, palette);
++    int pre = (int)offsetof(struct player_struct, refresh_inventory) + 1;  // the member before the pointer
++    int end = (int)offsetof(struct player_struct, actors_killed) + 4;
++    int i, n0 = b->n;
++    for (i = 0; i < pre; i++) B8(b, raw[i]);
++    for (; i < ((pre + 3) & ~3); i++) B8(b, 0);  // a 4-byte pointer's alignment
++    B32(b, PaletteToken(p->palette));
++    for (i = off + (int)sizeof(p->palette); i < end; i++) B8(b, raw[i]);
++    if (b->n - n0 != 940) OFAIL("player record 32-bit size %d", b->n - n0);
++}
++
++// the actor record at its own offsets (72 bytes)
++static void PutActor(OBUF *b, int i)
++{
++    const struct weaponhit *h = &hittype[i];
++    int k;
++    B8(b, h->cgg); B8(b, 0);
++    B16(b, h->picnum); B16(b, h->ang); B16(b, h->extra); B16(b, h->owner);
++    B16(b, h->movflag); B16(b, h->tempang); B16(b, h->actorstayput); B16(b, h->dispicnum);
++    B16(b, h->timetosleep);
++    B32(b, h->floorz); B32(b, h->ceilingz); B32(b, h->lastvx); B32(b, h->lastvy);
++    B32(b, h->bposx); B32(b, h->bposy); B32(b, h->bposz);
++    for (k = 0; k < 6; k++) B32(b, h->temp_data[k]);
++}
++
++// a sector animation's target: table (1 sector, 2 wall), member byte offset, index
++static void PutTarget(OBUF *b, int *ptr)
++{
++    intptr_t so = (intptr_t)((char *)ptr - (char *)&sector[0]);
++    intptr_t wo = (intptr_t)((char *)ptr - (char *)&wall[0]);
++    if (so >= 0 && so < (intptr_t)(MAXSECTORS * sizeof(sectortype)))
++    {
++        B8(b, 1); B8(b, (int)(so % (intptr_t)sizeof(sectortype))); B16(b, (int)(so / (intptr_t)sizeof(sectortype)));
++    }
++    else if (wo >= 0 && wo < (intptr_t)(MAXWALLS * sizeof(walltype)))
++    {
++        B8(b, 2); B8(b, (int)(wo % (intptr_t)sizeof(walltype))); B16(b, (int)(wo / (intptr_t)sizeof(walltype)));
++    }
++    else OFAIL("sector animation target outside the sector and wall tables");
++}
++
++static int ScriptWords(void) { return (int)(scriptptr - script); }
++
++static unsigned ScriptCrc(void)
++{
++    unsigned crc;
++    crc32init(&crc);
++    crc32block(&crc, (unsigned char *)script, (unsigned)ScriptWords() * 4);
++    crc32finish(&crc);
++    return crc;
++}
++
++static FILE *gDksx;
++
++static void Section(OBUF *b, int *start, const char *name)
++{
++    if (*start >= 0) fprintf(gDksx, "%d %d\n", *start, b->n - *start);
++    if (name) fprintf(gDksx, "section %s ", name);
++    *start = name ? b->n : -1;
++}
++
++static void WriteStream(const char *name)
++{
++    static OBUF b;
++    FILE *f;
++    int i, j, np = NumPlayers(), pool = oracle_spritepool, st = -1;
++    gDksx = OpenOut(name, ".dksx", "w");
++    BReset(&b);
++    Section(&b, &st, "header");
++    B8(&b, 'D'); B8(&b, 'K'); B8(&b, 'S'); B8(&b, '1');
++    B32(&b, gTick); B32(&b, pool); B32(&b, numsectors); B32(&b, numwalls); B32(&b, np);
++    Section(&b, &st, "globals");
++    B32(&b, randomseed); B32(&b, global_random); B32(&b, everyothertime); B32(&b, (int32_t)totalclock);
++    B32(&b, fricxv); B32(&b, fricyv); B32(&b, earthquaketime); B32(&b, camsprite);
++    B32(&b, numplayersprites); B32(&b, connecthead);
++    B32(&b, ud.from_bonus); B32(&b, ud.secretlevel); B32(&b, ud.last_level); B32(&b, ud.eog); B32(&b, ud.god);
++    B32(&b, ud.respawn_monsters); B32(&b, ud.respawn_items); B32(&b, ud.respawn_inventory);
++    B32(&b, ud.monsters_off); B32(&b, ud.coop); B32(&b, ud.marker); B32(&b, ud.ffire);
++    B32(&b, spriteqloc); B32(&b, spriteqamount);
++    B32(&b, ScriptWords()); B32(&b, (int32_t)ScriptCrc());
++    Section(&b, &st, "players");
++    for (i = 0; i < np; i++)
++    {
++        PutPlayer32(&b, i);
++        B32(&b, po[i].ox); B32(&b, po[i].oy); B32(&b, po[i].oz); B16(&b, po[i].oa); B16(&b, po[i].os);
++        B32(&b, connectpoint2[i]);
++        for (j = 0; j < np; j++) B16(&b, frags[i][j]);
++    }
++    Section(&b, &st, "sectors");
++    for (i = 0; i < numsectors; i++) PutSector(&b, i);
++    Section(&b, &st, "2D map bits");
++    for (i = 0; i < (numsectors + 7) / 8; i++) B8(&b, show2dsector[i]);
++    Section(&b, &st, "walls");
++    for (i = 0; i < numwalls; i++) PutWall(&b, i);
++    Section(&b, &st, "sprites");
++    for (i = 0; i < pool; i++) PutSprite(&b, i);
++    Section(&b, &st, "sprite lists");
++    for (i = 0; i < numsectors; i++) B16(&b, headspritesect[i]);
++    B16(&b, headspritesect[MAXSECTORS]);
++    for (i = 0; i <= MAXSTATUS; i++) B16(&b, headspritestat[i]);
++    for (i = 0; i < pool; i++) B16(&b, prevspritesect[i]);
++    for (i = 0; i < pool; i++) B16(&b, nextspritesect[i]);
++    for (i = 0; i < pool; i++) B16(&b, prevspritestat[i]);
++    for (i = 0; i < pool; i++) B16(&b, nextspritestat[i]);
++    Section(&b, &st, "actor records");
++    for (i = 0; i < pool; i++) PutActor(&b, i);
++    Section(&b, &st, "cyclers");
++    B32(&b, numcyclers);
++    for (i = 0; i < MAXCYCLERS; i++) for (j = 0; j < 6; j++) B16(&b, cyclers[i][j]);
++    Section(&b, &st, "animated walls");
++    B32(&b, numanimwalls);
++    for (i = 0; i < MAXANIMWALLS; i++) { B16(&b, animwall[i].wallnum); B16(&b, 0); B32(&b, animwall[i].tag); }
++    Section(&b, &st, "effector starts");
++    for (i = 0; i < 2048; i++) B32(&b, msx[i]);
++    for (i = 0; i < 2048; i++) B32(&b, msy[i]);
++    Section(&b, &st, "sprite queue");
++    for (i = 0; i < spriteqamount; i++) B16(&b, spriteq[i]);
++    Section(&b, &st, "mirrors");
++    B32(&b, mirrorcnt);
++    for (i = 0; i < 64; i++) B16(&b, mirrorwall[i]);
++    for (i = 0; i < 64; i++) B16(&b, mirrorsector[i]);
++    Section(&b, &st, "clouds");
++    B32(&b, numclouds);
++    for (i = 0; i < 128; i++) { B16(&b, clouds[i]); B16(&b, cloudx[i]); B16(&b, cloudy[i]); }
++    Section(&b, &st, "sector animations");
++    B32(&b, animatecnt);
++    for (i = 0; i < MAXANIMATES; i++)
++    {
++        if (i < animatecnt)
++        {
++            B16(&b, animatesect[i]); PutTarget(&b, animateptr[i]); B32(&b, animategoal[i]); B32(&b, animatevel[i]);
++        }
++        else { B16(&b, 0); B32(&b, 0); B32(&b, 0); B32(&b, 0); }
++    }
++    Section(&b, &st, NULL);
++    fclose(gDksx);
++    f = OpenOut(name, ".dks", "wb");
++    fwrite(b.p, 1, b.n, f);
++    fclose(f);
++}
++
++static void WriteSide(const char *name)
++{
++    FILE *f = OpenOut(name, ".sv2", "wb");
++    int i;
++    W32(f, fricxv); W32(f, fricyv); W32(f, ud.camerasprite);
++    W32(f, numinterpolations); W32(f, startofdynamicinterpolations);
++    for (i = 0; i < numinterpolations; i++)
++    {
++        W64(f, (uint64_t)(uintptr_t)curipos[i]); W32(f, oldipos[i]); W32(f, bakipos[i]);
++    }
++    W32(f, numanimwalls);
++    for (i = 0; i < numanimwalls; i++) { W32(f, animwall[i].wallnum); W32(f, wall[animwall[i].wallnum].picnum); }
++    fclose(f);
++}
++
++static int32_t R32(FILE *f)
++{
++    uint8_t c[4];
++    if (fread(c, 1, 4, f) != 4) OFAIL("short .sv2");
++    return (int32_t)((uint32_t)c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24);
++}
++
++static void ReadSide(const char *name)
++{
++    char path[BMAX_PATH * 2];
++    FILE *f;
++    int i, n;
++    snprintf(path, sizeof(path), "%s/%s.sv2", gOutDir, name);
++    f = fopen(path, "rb");
++    if (!f) OFAIL("cannot read %s", path);
++    fricxv = R32(f); fricyv = R32(f); ud.camerasprite = (short)R32(f);
++    numinterpolations = R32(f); startofdynamicinterpolations = R32(f);
++    if (numinterpolations < 0 || numinterpolations > MAXINTERPOLATIONS) OFAIL("%s: interpolations %d", path, numinterpolations);
++    for (i = 0; i < numinterpolations; i++)
++    {
++        uint64_t lo = (uint32_t)R32(f), hi = (uint32_t)R32(f);
++        curipos[i] = (int *)(uintptr_t)(lo | hi << 32);
++        oldipos[i] = R32(f);
++        bakipos[i] = R32(f);
++    }
++    n = R32(f);
++    if (n != numanimwalls) OFAIL("%s: %d animated walls, the load has %d", path, n, numanimwalls);
++    for (i = 0; i < n; i++)
++    {
++        int w = R32(f), pic = R32(f);
++        if (w != animwall[i].wallnum) OFAIL("%s: animated wall %d", path, i);
++        wall[w].picnum = (short)pic;
++    }
++    fclose(f);
++}
++
++static void WriteInfo(const char *name)
++{
++    FILE *f = OpenOut(name, ".sinfo", "w");
++    SamplePeaks();
++    fprintf(f, "tick %d\nlive_sprites %d\nlive_peak %d\nanimations %d\nanimation_peak %d\ninterpolations %d\n"
++        "interpolation_peak %d\nscript_words %d\nscript_crc %u\nspritepool %d\nplayers %d\n",
++        gTick, CountLive(), gLivePeak, animatecnt, gAnimPeak, numinterpolations, gInterpPeak,
++        ScriptWords(), ScriptCrc(), oracle_spritepool, NumPlayers());
++    fclose(f);
++}
++
++static void DoLoadGame2(const char *name, const char *mode)
++{
++    int i, pool = oracle_spritepool, kind;
++    if (!strcmp(mode, "port")) kind = 0;
++    else if (!strcmp(mode, "free")) kind = 1;
++    else if (!strcmp(mode, "keep")) kind = 2;
++    else { OFAIL("loadgame2: mode %s", mode); return; }
++    memcpy(gBaseSpr, sprite, sizeof(spritetype) * pool);
++    memcpy(gBaseHit, hittype, sizeof(struct weaponhit) * pool);
++    DoLoadGame(name, 1);
++    ReadSide(name);
++    if (kind == 0) return;
++    for (i = 0; i < pool; i++)
++    {
++        spritetype s = gBaseSpr[i];
++        struct weaponhit h = gBaseHit[i];
++        if (sprite[i].statnum != MAXSTATUS) continue;
++        s.sectnum = sprite[i].sectnum;
++        s.statnum = sprite[i].statnum;
++        if (kind == 2)
++        {
++            s.picnum = sprite[i].picnum;
++            s.filler = sprite[i].filler;
++            h.ang = hittype[i].ang;
++            h.floorz = hittype[i].floorz;
++            h.ceilingz = hittype[i].ceilingz;
++        }
++        sprite[i] = s;
++        hittype[i] = h;
++    }
++}
++
++// 1 when `cmd` is a command of this layer (handled), 0 otherwise.
++static int Save2Command(const char *cmd, char **s)
++{
++    if (!strcmp(cmd, "savegame2"))
++    {
++        const char *nm;
++        NeedMap(cmd);
++        nm = NeedStr(s, cmd);
++        DoSaveGame(nm);
++        WriteSide(nm);
++        WriteStream(nm);
++        WriteInfo(nm);
++        return 1;
++    }
++    if (!strcmp(cmd, "loadgame2"))
++    {
++        const char *nm;
++        NeedMap(cmd);
++        nm = NeedStr(s, cmd);
++        DoLoadGame2(nm, NeedStr(s, cmd));
++        return 1;
++    }
++    if (!strcmp(cmd, "runpeak"))
++    {
++        int n, i;
++        NeedMap(cmd);
++        n = NeedInt(s, cmd);
++        for (i = 0; i < n; i++) { DoTick(); SamplePeaks(); }
++        return 1;
++    }
++    return 0;
++}

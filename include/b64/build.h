@@ -156,7 +156,9 @@ void build_set_spritelists(int discipline);
 
 /* Engine-call variant (docs/specs/sw-sim.md 3.6), with the rules of
  * build_set_spritelists: once at start-up, before the first map is bound;
- * fatal when changed with a map bound. BUILD_VARIANT_SW changes exactly:
+ * fatal when changed with a map bound. BUILD_VARIANT_3DR, the engine of
+ * both 3D Realms games (Shadow Warrior, Duke Nukem 3D: docs/specs/duke-sim.md
+ * 3.1), changes exactly:
  * clipmove returns its object code as a signed 16-bit value (a wall w
  * gives w - 32768, a sprite i gives i - 16384), on its reversal exit
  * searches the sector with updatesector from the start sector, and keeps
@@ -164,8 +166,10 @@ void build_set_spritelists(int discipline);
  * every sector of the map (no 512 cap); neartag follows sw-sim.md 3.5;
  * alignment-48 sprites are ordinary input of hitscan, clipmove and
  * getzrange (never considered, not counted as domain faults); insertsprite
- * on a full sprite pool is a fatal error naming the pool (Blood: -1). */
-enum { BUILD_VARIANT_BLOOD = 0, BUILD_VARIANT_SW = 1 };
+ * on a full sprite pool is a fatal error naming the pool (Blood: -1);
+ * krand is the 3D Realms engine's generator (duke-sim.md 3.1: randomseed =
+ * randomseed x 27,584,621 + 1, wrapping; the result its upper 16 bits). */
+enum { BUILD_VARIANT_BLOOD = 0, BUILD_VARIANT_3DR = 1 };
 void build_set_variant(int variant);
 
 typedef struct {
@@ -334,6 +338,7 @@ void rotatepoint(vec2_t pivot, vec2_t p, int16_t daang, vec2_t *p2);
 uint32_t Bcrc32(const void *data, int length, uint32_t crc);
 
 extern int32_t randomseed;
+/* build-math.md#krand; in BUILD_VARIANT_3DR the 3D Realms generator. */
 int32_t krand(void);
 /* State of wrand: simulation state, to be hashed and saved with the game. */
 extern uint32_t build_wrandstate;
@@ -347,6 +352,27 @@ static inline int32_t klabs(int32_t a)
  return a < 0 ? -a : a;
 }
 static inline int ksgn(int32_t a) { return (a > 0) - (a < 0); }
+/* The two distance approximations of the 3D Realms games' utility library
+ * (docs/specs/duke-sim.md 6.1), over the absolute differences, shifts of
+ * non-negative 32-bit values. 2D: x >= y after a swap, t = y + (y >> 1),
+ * x - (x >> 5) - (x >> 7) + (t >> 2) + (t >> 6). 3D: x >= y and x >= z
+ * after two swaps, t = y + z, x - (x >> 4) + (t >> 2) + (t >> 3). */
+static inline uint32_t build_absdiff(int32_t d) { return d < 0 ? 0u - (uint32_t)d : (uint32_t)d; }
+static inline int32_t build_dist2d(int32_t dx, int32_t dy)
+{
+ uint32_t x = build_absdiff(dx), y = build_absdiff(dy), t;
+ if (x < y) { t = x; x = y; y = t; }
+ t = y + (y >> 1);
+ return (int32_t)(x - (x >> 5) - (x >> 7) + (t >> 2) + (t >> 6));
+}
+static inline int32_t build_dist3d(int32_t dx, int32_t dy, int32_t dz)
+{
+ uint32_t x = build_absdiff(dx), y = build_absdiff(dy), z = build_absdiff(dz), t;
+ if (x < y) { t = x; x = y; y = t; }
+ if (x < z) { t = x; x = z; z = t; }
+ t = y + z;
+ return (int32_t)(x - (x >> 4) + (t >> 2) + (t >> 3));
+}
 static inline int32_t mulscale(int32_t a, int32_t b, int32_t n)
 { return (int32_t)(((int64_t)a * b) >> (n & 255)); }
 static inline int32_t dmulscale(int32_t a, int32_t b, int32_t c, int32_t d, int32_t n)

@@ -308,6 +308,8 @@ static int hostNoSound;
 static struct { int32_t handle, priority; uint32_t age; } hostVoice[HOST_VOICES];
 static uint32_t hostVoiceAge, hostPlays, hostRefused, hostStops, hostMoves;
 static int32_t hostTrack, hostHandles;
+static char hostSong[16];               /* the last song asked (eng_snd_song) */
+static uint32_t hostSongs;
 
 int32_t eng_snd_sample(const char *name)
 {
@@ -423,6 +425,26 @@ int32_t eng_snd_music_playing(void)
     return hostTrack;
 }
 
+/* The cart's songs (b64/snd.h): the shareware pack (edition 3) has no CD
+ * track and its MIDI songs; the others their tracks. A song plays as index
+ * 0 (256 + index, as the engine's), not checked against a song list. */
+int32_t eng_snd_music_tracks(void)
+{
+    return hostNoSound || edition == 3 ? 0 : 14;
+}
+
+int32_t eng_snd_song(const char *name, uint32_t flags)
+{
+    (void)flags;
+    if (hostNoSound || !name || !*name)
+        return -1;
+    hostTrack = 256;
+    hostSong[0] = 0;
+    strncat(hostSong, name, sizeof(hostSong) - 1);
+    hostSongs++;
+    return 0;
+}
+
 /* No cutscenes on the host (no pack). */
 int32_t eng_cut_frames(int32_t anim)
 {
@@ -439,9 +461,10 @@ int32_t eng_cut_start(int32_t anim, const uint16_t *hold, uint32_t skip, const u
 
 static void sw_snd_report(void)
 {
-    printf("sw-snd: plays %u refused %u stops %u level/pitch changes %u voices now %ld track %ld%s\n",
+    printf("sw-snd: plays %u refused %u stops %u level/pitch changes %u voices now %ld track %ld song %s (%u)%s\n",
            (unsigned)hostPlays, (unsigned)hostRefused, (unsigned)hostStops, (unsigned)hostMoves,
-           (long)eng_snd_voices_used(), (long)hostTrack, hostNoSound ? " (--no-sound)" : "");
+           (long)eng_snd_voices_used(), (long)hostTrack, hostSong[0] ? hostSong : "-", (unsigned)hostSongs,
+           hostNoSound ? " (--no-sound)" : "");
 }
 
 /* The world tables, the tile tables and the game state row, byte for byte
@@ -866,7 +889,7 @@ int main(int argc, char **argv)
     /* The test world binds fresh tile tables with the map: art after it.
      * The game's list discipline (game_init) is stock Build's. */
     tw_discipline = BUILD_LISTS_HEAD;
-    tw_variant = BUILD_VARIANT_SW;
+    tw_variant = BUILD_VARIANT_3DR;
     load_map(map_name, &map);
     tiles = load_art();
     printf("sw-host: %u group entries, %ld tiles\n", (unsigned)entry_count, (long)tiles);

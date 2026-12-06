@@ -27,7 +27,7 @@ static uint32_t due,written,owed;
 static int16_t *ring;
 enum { HOLD_RUN, HOLD_NOW, HOLD_BLIND };
 static uint32_t hold,hold_mode,pumps,queued,executed;
-static uint32_t job_mem[HOLD_JOBS][B64_SND_JOB_BYTES/4u];
+static uint32_t job_mem[HOLD_JOBS][B64_SND_JOB_MAX/4u];
 static void le16(uint8_t *p,uint32_t n) { p[0]=(uint8_t)n; p[1]=(uint8_t)(n>>8); }
 static void le32(uint8_t *p,uint32_t n) { le16(p,n); le16(p+2,n>>16); }
 static void header(void)

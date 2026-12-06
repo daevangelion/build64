@@ -125,7 +125,7 @@ import zlib
 import numpy as np
 
 from . import (CONTENT, DATA, WORK, artbudget, blood_map, blood_qav, carts, n64_game, n64_lists, n64_map, n64_masks,
-               n64_models, n64_music, n64_snd, n64_tiles, n64_ui, tilefmt, tilescale)
+               n64_midi, n64_models, n64_music, n64_snd, n64_tiles, n64_ui, soundfont, tilefmt, tilescale)
 from .blood import fire, shareware
 from .blood.source import Extract
 
@@ -207,7 +207,7 @@ def allowed_roots(data_set):
     python = {sys.prefix, sys.base_prefix, sys.exec_prefix, *site.getsitepackages()}
     if site.ENABLE_USER_SITE:
         python.add(site.getusersitepackages())
-    return [data_set.root, ROOT, data_set.cache, *sorted(python), "/proc", "/sys", "/dev"]
+    return [data_set.root, ROOT, data_set.cache, soundfont.DIR, *sorted(python), "/proc", "/sys", "/dev"]
 
 
 def compressible(ident):
@@ -516,6 +516,12 @@ def cook(extract, names, tiles_mode="used", limit=n64_tiles.ERROR_LIMIT, cache=N
         if music:
             audio.update(n64_music.sections(extract.root, cache=snd_cache,
                                             **({"tracks": cart.tracks} if cart is not None else {})))
+        else:
+            # no CD music (the shareware): the MIDI songs (architecture D31)
+            midi, midi_report = n64_midi.sections(n64_midi.blood_songs(extract), cache=snd_cache)
+            audio.update(midi)
+            if midi_report:
+                report["midi"] = midi_report
         sections.update(audio)
         report["sound"] = {str(ident): len(data) for ident, data in sorted(audio.items())}
     if ui:
@@ -586,7 +592,8 @@ def section_kind(ident):
     if ident >= ID_MAP:
         return "map cores" if ident % 2 == 0 else "map records"
     names = {ID_PALETTES: "TPAL", ID_TABLES: "TABL", ID_TEXELS: "TEXL", ID_MAPS: "MAPS", 5: "sound effects",
-             6: "sound effects", 7: "music", 8: "music", ID_TILEDIR: "TDIR", ID_TILEDIR + 2: "TDIR",
+             6: "sound effects", 7: "music", 8: "music", 26: "MIDI songs", 27: "MIDI bank", ID_TILEDIR: "TDIR",
+             ID_TILEDIR + 2: "TDIR",
              ID_TILEDIR_HALF: "TDIR", n64_models.HALF_SECTION_ID: "B64M",
              ID_TILEMETA: "TMET", ID_TILEMETA + 2: "TMET", n64_masks.ID_DIR: "MDIR", n64_masks.ID_DIR + 2: "MDIR",
              n64_masks.ID_BITS: "MBIT", n64_models.SECTION_ID: "B64M", 36: "game QAV", 38: "UI", ID_FILLER: "filler"}

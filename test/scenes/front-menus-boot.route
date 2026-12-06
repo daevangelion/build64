@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# The power-on after front-menus.route on its medium (B64_SAVE_FILE on the
+# host; ares: ARES_FLASH_IN the image its ARES_FLASH_OUT wrote): the
+# settings record is read, not defaulted, and holds the three values that
+# scene changed on SETTINGS' pages: VIDEO TEXTURES SHARP (textures=1),
+# AUDIO EFFECTS VOLUME 11, CONTROLS TURN SPEED 6; title only.
+# B64_GAME=blood, a --game --ui pack.
+scene front-menus-boot
+start boot
+map e1m1
+ticks 30
+seed 0
+game blood front
+observe pools
+observe log '(?s)^ui: settings read$.*^ui: options fx=11 music=12 layout=0 turn=6 look=5 .* textures=1 '
+at 20 shot title

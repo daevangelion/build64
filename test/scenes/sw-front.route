@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # The Shadow Warrior cart's front end (docs/specs/sw-ui.md, the pack's UI
 # section of tools/cook/shadow/ui.py): the logo (ended by START), the
-# intro (animation 0, skipped by START), title, main menu, options,
+# intro (animation 0, skipped by START), title, main menu, SETTINGS' VIDEO page,
 # episode and skill lists, a new game on $BULLET after the skill's voice
 # and the loading screen, the pause menu over the game and its save list,
 # resume, R + A (run lock: the game's message line). One picture per
@@ -12,7 +12,7 @@
 scene sw-front
 start boot
 map $bullet
-ticks 428
+ticks 444
 seed 0
 game sw front
 observe pools
@@ -31,46 +31,50 @@ at 36 pad 0x0400 0 0
 at 38 pad 0x0000 0 0
 at 44 pad 0x0400 0 0
 at 46 pad 0x0000 0 0
-at 52 pad 0x8000 0 0
+at 52 pad 0x0400 0 0
 at 54 pad 0x0000 0 0
-at 58 shot options
-at 64 pad 0x4000 0 0
-at 66 pad 0x0000 0 0
-at 70 pad 0x0800 0 0
-at 72 pad 0x0000 0 0
-at 78 pad 0x0800 0 0
-at 80 pad 0x0000 0 0
-at 82 shot main-new-game
-at 86 pad 0x8000 0 0
+at 60 pad 0x8000 0 0
+at 62 pad 0x0000 0 0
+at 68 pad 0x8000 0 0
+at 70 pad 0x0000 0 0
+at 74 shot options
+at 80 pad 0x4000 0 0
+at 82 pad 0x0000 0 0
+at 86 pad 0x4000 0 0
 at 88 pad 0x0000 0 0
-at 92 shot episode-menu
-at 98 pad 0x8000 0 0
-at 100 pad 0x0000 0 0
-at 104 shot skill-menu
-at 108 pad 0x8000 0 0
-at 110 pad 0x0000 0 0
-at 190 shot loading
-at 278 shot bullet-start
-at 328 pad 0x1000 0 0
-at 330 pad 0x0000 0 0
-at 338 shot pause-menu
-at 342 pad 0x0400 0 0
-at 344 pad 0x0000 0 0
-at 350 pad 0x8000 0 0
-at 352 pad 0x0000 0 0
-at 358 shot pause-save
-at 364 pad 0x4000 0 0
-at 366 pad 0x0000 0 0
-at 372 pad 0x1000 0 0
-at 374 pad 0x0000 0 0
-at 388 shot resumed
-at 390 pad 0x0010 0 0
-at 392 pad 0x8010 0 0
-at 395 pad 0x0010 0 0
-at 397 pad 0x0000 0 0
-at 404 shot message
-at 408 pad 0x0010 0 0
-at 410 pad 0x0410 0 0
-at 413 pad 0x0010 0 0
-at 415 pad 0x0000 0 0
-at 422 shot message-2
+at 94 pad 0x0400 0 0
+at 96 pad 0x0000 0 0
+at 98 shot main-new-game
+at 102 pad 0x8000 0 0
+at 104 pad 0x0000 0 0
+at 108 shot episode-menu
+at 114 pad 0x8000 0 0
+at 116 pad 0x0000 0 0
+at 120 shot skill-menu
+at 124 pad 0x8000 0 0
+at 126 pad 0x0000 0 0
+at 206 shot loading
+at 294 shot bullet-start
+at 344 pad 0x1000 0 0
+at 346 pad 0x0000 0 0
+at 354 shot pause-menu
+at 358 pad 0x0400 0 0
+at 360 pad 0x0000 0 0
+at 366 pad 0x8000 0 0
+at 368 pad 0x0000 0 0
+at 374 shot pause-save
+at 380 pad 0x4000 0 0
+at 382 pad 0x0000 0 0
+at 388 pad 0x1000 0 0
+at 390 pad 0x0000 0 0
+at 404 shot resumed
+at 406 pad 0x0010 0 0
+at 408 pad 0x8010 0 0
+at 411 pad 0x0010 0 0
+at 413 pad 0x0000 0 0
+at 420 shot message
+at 424 pad 0x0010 0 0
+at 426 pad 0x0410 0 0
+at 429 pad 0x0010 0 0
+at 431 pad 0x0000 0 0
+at 438 shot message-2

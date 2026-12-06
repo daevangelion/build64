@@ -4,7 +4,7 @@
 scene m5-options
 start boot
 map e1m1
-ticks 99
+ticks 147
 seed 0
 game blood front
 observe pools
@@ -15,23 +15,33 @@ at 28 pad 0x0400 0 0
 at 30 pad 0x0000 0 0
 at 34 pad 0x0400 0 0
 at 36 pad 0x0000 0 0
-at 40 pad 0x8000 0 0
+at 40 pad 0x0400 0 0
 at 42 pad 0x0000 0 0
-at 46 pad 0x0100 0 0
-at 48 pad 0x0000 0 0
-at 52 pad 0x0100 0 0
-at 54 pad 0x0000 0 0
-at 58 pad 0x0400 0 0
-at 60 pad 0x0000 0 0
-at 64 pad 0x0200 0 0
-at 66 pad 0x0000 0 0
-at 70 pad 0x0200 0 0
+at 48 pad 0x8000 0 0
+at 50 pad 0x0000 0 0
+at 54 pad 0x0400 0 0
+at 56 pad 0x0000 0 0
+at 62 pad 0x8000 0 0
+at 64 pad 0x0000 0 0
+at 70 pad 0x0100 0 0
 at 72 pad 0x0000 0 0
-at 76 pad 0x0400 0 0
+at 76 pad 0x0100 0 0
 at 78 pad 0x0000 0 0
-at 82 pad 0x0100 0 0
+at 82 pad 0x0400 0 0
 at 84 pad 0x0000 0 0
-at 88 pad 0x4000 0 0
+at 88 pad 0x0200 0 0
 at 90 pad 0x0000 0 0
+at 94 pad 0x0200 0 0
+at 96 pad 0x0000 0 0
+at 100 pad 0x4000 0 0
+at 102 pad 0x0000 0 0
+at 108 pad 0x0400 0 0
+at 110 pad 0x0000 0 0
+at 116 pad 0x8000 0 0
+at 118 pad 0x0000 0 0
+at 130 pad 0x0100 0 0
+at 132 pad 0x0000 0 0
+at 136 pad 0x4000 0 0
+at 138 pad 0x0000 0 0
 at 12 shot title
-at 46 shot options-menu
+at 70 shot options-menu

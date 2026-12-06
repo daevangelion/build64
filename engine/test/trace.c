@@ -138,6 +138,7 @@ static int32_t sprites_hook(spritetype *tsprite,int32_t count,int32_t capacity,c
 static void overlay_hook(uint32_t view,int32_t horizon_q8)
 {
  b64_draw2d_begin(horizon_q8,play.views[0].clock);
+ if(view==0u)b64_msg_left=-1;   /* the frame's message lines from its first view on */
  if(view<GAME_PLAYERS_MAX) {
   const game_view_t *g=&play.views[view];
   if(play.players>1)b64_draw2d_view((uint32_t)play.players,view);

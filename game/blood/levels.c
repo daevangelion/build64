@@ -41,15 +41,16 @@ IniFile *BloodINI;
  * have; the empty INI gives every key its default. */
 static IniFile gUserIni;
 
-/* The current level's title and messages: levelLoadMapInfo's keys that
- * only the current level needs, read when the level is set up and again
- * whenever the current level is another (2,092 bytes). */
+/* The current level's title, song and messages: levelLoadMapInfo's keys
+ * that only the current level needs, read when the level is set up and
+ * again whenever the current level is another (2,108 bytes). */
 static struct
 {
     int nIni, nEpisode, nLevel;
     char Title[32];
+    char Song[16];
     char Messages[kMaxMessages][64];
-} gLevelText = { -1, -1, -1, "", { "" } };
+} gLevelText = { -1, -1, -1, "", "", { "" } };
 
 static int gLevelExitType;
 static bool gStartNewGame;
@@ -164,6 +165,8 @@ static void levelLoadText(int nEpisode, int nLevel)
     gLevelText.nLevel = nLevel;
     IniFile_CopyKeyString(pIni, pzSection, -1, "Title", pLevelInfo->Filename, gLevelText.Title, 31);
     gLevelText.Title[31] = 0;
+    IniFile_CopyKeyString(pIni, pzSection, -1, "Song", "", gLevelText.Song, 15);
+    gLevelText.Song[15] = 0;
     for (int i = 0; i < kMaxMessages; i++)
     {
         char buffer[16];
@@ -422,22 +425,26 @@ bool levelRestartRequested(void)
     return bRequested;
 }
 
-/* Single player with CD audio on (the reference's CDAudioToggle): a level
- * with a Track plays that CD track through the engine, looped. The song
- * files of the Song key are not ported: a level without a Track has no
- * music, which is the reference's failed sndPlaySong. True on failure, as
- * the reference's. bSetLevelSong sets zLevelSong, a file name the cart's
- * options do not keep. */
+/* CD audio is on (the reference's CDAudioToggle) when the cart has CD
+ * tracks: a level with a Track plays that track, looped. Otherwise (the
+ * shareware's cart, or a level without a Track) the level's Song plays,
+ * looped, from the cart's songs; a level without a Song, or a song the
+ * cart does not have, is the reference's failed sndPlaySong. True on
+ * failure, as the reference's. bSetLevelSong sets zLevelSong, a file name
+ * the cart's options do not keep. */
 UNIT_CODE(gstart) bool levelTryPlayMusic(int nEpisode, int nLevel, bool bSetLevelSong)
 {
     UNREFERENCED_PARAMETER(bSetLevelSong);
     int nTrack = gEpisodeInfo[nEpisode].levelsInfo[nLevel].SongId;
-    if (nTrack > 0)
+    if (nTrack > 0 && eng_snd_music_tracks() > 0)
     {
         eng_snd_music(nTrack, 1);
         return false;
     }
-    return true;
+    levelCurrentText(nEpisode, nLevel);
+    if (gLevelText.Song[0] == 0)
+        return true;
+    return eng_snd_song(gLevelText.Song, ENG_SND_MUSIC_LOOP) != 0;
 }
 
 UNIT_CODE(gstart) void levelTryPlayMusicOrNothing(int nEpisode, int nLevel)

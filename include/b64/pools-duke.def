@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: MIT */
+/* Duke Nukem 3D's pool table (B64_GAME=duke; include/b64/mem.h
+ * B64_POOLS_DEF, chosen in engine/test/module.mk): include/b64/pools.def's
+ * rows in the same order, on the stock 4 MiB (docs/specs/duke-cook.md 10;
+ * the image measured fits, so no Pak table), at architecture 4.1's total
+ * of 4,090 KiB (6 KiB reserve). Measured (DukeEngine, 2026-12-06) on the
+ * host with the game of m10-gameduke b3db6f2 (sprite pool 4,096,
+ * duke-sim.md 5.2) over a cart pack cooked at that pool (tools/cook/duke,
+ * --lists --ui): every one of the 41 maps started by the game and run 60
+ * ticks, and E2L8 and E4L10 as map scenes drawn by the renderer. Rows that
+ * differ from Blood's:
+ *   image   712 (as Blood, 4.1): 700,568 B shipping (GameDuke), 700,600 B
+ *           test build (B64_TEST=1, the size gate)
+ *   map     504 (Blood 664): worst E2L8, 491,878 B with the game's map
+ *           start (E4L10 491,658), the loaded map alone 488,864 B (E4L10
+ *           488,224), and the renderer's per-map scratch 7,801 B (E4L10
+ *           8,436) in a drawn scene: about 500,100 B in play, plus 1,280 B
+ *           of saved surfaces when the game overrides any (the E4L1
+ *           clouds); the sprite table at 4,096 is 180,224 B of it
+ *   state   372 (Blood 256): 373,056 B, all at game_init (actor records
+ *           4,096 x 72 and the game's other tables), the same on every map
+ *   gameres 128 (Blood 112): 126,080 B, the CON image (121,340 B) and the
+ *           game's other resources
+ *   tiles  1084 (Blood 1056): what the 4,090 KiB leave; a cart whose pack
+ *           carries MIDI songs carves its 64 KiB song row out of it (4.1)
+ * Tools parse this file: keep one B64_POOL per line, decimal KiB. */
+B64_POOL(image,     712, IMAGE)
+B64_POOL(stack,      64, FIXED)
+B64_POOL(fb,        300, FIXED)
+B64_POOL(zbuf,      150, FIXED)
+B64_POOL(code,      128, CARVE)
+B64_POOL(gpu,       144, CARVE)
+B64_POOL(audio,     128, CARVE)
+B64_POOL(libheap,     4, CARVE)
+B64_POOL(map,       504, CARVE)
+B64_POOL(tiles,    1084, CARVE)
+B64_POOL(lists,     128, CARVE)
+B64_POOL(render,    196, CARVE)
+B64_POOL(state,     372, CARVE)
+B64_POOL(gameres,   128, CARVE)
+B64_POOL(io,         48, CARVE)

@@ -1269,7 +1269,7 @@ code is the reference; these are the decisions a reader of 1-13 needs.
 transport `plat/host/net.c` (`B64_NET_UDP=HOST:PORT`, the bridge's
 session in-process; the PC client and the host test clients use it);
 relay `tools/net/relay.py`; harness `test/run/net-qw.py` (`make net-qw`);
-front end: JOIN SERVER in the main menu, `b64-pc --connect`.
+front end: MULTIPLAYER > ONLINE in the main menu, `b64-pc --connect`.
 
 **Wire (4.3) details.**
 - `picnum` and `overpicnum` are escape-coded (w 15, F 16), so a negative

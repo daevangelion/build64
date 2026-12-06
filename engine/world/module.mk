@@ -16,7 +16,7 @@ B64_SOURCES += $(WORLD_SOURCES)
 #                 texel of both ART sets through the cooked masks
 #                 (tools/cook/n64_masks.py, docs/formats/n64-masks.md)
 #   world-replay-sw  replays Shadow Warrior's probe sets (docs/specs/sw-sim.md
-#                 3.1) in BUILD_VARIANT_SW, then its negative controls
+#                 3.1) in BUILD_VARIANT_3DR, then its negative controls
 WORLD_FIXTURES ?= $(B64_WORK)/fixtures
 WORLD_SW_FIXTURES ?= $(B64_WORK)/fixtures/sw/sim
 WORLD_DATA ?= $(B64_WORK)/data/blood

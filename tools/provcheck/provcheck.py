@@ -87,6 +87,11 @@ def check(path, content):
             written = bool(re.search(r"Written from docs/specs/[\w.-]+\.md \d+(\.\d+)*;", notice))
             if "game/sw/LICENSE" not in notice or not (derived or written):
                 errors.append("missing Shadow Warrior source/revision notice")
+        elif path.startswith("game/duke/"):
+            derived = "Derived from Duke Nukem 3D" in notice and bool(rev)
+            written = bool(re.search(r"Written from docs/specs/[\w.-]+\.md \d+(\.\d+)*;", notice))
+            if "game/duke/LICENSE" not in notice or not (derived or written):
+                errors.append("missing Duke Nukem 3D source/revision notice")
         elif "Derived from NBlood" not in notice or "game/blood/LICENSE" not in notice or not re.search(r"\b[0-9a-f]{8,40}\b", notice):
             errors.append("missing NBlood source/revision notice")
     exempt = path in NAME_EXEMPT or path.startswith(NAME_EXEMPT_DIRS)

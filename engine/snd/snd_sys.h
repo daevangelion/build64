@@ -55,8 +55,12 @@ void b64_snd_mix(int16_t *out, uint32_t frames);
  * keeps samples used..have for the next op. b64_snd_exec is the C
  * executor (the same arithmetic as b64_snd_mix); plat/n64/rsp_snd.S is the
  * RSP's. Records are native-endian; pointers are 32-bit values (the host
- * is -m32). A job holds at most B64_SND_JOB_BYTES. */
+ * is -m32). A job holds at most b64_snd_job_bytes: B64_SND_JOB_BYTES, or
+ * B64_SND_JOB_MAX with MIDI songs in the pack (their voices; set at boot
+ * before sys_snd_boot, which allocates the jobs). */
 #define B64_SND_JOB_BYTES 4096u
+#define B64_SND_JOB_MAX 8192u
+extern uint32_t b64_snd_job_bytes;
 #define B64_SND_SEG_MAX 8u
 /* An op decodes at most this many samples (held ones included) plus the
  * frame past it: the RSP's decode run. */

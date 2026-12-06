@@ -17,7 +17,7 @@ enum {
  L_COUNT
 };
 enum {
- S_PRESS_START, S_MAIN, S_NEW_GAME, S_LOAD_GAME, S_SAVE_GAME, S_OPTIONS, S_RESUME, S_QUIT, S_EPISODE, S_SKILL,
+ S_PRESS_START, S_MAIN, S_NEW_GAME, S_LOAD_GAME, S_SAVE_GAME, S_SETTINGS, S_RESUME, S_QUIT, S_EPISODE, S_SKILL,
  S_PAUSED, S_EMPTY, S_DAMAGED, S_NO_MEDIUM, S_SAVING, S_LOADING, S_SAVED, S_SAVE_FAILED, S_LOAD_FAILED, S_FX,
  S_MUSIC, S_CONTROLS, S_TURN, S_LOOK, S_STANDARD, S_SWAPPED, S_KILLS, S_SECRETS, S_TIME, S_UNUSED_E,
  S_UNUSED_M, S_OF,   /* 29, 30: the slot detail's episode and level tags until the map's own name replaced them */
@@ -37,7 +37,15 @@ enum {
  /* the MULTIPLAYER screen's DROP PACKS row */
  S_DROP_PACKS,
  /* the server browser (docs/specs/net-master.md 3) */
- S_BROWSER, S_REFRESH, S_SEARCHING, S_NO_SERVERS, S_NO_REPLY, S_OTHER_VERSION, S_PC_ONLY, S_MS, S_COUNT
+ S_BROWSER, S_REFRESH, S_SEARCHING, S_NO_SERVERS, S_NO_REPLY, S_OTHER_VERSION, S_PC_ONLY, S_MS,
+ /* 93..98: version 2's strings (SS_* below; single spaces in a version 1
+  * section, which holds them so that the ids after them are the same in
+  * both versions) */
+ S_EXT,
+ /* the menus of architecture D29: MULTIPLAYER's SPLIT SCREEN and ONLINE's
+  * reason line, SETTINGS' pages and the rows whose labels were the
+  * front's own */
+ S_SPLIT_SCREEN = S_EXT + 6, S_NO_LINK, S_VIDEO, S_AUDIO, S_LAYOUT, S_RESOLUTION, S_CROSSHAIR, S_COUNT
 };
 /* Version 2 (docs/formats/n64-ui.md 6): the optional front-end features a
  * game's section may use. B64_UI_EXT 0 compiles them out of a build whose
@@ -52,7 +60,8 @@ enum { PX_HEADER = PIC_COUNT, PX_CURSOR, PX_LOADING, PX_STATS, PX_FIGURE, PX_END
 enum { SX_ALT_ITEM = ST_COUNT, SX_ALT_SELECT, SX_ALT_OFF, SX_SUBTITLE, SX_HEADLINE, SX_TEXT, SX_END };
 enum { LX_MSG_ALIGN = L_COUNT, LX_LOGO_CUT, LX_LOGO_TIME, LX_FIGURE_IDLE, LX_FIGURE_MOVES, LX_FIGURE_MOVE_COUNT,
        LX_END };
-enum { SS_COMPLETED = S_COUNT, SS_BEST_TIME, SS_PAR_TIME, SS_ENTERING, SS_CONTINUE, SS_TIME_SEP, SS_END };
+enum { SS_COMPLETED = S_EXT, SS_BEST_TIME, SS_PAR_TIME, SS_ENTERING, SS_CONTINUE, SS_TIME_SEP, SS_END };
+typedef char front_ss_fits[(int)SS_COMPLETED == 93 && (int)SS_END == (int)S_SPLIT_SCREEN ? 1 : -1];
 /* Extension tables (header bytes 32..55: offset and count of each) and
  * their record sizes. */
 enum { FX_MENUS, FX_NAMES, FX_SOUNDS, FX_LINES, FX_SEQUENCES, FX_FRAMES, FX_COUNT };

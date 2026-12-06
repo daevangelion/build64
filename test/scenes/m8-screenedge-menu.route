@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 # M8 (HudEdge, docs/design/render.md 6.3): SCREEN EDGE X and Y move the
-# HUD and the text in from the screen's edges. The options menu (title,
-# main menu, OPTIONS, down to SCREEN EDGE X) at X/Y 0/0, 6/0 (X right 6),
+# HUD and the text in from the screen's edges. SETTINGS' VIDEO page (title,
+# main menu, SETTINGS, VIDEO, up to SCREEN EDGE X) at X/Y 0/0, 6/0 (X right 6),
 # 0/6 (X back, Y right 6): its guide frame at the inset edge; B back (the
 # record written), a new game on E1M1: the HUD at 0/6; the pause menu's
-# OPTIONS: Y back, X right 6, the menu over the paused game, resumed: the
+# SETTINGS, VIDEO (open on the row left): Y back, X right 6, the menu over the paused game, resumed: the
 # HUD at 6/0; again X back: the menu and the HUD at 0/0 (the message
 # lines and the HUD's left groups at least 5 columns in). hud-edge: each
 # picture's setting and message lines (test/run/hudedge-checks.py);
@@ -15,7 +15,7 @@
 scene m8-screenedge-menu
 start boot
 map e1m1
-ticks 720
+ticks 744
 seed 0
 game blood front
 observe pools
@@ -27,24 +27,18 @@ at 14 pad 0x0400 0 0
 at 16 pad 0x0000 0 0
 at 18 pad 0x0400 0 0
 at 20 pad 0x0000 0 0
-at 22 pad 0x8000 0 0
+at 22 pad 0x0400 0 0
 at 24 pad 0x0000 0 0
-at 26 pad 0x0400 0 0
-at 28 pad 0x0000 0 0
-at 30 pad 0x0400 0 0
+at 30 pad 0x8000 0 0
 at 32 pad 0x0000 0 0
-at 34 pad 0x0400 0 0
+at 34 pad 0x8000 0 0
 at 36 pad 0x0000 0 0
-at 38 pad 0x0400 0 0
+at 38 pad 0x0800 0 0
 at 40 pad 0x0000 0 0
-at 42 pad 0x0400 0 0
+at 42 pad 0x0800 0 0
 at 44 pad 0x0000 0 0
-at 46 pad 0x0400 0 0
+at 46 pad 0x0800 0 0
 at 48 pad 0x0000 0 0
-at 78 pad 0x0100 0 0
-at 80 pad 0x0000 0 0
-at 82 pad 0x0100 0 0
-at 84 pad 0x0000 0 0
 at 86 pad 0x0100 0 0
 at 88 pad 0x0000 0 0
 at 90 pad 0x0100 0 0
@@ -53,10 +47,10 @@ at 94 pad 0x0100 0 0
 at 96 pad 0x0000 0 0
 at 98 pad 0x0100 0 0
 at 100 pad 0x0000 0 0
-at 130 pad 0x0200 0 0
-at 132 pad 0x0000 0 0
-at 134 pad 0x0200 0 0
-at 136 pad 0x0000 0 0
+at 102 pad 0x0100 0 0
+at 104 pad 0x0000 0 0
+at 106 pad 0x0100 0 0
+at 108 pad 0x0000 0 0
 at 138 pad 0x0200 0 0
 at 140 pad 0x0000 0 0
 at 142 pad 0x0200 0 0
@@ -65,11 +59,11 @@ at 146 pad 0x0200 0 0
 at 148 pad 0x0000 0 0
 at 150 pad 0x0200 0 0
 at 152 pad 0x0000 0 0
-at 154 pad 0x0400 0 0
+at 154 pad 0x0200 0 0
 at 156 pad 0x0000 0 0
-at 158 pad 0x0100 0 0
+at 158 pad 0x0200 0 0
 at 160 pad 0x0000 0 0
-at 162 pad 0x0100 0 0
+at 162 pad 0x0400 0 0
 at 164 pad 0x0000 0 0
 at 166 pad 0x0100 0 0
 at 168 pad 0x0000 0 0
@@ -79,46 +73,34 @@ at 174 pad 0x0100 0 0
 at 176 pad 0x0000 0 0
 at 178 pad 0x0100 0 0
 at 180 pad 0x0000 0 0
-at 210 pad 0x4000 0 0
-at 212 pad 0x0000 0 0
-at 218 pad 0x0800 0 0
+at 182 pad 0x0100 0 0
+at 184 pad 0x0000 0 0
+at 186 pad 0x0100 0 0
+at 188 pad 0x0000 0 0
+at 218 pad 0x4000 0 0
 at 220 pad 0x0000 0 0
-at 222 pad 0x0800 0 0
-at 224 pad 0x0000 0 0
-at 226 pad 0x8000 0 0
+at 226 pad 0x4000 0 0
 at 228 pad 0x0000 0 0
-at 230 pad 0x8000 0 0
+at 230 pad 0x0400 0 0
 at 232 pad 0x0000 0 0
 at 234 pad 0x8000 0 0
 at 236 pad 0x0000 0 0
-at 318 pad 0x1000 0 0
-at 320 pad 0x0000 0 0
-at 330 pad 0x0400 0 0
-at 332 pad 0x0000 0 0
-at 334 pad 0x0400 0 0
-at 336 pad 0x0000 0 0
+at 238 pad 0x8000 0 0
+at 240 pad 0x0000 0 0
+at 242 pad 0x8000 0 0
+at 244 pad 0x0000 0 0
+at 326 pad 0x1000 0 0
+at 328 pad 0x0000 0 0
 at 338 pad 0x0400 0 0
 at 340 pad 0x0000 0 0
-at 342 pad 0x8000 0 0
+at 342 pad 0x0400 0 0
 at 344 pad 0x0000 0 0
 at 346 pad 0x0400 0 0
 at 348 pad 0x0000 0 0
-at 350 pad 0x0400 0 0
+at 350 pad 0x8000 0 0
 at 352 pad 0x0000 0 0
-at 354 pad 0x0400 0 0
+at 354 pad 0x8000 0 0
 at 356 pad 0x0000 0 0
-at 358 pad 0x0400 0 0
-at 360 pad 0x0000 0 0
-at 362 pad 0x0400 0 0
-at 364 pad 0x0000 0 0
-at 366 pad 0x0400 0 0
-at 368 pad 0x0000 0 0
-at 370 pad 0x0400 0 0
-at 372 pad 0x0000 0 0
-at 374 pad 0x0200 0 0
-at 376 pad 0x0000 0 0
-at 378 pad 0x0200 0 0
-at 380 pad 0x0000 0 0
 at 382 pad 0x0200 0 0
 at 384 pad 0x0000 0 0
 at 386 pad 0x0200 0 0
@@ -127,11 +109,11 @@ at 390 pad 0x0200 0 0
 at 392 pad 0x0000 0 0
 at 394 pad 0x0200 0 0
 at 396 pad 0x0000 0 0
-at 398 pad 0x0800 0 0
+at 398 pad 0x0200 0 0
 at 400 pad 0x0000 0 0
-at 402 pad 0x0100 0 0
+at 402 pad 0x0200 0 0
 at 404 pad 0x0000 0 0
-at 406 pad 0x0100 0 0
+at 406 pad 0x0800 0 0
 at 408 pad 0x0000 0 0
 at 410 pad 0x0100 0 0
 at 412 pad 0x0000 0 0
@@ -141,53 +123,51 @@ at 418 pad 0x0100 0 0
 at 420 pad 0x0000 0 0
 at 422 pad 0x0100 0 0
 at 424 pad 0x0000 0 0
-at 454 pad 0x4000 0 0
-at 456 pad 0x0000 0 0
-at 462 pad 0x1000 0 0
+at 426 pad 0x0100 0 0
+at 428 pad 0x0000 0 0
+at 430 pad 0x0100 0 0
+at 432 pad 0x0000 0 0
+at 462 pad 0x4000 0 0
 at 464 pad 0x0000 0 0
-at 522 pad 0x1000 0 0
-at 524 pad 0x0000 0 0
-at 534 pad 0x0400 0 0
-at 536 pad 0x0000 0 0
-at 538 pad 0x0400 0 0
+at 470 pad 0x4000 0 0
+at 472 pad 0x0000 0 0
+at 478 pad 0x1000 0 0
+at 480 pad 0x0000 0 0
+at 538 pad 0x1000 0 0
 at 540 pad 0x0000 0 0
-at 542 pad 0x0400 0 0
-at 544 pad 0x0000 0 0
-at 546 pad 0x8000 0 0
-at 548 pad 0x0000 0 0
 at 550 pad 0x0400 0 0
 at 552 pad 0x0000 0 0
 at 554 pad 0x0400 0 0
 at 556 pad 0x0000 0 0
 at 558 pad 0x0400 0 0
 at 560 pad 0x0000 0 0
-at 562 pad 0x0400 0 0
+at 562 pad 0x8000 0 0
 at 564 pad 0x0000 0 0
-at 566 pad 0x0400 0 0
+at 566 pad 0x8000 0 0
 at 568 pad 0x0000 0 0
-at 570 pad 0x0400 0 0
-at 572 pad 0x0000 0 0
-at 574 pad 0x0200 0 0
-at 576 pad 0x0000 0 0
-at 578 pad 0x0200 0 0
-at 580 pad 0x0000 0 0
-at 582 pad 0x0200 0 0
-at 584 pad 0x0000 0 0
-at 586 pad 0x0200 0 0
-at 588 pad 0x0000 0 0
 at 590 pad 0x0200 0 0
 at 592 pad 0x0000 0 0
 at 594 pad 0x0200 0 0
 at 596 pad 0x0000 0 0
-at 626 pad 0x4000 0 0
-at 628 pad 0x0000 0 0
-at 634 pad 0x1000 0 0
-at 636 pad 0x0000 0 0
-at 50 shot opt-00
-at 102 shot opt-60
-at 182 shot opt-06
-at 288 shot hud-06
-at 426 shot pause-opt-60
-at 492 shot hud-60
-at 598 shot pause-opt-00
-at 664 shot hud-00
+at 598 pad 0x0200 0 0
+at 600 pad 0x0000 0 0
+at 602 pad 0x0200 0 0
+at 604 pad 0x0000 0 0
+at 606 pad 0x0200 0 0
+at 608 pad 0x0000 0 0
+at 610 pad 0x0200 0 0
+at 612 pad 0x0000 0 0
+at 642 pad 0x4000 0 0
+at 644 pad 0x0000 0 0
+at 650 pad 0x4000 0 0
+at 652 pad 0x0000 0 0
+at 658 pad 0x1000 0 0
+at 660 pad 0x0000 0 0
+at 58 shot opt-00
+at 110 shot opt-60
+at 190 shot opt-06
+at 296 shot hud-06
+at 434 shot pause-opt-60
+at 508 shot hud-60
+at 614 shot pause-opt-00
+at 688 shot hud-00

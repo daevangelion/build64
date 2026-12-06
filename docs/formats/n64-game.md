@@ -27,11 +27,13 @@ game gets nothing for every id of that type.
 | 40 | 8 `PALETTE` | id 0 | Shadow Warrior: `PALETTE.DAT`'s first 768 bytes as stored, the base palette in 6-bit R, G, B per index (`docs/specs/sw-sim.md` 4.1, 4.3) |
 | 41 | 9 `PLOCK` | id 0 | Shadow Warrior: the parental lock of `SWPLOCK.TXT` (`docs/specs/sw-cook.md` 8), cooked: u16 pairs (tile, replacement), **big endian**, ascending tile; 296 pairs, 257 of them replacement 6145 (not drawn) |
 | 42 | 10 `EDITION` | id 0 | Shadow Warrior: the cart's edition, u32 **big endian**: 0 Shadow Warrior, 1 Twin Dragon, 2 Wanton Destruction, 3 Shadow Warrior shareware (`eng_edition`, `sw-sim.md` 4.1) |
+| 43 | 11 `CON` | id 0 | Duke Nukem 3D: the compiled CON scripts, the image the game's host tool writes (`docs/specs/duke-cook.md` 4: script words, per-tile actor entries, the compiler's tables, a versioned header), words **big endian**; stored unchanged by the cook, compressed in the pack, resident and read-only. Header (big endian, `make duke-con`, GameDuke 2026-12-06): `DCON`, u32 version 1, the SHA-256 of `GAME.CON`, `DEFS.CON`, `USER.CON` (32 bytes each), u32 image bytes; the game's own parts from byte 108. The cook (`tools/cook/duke/cart.py`) refuses an image whose magic, version, size or hashes differ from the GRP's files |
 
 Ids 5..8 belong to sound; 32..47 are reserved for game resource types
 (38 and 39, the UI and cutscene sections, are not B64G: types 6 and 7 are
 unused). The bodies of types 0..5 and 8 are source bytes as stored; 9 and
-10 are cooked, in the cart's byte order.
+10 are cooked, in the cart's byte order; 11 is the game tool's image, in
+the cart's byte order.
 
 ## 2. Section
 

@@ -92,6 +92,12 @@ SINE_WALL (*SineWall)[MAX_SINE_WALL_POINTS];
 SPRING_BOARD SpringBoard[20];
 int x_min_bound, y_min_bound, x_max_bound, y_max_bound;
 
+// WallSetup's loop tags mark the wall across each loop wall; a wall with no
+// wall across (nextwall -1) is skipped (the original wrote wall[-1]: on the
+// cart the 2 bytes before the wall table, PORT.md 4)
+#define SET_NEXTWALL_EXTRA(w, bits) \
+    do { if (wall[w].nextwall >= 0) SET(wall[wall[w].nextwall].extra, (bits)); } while (0)
+
 UNIT_CODE(gspawn) void SetSectorWallBits(short sectnum, int bit_mask, BOOL set_sectwall, BOOL set_nextwall)
     {
     short wall_num, start_wall;
@@ -181,7 +187,7 @@ WallSetup(VOID)
 
                 // set first wall
                 SET(wp->extra, WALLFX_LOOP_DONT_SPIN);
-                SET(wall[wp->nextwall].extra, WALLFX_LOOP_DONT_SPIN);
+                SET_NEXTWALL_EXTRA(i, WALLFX_LOOP_DONT_SPIN);
 
                 // move the the next wall
                 start_wall = wp->point2;
@@ -192,7 +198,7 @@ WallSetup(VOID)
                     wall_num = wall[wall_num].point2)
                     {
                     SET(wall[wall_num].extra, WALLFX_LOOP_DONT_SPIN);
-                    SET(wall[wall[wall_num].nextwall].extra, WALLFX_LOOP_DONT_SPIN);
+                    SET_NEXTWALL_EXTRA(wall_num, WALLFX_LOOP_DONT_SPIN);
                     }
 
                 break;
@@ -204,7 +210,7 @@ WallSetup(VOID)
 
                 // set first wall
                 SET(wp->extra, WALLFX_DONT_SCALE);
-                SET(wall[wp->nextwall].extra, WALLFX_DONT_SCALE);
+                SET_NEXTWALL_EXTRA(i, WALLFX_DONT_SCALE);
 
                 // move the the next wall
                 start_wall = wp->point2;
@@ -233,7 +239,7 @@ WallSetup(VOID)
 
                 // set first wall
                 SET(wp->extra, WALLFX_LOOP_OUTER|WALLFX_LOOP_OUTER_SECONDARY);
-                SET(wall[wp->nextwall].extra, WALLFX_LOOP_OUTER|WALLFX_LOOP_OUTER_SECONDARY);
+                SET_NEXTWALL_EXTRA(i, WALLFX_LOOP_OUTER|WALLFX_LOOP_OUTER_SECONDARY);
 
                 // move the the next wall
                 start_wall = wp->point2;
@@ -244,7 +250,7 @@ WallSetup(VOID)
                     wall_num = wall[wall_num].point2)
                     {
                     SET(wall[wall_num].extra, WALLFX_LOOP_OUTER|WALLFX_LOOP_OUTER_SECONDARY);
-                    SET(wall[wall[wall_num].nextwall].extra, WALLFX_LOOP_OUTER|WALLFX_LOOP_OUTER_SECONDARY);
+                    SET_NEXTWALL_EXTRA(wall_num, WALLFX_LOOP_OUTER|WALLFX_LOOP_OUTER_SECONDARY);
                     }
 
                 break;
@@ -259,7 +265,7 @@ WallSetup(VOID)
 
                 // set first wall
                 SET(wp->extra, WALLFX_LOOP_OUTER);
-                SET(wall[wp->nextwall].extra, WALLFX_LOOP_OUTER);
+                SET_NEXTWALL_EXTRA(i, WALLFX_LOOP_OUTER);
 
                 // move the the next wall
                 start_wall = wp->point2;
@@ -270,7 +276,7 @@ WallSetup(VOID)
                     wall_num = wall[wall_num].point2)
                     {
                     SET(wall[wall_num].extra, WALLFX_LOOP_OUTER);
-                    SET(wall[wall[wall_num].nextwall].extra, WALLFX_LOOP_OUTER);
+                    SET_NEXTWALL_EXTRA(wall_num, WALLFX_LOOP_OUTER);
                     }
 
                 wp->lotag = 0;
@@ -291,7 +297,7 @@ WallSetup(VOID)
 
                 // set first wall
                 SET(wp->extra, WALLFX_LOOP_SPIN_2X);
-                SET(wall[wp->nextwall].extra, WALLFX_LOOP_SPIN_2X);
+                SET_NEXTWALL_EXTRA(i, WALLFX_LOOP_SPIN_2X);
 
                 // move the the next wall
                 start_wall = wp->point2;
@@ -302,7 +308,7 @@ WallSetup(VOID)
                     wall_num = wall[wall_num].point2)
                     {
                     SET(wall[wall_num].extra, WALLFX_LOOP_SPIN_2X);
-                    SET(wall[wall[wall_num].nextwall].extra, WALLFX_LOOP_SPIN_2X);
+                    SET_NEXTWALL_EXTRA(wall_num, WALLFX_LOOP_SPIN_2X);
                     }
 
                 break;
@@ -314,7 +320,7 @@ WallSetup(VOID)
 
                 // set first wall
                 SET(wp->extra, WALLFX_LOOP_SPIN_4X);
-                SET(wall[wp->nextwall].extra, WALLFX_LOOP_SPIN_4X);
+                SET_NEXTWALL_EXTRA(i, WALLFX_LOOP_SPIN_4X);
 
                 // move the the next wall
                 start_wall = wp->point2;
@@ -325,7 +331,7 @@ WallSetup(VOID)
                     wall_num = wall[wall_num].point2)
                     {
                     SET(wall[wall_num].extra, WALLFX_LOOP_SPIN_4X);
-                    SET(wall[wall[wall_num].nextwall].extra, WALLFX_LOOP_SPIN_4X);
+                    SET_NEXTWALL_EXTRA(wall_num, WALLFX_LOOP_SPIN_4X);
                     }
 
                 break;
@@ -337,7 +343,7 @@ WallSetup(VOID)
 
                 // set first wall
                 SET(wp->extra, WALLFX_LOOP_REVERSE_SPIN);
-                SET(wall[wp->nextwall].extra, WALLFX_LOOP_REVERSE_SPIN);
+                SET_NEXTWALL_EXTRA(i, WALLFX_LOOP_REVERSE_SPIN);
 
                 // move the the next wall
                 start_wall = wp->point2;
@@ -348,7 +354,7 @@ WallSetup(VOID)
                     wall_num = wall[wall_num].point2)
                     {
                     SET(wall[wall_num].extra, WALLFX_LOOP_REVERSE_SPIN);
-                    SET(wall[wall[wall_num].nextwall].extra, WALLFX_LOOP_REVERSE_SPIN);
+                    SET_NEXTWALL_EXTRA(wall_num, WALLFX_LOOP_REVERSE_SPIN);
                     }
 
                 break;

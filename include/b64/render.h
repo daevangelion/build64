@@ -130,6 +130,9 @@ extern uint8_t b64_render_sharp, b64_draw2d_edge_x, b64_draw2d_edge_y;
  * pixels, left, top, right, bottom (0 on an edge between split views), in
  * the engine's 320x240 layout. */
 void b64_draw2d_inset(int32_t out[4]);
+/* Inside an open 2D layer: the current view's left column on the screen
+ * (0 for the whole screen, 160 for a right-hand quarter view). */
+int32_t b64_draw2d_left(void);
 /* Inside an open 2D layer: the rows of that layout that keep n rows of a
  * picture (a line of text and the gap under it) apart once placed: n, or
  * on the 640x400 screen the fewest whose 5/6 is at least n. */

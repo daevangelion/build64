@@ -302,8 +302,8 @@ static void PlayLoad(PLAY *p, const char *pzName, int nTick)
     host_load_map(upper, p->nPool, p->nGrowth, &map);
     game_map_start(&map);
     p->nStarts++;
-    printf("route: tick %d: map %s started: episode %d level %d (%s) track %d\n", nTick, map.name, gGameOptions.nEpisode,
-        gGameOptions.nLevel, levelGetTitle() ? levelGetTitle() : "-", host_music_track);
+    printf("route: tick %d: map %s started: episode %d level %d (%s) track %d song %s\n", nTick, map.name, gGameOptions.nEpisode,
+        gGameOptions.nLevel, levelGetTitle() ? levelGetTitle() : "-", host_music_track, host_music_song[0] ? host_music_song : "-");
     PrintPlayer("route:", nTick);
     TrackReset();
 }

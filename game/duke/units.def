@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Derived from Duke Nukem 3D src at 55c5f95 (the port's code units); see game/duke/LICENSE.
+# Duke Nukem 3D's code units (dukeunit.h): unit name, then its sections.
+gstart .text.unit_gstart

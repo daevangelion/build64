@@ -1,0 +1,197 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle exporters for JFDuke3D 55c5f9592d2a78e427a2bbdb13ce3c4c9ccf6f04
+(submodules: jfbuild:40a98be571e359a70fc60476899e4650e285dbca jfmact:731c0cc4aabd3cc0f510c9322825f1b61b2e47b3 jfaudiolib:68be97f6d33d7be2421a6bea437f21c60d70f8bb).
+On top of 0001-0002: the job commands `pic` and `picplayer`
+(src/oracle_view.c): the game's 3D view (displayrooms) from a posed camera
+or the player's eye, written as the 8-bit frame buffer, the palette and the
+pose. Extended (never duplicated) by 0010.
+Applied in the vault by test/oracle/duke/build.sh (patch -p1), in name order.
+The added lines are build64's own work under GPL-2.0-only; the context lines
+are jfduke3d's (GPL-2.0, see its GPL.TXT) and JFBuild's (BUILDLIC.TXT).
+
+--- a/src/oracle.c
++++ b/src/oracle.c
+@@ -1008,6 +1008,7 @@
+ static void NoMap(const char *cmd) { if (gMapLoaded) OFAIL("%s after map", cmd); }
+ 
+ #include "oracle_probe.c"
++#include "oracle_view.c"
+ 
+ // A failed game assertion or fatal error ends the process with exit() from
+ // inside the game; leave a marker so the driver does not take the job as done.
+@@ -1148,6 +1149,8 @@
+         }
+         else if (ProbeCommand(cmd, &s))
+             ;
++        else if (ViewCommand(cmd, &s))
++            ;
+         else
+             OFAIL("job line %d: unknown command %s", lineno, cmd);
+     }
+--- /dev/null
++++ b/src/oracle_view.c
+@@ -0,0 +1,163 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle exporters for JFDuke3D (not part of jfduke3d):
++// pictures. Included by oracle.c (it uses that file's output helpers).
++// Applied in the vault by build64's test/oracle/duke/build.sh.
++//
++// pic <name> <w> <h> <x> <y> <z> <ang> <horiz> <sect>
++// picplayer <name> <w> <h>
++//   The 3D view as the game's displayrooms() draws it (no status bar, weapon,
++//   messages or crosshair): mirrors, the floor-over-floor effect, sprites as
++//   the game's animatesprites() shows them. Written: <name>.pix (w*h bytes,
++//   the 8-bit frame buffer), <name>.rgb (256 x RGB, the palette shown) and
++//   <name>.pose. `pic` puts the local player's view at the pose for the call
++//   (position, angle, pitch, sector; no view bob, look offset, tilt or
++//   earthquake shake) and puts the player record back after it; `picplayer`
++//   draws the player's own view at the end of the tick. z: absolute, or
++//   f<n> = n above the floor at (x,y), c<n> = n below the ceiling; sect -1 =
++//   found from the position. The game clamps the eye to 4 << 8 inside the
++//   sector's floor and ceiling. A mirror is drawn when its tile was seen in
++//   the previous frame and a viewscreen camera counts drawn frames, so every
++//   picture is drawn 16 times over a frame cleared to colour 0 and the last
++//   one is written. Drawing changes game state (the viewscreen camera, the
++//   player's view brightness, the shadow counters): take traces, snapshots
++//   and saves in other jobs.
++
++#define OV_PASSES 16
++
++typedef struct { int x, y, z, ang, horiz, sect; } OVPOSE;
++
++static void OvSetMode(int w, int h)
++{
++    if (xdim != w || ydim != h)
++    {
++        if (setgamemode(0, w, h, 8) < 0 || xdim != w || ydim != h)
++            OFAIL("pic: video mode %dx%d not available (got %dx%d)", w, h, xdim, ydim);
++    }
++    setview(0, 0, xdim - 1, ydim - 1);
++}
++
++static void OvClear(void)
++{
++    int y;
++    for (y = 0; y < ydim; y++) memset((uint8_t *)frameplace + ylookup[y], 0, xdim);
++}
++
++static void OvDraw(const OVPOSE *c)
++{
++    struct player_struct *p = &ps[screenpeek];
++    struct player_struct keep;
++    spritetype keepspr;
++    short keepcam = ud.camerasprite;
++    pub = 0;  // no status-bar background
++    if (!c)
++    {
++        displayrooms(screenpeek, 65536);
++        return;
++    }
++    keep = *p;
++    keepspr = sprite[p->i];
++    p->posx = p->oposx = c->x;
++    p->posy = p->oposy = c->y;
++    p->posz = p->oposz = c->z;
++    p->ang = p->oang = (short)c->ang;
++    p->horiz = p->ohoriz = c->horiz;
++    p->horizoff = p->ohorizoff = 0;
++    p->pyoff = p->opyoff = 0;
++    p->look_ang = 0;
++    p->rotscrnang = 0;
++    p->newowner = -1;
++    p->over_shoulder_on = 0;
++    p->on_crane = -1;
++    p->on_ground = 0;
++    p->spritebridge = 1;  // no clamp to the player's own floor and ceiling
++    p->cursectnum = (short)c->sect;
++    sprite[p->i].pal = 0;
++    sprite[p->i].yrepeat = 36;  // the normal player size: the normal view aspect
++    ud.camerasprite = -1;
++    displayrooms(screenpeek, 65536);
++    *p = keep;
++    sprite[p->i] = keepspr;
++    ud.camerasprite = keepcam;
++}
++
++static void DoViewPic(const char *name, int w, int h, const OVPOSE *c, const OVPOSE *req)
++{
++    int pass, y, i;
++    FILE *f;
++    OvSetMode(w, h);
++    for (pass = 0; pass < OV_PASSES; pass++)
++    {
++        OvClear();
++        OvDraw(c);
++    }
++
++    f = OpenOut(name, ".pix", "wb");
++    for (y = 0; y < ydim; y++) fwrite((const uint8_t *)frameplace + ylookup[y], 1, xdim, f);
++    fclose(f);
++
++    f = OpenOut(name, ".rgb", "wb");
++    for (i = 0; i < 256; i++) { W8(f, curpalette[i].r); W8(f, curpalette[i].g); W8(f, curpalette[i].b); }
++    fclose(f);
++
++    f = OpenOut(name, ".pose", "w");
++    fprintf(f, "tick %d\nwidth %d\nheight %d\nkind %s\n", gTick, xdim, ydim, c ? "pose" : "player");
++    if (c)
++    {
++        fprintf(f, "x %d\ny %d\nz %d\nang %d\nhoriz %d\nsect %d\n", c->x, c->y, c->z, c->ang, c->horiz, c->sect);
++        fprintf(f, "req_x %d\nreq_y %d\nreq_z %d\nreq_ang %d\nreq_horiz %d\nreq_sect %d\n", req->x, req->y, req->z,
++            req->ang, req->horiz, req->sect);
++    }
++    else
++    {
++        const struct player_struct *p = &ps[screenpeek];
++        fprintf(f, "x %d\ny %d\nz %d\nang %d\nhoriz %d\nhorizoff %d\nlook_ang %d\nsect %d\n", p->posx, p->posy, p->posz,
++            p->ang, p->horiz, p->horizoff, p->look_ang, p->cursectnum);
++    }
++    fprintf(f, "viewingrange %d\nyxaspect %d\nvisibility %d\nparallaxyscale %d\nparallaxtype %d\npskybits %d\n",
++        viewingrange, yxaspect, visibility, parallaxyscale, parallaxtype, pskybits);
++    fclose(f);
++}
++
++// 1 when `cmd` is a picture command (handled), 0 otherwise.
++static int ViewCommand(const char *cmd, char **s)
++{
++    OVPOSE c, req;
++    const char *nm;
++    int w, h;
++    if (strcmp(cmd, "pic") && strcmp(cmd, "picplayer")) return 0;
++    NeedMap(cmd);
++    nm = NeedStr(s, cmd);
++    w = NeedInt(s, cmd);
++    h = NeedInt(s, cmd);
++    if (!strcmp(cmd, "picplayer"))
++    {
++        DoViewPic(nm, w, h, NULL, NULL);
++        return 1;
++    }
++    {
++        const char *zs;
++        int zrel;
++        c.x = NeedInt(s, cmd);
++        c.y = NeedInt(s, cmd);
++        zs = NeedStr(s, cmd);
++        c.ang = NeedInt(s, cmd) & 2047;
++        c.horiz = NeedInt(s, cmd);
++        c.sect = NeedInt(s, cmd);
++        zrel = zs[0] == 'f' || zs[0] == 'c';
++        c.z = atoi(zs + zrel);
++        req = c;
++        if (c.sect < 0)
++        {
++            short sn = ps[screenpeek].cursectnum;
++            if (!zrel) updatesectorz(c.x, c.y, c.z, &sn);
++            if (zrel || sn < 0) updatesector(c.x, c.y, &sn);
++            if (sn < 0) OFAIL("pic: pose is in no sector");
++            c.sect = sn;
++        }
++        else if (c.sect >= numsectors) OFAIL("pic: sector %d", c.sect);
++        if (zs[0] == 'f') c.z = getflorzofslope(c.sect, c.x, c.y) - c.z;
++        else if (zs[0] == 'c') c.z = getceilzofslope(c.sect, c.x, c.y) + c.z;
++    }
++    DoViewPic(nm, w, h, &c, &req);
++    return 1;
++}

@@ -151,7 +151,7 @@ glyph in ITEM's font (the cook checks). Ids and Blood's text:
 | 2 | NEW GAME | 10 | PAUSED | 18 | LOAD FAILED | 26 | KILLS |
 | 3 | LOAD GAME | 11 | EMPTY | 19 | EFFECTS VOLUME | 27 | SECRETS |
 | 4 | SAVE GAME | 12 | DAMAGED | 20 | MUSIC VOLUME | 28 | TIME |
-| 5 | OPTIONS | 13 | NO SAVE MEDIUM | 21 | CONTROLS | 29 | E (unused) |
+| 5 | SETTINGS | 13 | NO SAVE MEDIUM | 21 | CONTROLS | 29 | E (unused) |
 | 6 | RESUME | 14 | SAVING... | 22 | TURN SPEED | 30 | M (unused) |
 | 7 | QUIT TO TITLE | 15 | LOADING... | 23 | LOOK SPEED | 31 | " / " |
 
@@ -185,7 +185,8 @@ whose payload the store cannot hold (`n64-save.md` 3.1). A pack cooked
 before has 77 strings: the front unit refuses it (check 7).
 
 Ids 78..83, online play (`docs/design/net-qw.md`, D26): JOIN SERVER (the
-main menu's last row, present when the platform has a link transport),
+PC server screen's banner; the main menu's last row until D29 moved the
+entry to MULTIPLAYER's ONLINE),
 ADDRESS, NAME, CONNECT (the PC's server screen), DISCONNECT and ONLINE
 (the online menu and its banner). A pack cooked before has 78 strings: the
 front unit refuses it (check 7).
@@ -200,6 +201,22 @@ BROWSER (its banner, and the PC server screen's row), REFRESH,
 SEARCHING..., NO SERVERS FOUND, NO REPLY, OTHER VERSION, PC ONLY and " MS"
 (after a ping). A pack cooked before has 85 strings: the front unit
 refuses it (check 7).
+
+Ids 93..98 are version 2's strings (6.1: COMPLETED .. TIME_SEP); a
+version 1 section holds them as single spaces, so that the ids after
+them are the same in both versions.
+
+Ids 99..105, the menus of architecture D29: SPLIT SCREEN (MULTIPLAYER's
+first row and the match settings' banner), NO NETWORK LINK (under
+MULTIPLAYER's dimmed ONLINE), VIDEO and AUDIO (SETTINGS' pages; the third
+is CONTROLS, id 21), LAYOUT (the CONTROLS page's STANDARD / SWAPPED row,
+labelled CONTROLS before), RESOLUTION and CROSSHAIR (rows the front
+labelled itself before). Id 5 became SETTINGS (was OPTIONS: the main and
+pause menus' row and the SETTINGS banner). A version 1 pack cooked before
+has 93 strings, a version 2 pack 99: the front unit refuses either (check
+7). The section's version does not change: the string table only grew.
+(D29 first numbered these 93..99 and pushed version 2's to 100..105, off
+6.1's ids; m9-menus2 put them back.)
 
 ## 3. Blood's values and where they come from
 
@@ -244,13 +261,15 @@ view as play left it, undimmed.
 | Screen | Rows | Choosing |
 |---|---|---|
 | title | PRESS START (PROMPT; hidden while a busy line shows) | START or A: main menu |
-| main menu | NEW GAME, LOAD GAME, OPTIONS | episode list, load slots, options; B: title |
+| main menu | NEW GAME, LOAD GAME, MULTIPLAYER, SETTINGS (architecture D29) | episode list, load slots, MULTIPLAYER, SETTINGS; B: title |
+| MULTIPLAYER | SPLIT SCREEN, ONLINE; without a link transport (`b64_ui.net` 0) ONLINE in OFF, passed over by the cursor, and NO NETWORK LINK (BUSY) at (ITEM_X, NOTE_Y) | SPLIT SCREEN: the match settings (banner SPLIT SCREEN, D23); ONLINE: the server browser (cart), the server screen (PC), the join (host test client) |
+| SETTINGS | VIDEO, AUDIO, CONTROLS | the page |
 | episode list | `b64_ui.episode[0..episodes)` but those of `b64_ui.absent` (an episode with levels none of whose maps the pack's directory lists: the other cart's of the two-cart set; not listed at all, also not in MULTIPLAYER); an episode with no levels (`b64_ui.levels[e]` 0: the shareware's episodes 2-4) in OFF | skill list; an episode with no levels cannot be chosen |
 | skill list (DIFFICULTY) | `b64_ui.skill[0..skills)`, cursor opens on `skill_default` | action NEW_GAME (episode, skill) |
 | load slots | per slot: number, EMPTY / DAMAGED / its level title, detail `<MAP>  m:ss` (DETAIL) for a good slot, MAP the saved map's name in capitals; NO SAVE MEDIUM at NOTE_Y without a medium | action LOAD (slot), only for a B64_SAVE_OK slot (others in OFF) |
 | save slots (pause) | as load | action SAVE (slot), any slot with a medium |
-| options | EFFECTS VOLUME 0..15, MUSIC VOLUME 0..15, CONTROLS STANDARD / SWAPPED, TURN SPEED 1..9, LOOK SPEED 1..9, TEXTURES SMOOTH / SHARP, SCREEN EDGE X 0..6, SCREEN EDGE Y 0..6 (the section's string EDGE, SCREEN EDGE, and the axis), RESOLUTION with an Expansion Pak, CROSSHAIR OFF / ON (the section's OFF and ON; default the game's, `docs/specs/sw-view.md` 11): name left, value right; on either SCREEN EDGE row a white one-pixel frame at the HUD's inset edge (`docs/design/render.md` 6.3) | left / right: one step within the range, action OPTIONS per step (SCREEN EDGE X and Y move the HUD and text from the next frame, RESOLUTION changes the screen at once, `docs/design/render.md` 6.3); A on CONTROLS, TEXTURES and CROSSHAIR toggles; B back writes the settings record when a value changed (`n64-save.md` 4) |
-| pause (PAUSED) | RESUME, SAVE GAME, LOAD GAME, OPTIONS, QUIT TO TITLE | RESUME and QUIT are actions; START or B: RESUME |
+| SETTINGS pages (banner: the page's name) | VIDEO: TEXTURES SMOOTH / SHARP, RESOLUTION with an Expansion Pak, SCREEN EDGE X 0..6, SCREEN EDGE Y 0..6 (the section's string EDGE, SCREEN EDGE, and the axis), CROSSHAIR OFF / ON (the section's OFF and ON; default the game's, `docs/specs/sw-view.md` 11). AUDIO: EFFECTS VOLUME 0..15, MUSIC VOLUME 0..15. CONTROLS: LAYOUT STANDARD / SWAPPED, TURN SPEED 1..9, LOOK SPEED 1..9. Name left, value right; on either SCREEN EDGE row a white one-pixel frame at the HUD's inset edge (`docs/design/render.md` 6.3) | left / right: one step within the range, action OPTIONS per step (SCREEN EDGE X and Y move the HUD and text from the next frame, RESOLUTION changes the screen at once, `docs/design/render.md` 6.3); A on LAYOUT, TEXTURES and CROSSHAIR toggles; B back writes the settings record when a value changed (`n64-save.md` 4) |
+| pause (PAUSED) | RESUME, SAVE GAME, LOAD GAME, SETTINGS (the same SETTINGS), QUIT TO TITLE | RESUME and QUIT are actions; START or B: RESUME |
 | statistics | banner: the level title; KILLS a / b, SECRETS a / b, TIME m:ss (level ticks / 30); PRESS START | A or START: action CONTINUE |
 
 Lists are centred on ITEM_X; a row wider than the screen less 16 pixels,
@@ -261,9 +280,12 @@ Cursor rules (the routes depend on them):
 
 - OPEN of a screen gives its root menu with the cursor on item 0.
 - Opening a sub-menu puts its cursor on item 0 (the skill list:
-  `skill_default`); B returns to the parent with the parent's cursor where
-  it was. B on the main root goes to the title screen; B on the pause
-  root resumes.
+  `skill_default`), except MULTIPLAYER, SETTINGS and each SETTINGS page,
+  which open with the cursor on the row it was on when that screen was
+  last left (from the main menu or the pause menu alike; item 0 after
+  power-on); B returns to the parent with the parent's cursor where it
+  was. B on the main root goes to the title screen; B on the pause root
+  resumes.
 - Up / down move the cursor and wrap, passing over rows that cannot be
   chosen (episodes with no levels; NEW GAME opens the episode list on the
   first that has levels). A chooses; START chooses too except
@@ -281,10 +303,12 @@ Cursor rules (the routes depend on them):
   sources and the music: the title is silent, as at boot.
 
 State lives in `b64_ui.menu`: byte 0 the stack depth (1..8), byte 1 the
-chosen episode, bytes 2..9 the menu ids, 10..17 their cursors. The unit
-holds no writable data; small constant tables are kept as one 29-byte
-table because the MIPS compiler places const objects of 8 bytes or less
-in `.sdata`.
+chosen episode, bytes 2..9 the menu ids, 10..17 their cursors; after
+version 2's bytes (6) the SETTINGS page open (byte 54) and the remembered
+cursors of VIDEO, AUDIO, CONTROLS, MULTIPLAYER and SETTINGS (55..59). The
+unit holds no writable data; small constant tables are kept as one
+read-only table because the MIPS compiler places const objects of 8
+bytes or less in `.sdata`.
 
 ## 5. Code units and frames
 
@@ -344,7 +368,7 @@ SS_):
 | pictures | 4 HEADER, 5 CURSOR, 6 LOADING, 7 STATS, 8 FIGURE (tile -1: none) |
 | styles | 8 LIST_ITEM, 9 LIST_SELECT, 10 LIST_OFF, 11 SUBTITLE, 12 HEADLINE, 13 TEXT |
 | layout | 29 MSG_ALIGN, 30 LOGO_CUT, 31 LOGO_TIME, 32 FIGURE_IDLE, 33 FIGURE_MOVES, 34 FIGURE_MOVE_COUNT (-1: none) |
-| strings | 93 COMPLETED, 94 BEST_TIME, 95 PAR_TIME, 96 ENTERING, 97 CONTINUE, 98 TIME_SEP |
+| strings | 93 COMPLETED, 94 BEST_TIME, 95 PAR_TIME, 96 ENTERING, 97 CONTINUE, 98 TIME_SEP (version 1: single spaces; ids 99.. are section 2's again) |
 
 Strings (the table's and the extension tables' texts) hold at most 40
 characters. Font byte 6 is the font's flags: 1 SKIPS, a string drawn in
@@ -371,7 +395,8 @@ is at MSG_X).
 20 bytes each, indexed by the front's screens (`tools/cook/n64_ui.py`
 MENUS: 0 TITLE, 1 MAIN, 2 EPISODE, 3 SKILL, 4 LOAD, 5 SAVE, 6 OPTIONS,
 7 PAUSE, 8 STATS, 9 MP, 10 JOIN, 11 MATCH_END, 12 SERVER, 13 NET_PAUSE,
-14 LOADING, 15 BROWSER, 16 LEVEL); a screen past the count, or a record
+14 LOADING, 15 BROWSER, 16 LEVEL, 17 MULTI (MULTIPLAYER), 18 SETTINGS;
+OPTIONS is every SETTINGS page's); a screen past the count, or a record
 of flags 0 and styles 1, 2, 3, 4, is drawn as section 4 says.
 
 | Offset | Type | Field |
@@ -385,7 +410,8 @@ of flags 0 and styles 1, 2, 3, 4, is drawn as section 4 says.
 | 16 | i16 | the subtitle's y below its row |
 | 18 | u16 | 0 |
 
-The lists (main, pause, online, episode, skill) take every field; the
+The lists (main, pause, online, MULTIPLAYER, SETTINGS, episode, skill)
+take every field; the
 options take the styles, cursor, x (labels), y, step and the values'
 place; the save and load slots the styles, the cursor (beside the slot
 number) and the header; the other screens the styles.

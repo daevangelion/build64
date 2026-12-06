@@ -83,8 +83,8 @@ static void operation(int number)
  /* Passive statuses are declared before a map is bound. */
  if (number == 39) build_sprite_passive_status(1024);
  if (number >= 40) build_sprite_passive_status(3);
- /* The SW variant's full sprite pool. */
- if (number == 42) { (void)fill_pool(BUILD_VARIANT_SW); return; }
+ /* The 3D Realms variant's full sprite pool. */
+ if (number == 42) { (void)fill_pool(BUILD_VARIANT_3DR); return; }
  small_world();
  switch (number) {
  case 1: build_set_spritelists(BUILD_LISTS_HEAD); break;
@@ -181,7 +181,7 @@ int main(void)
  build_bind_texel(opaque_texel);
  outside = build_texel_outside();
  if (build_texel_transparent(0, 5, 5) != 0 || build_texel_outside() != outside + 1) { fprintf(stderr, "world-strict FAIL: texel outside\n"); return 1; }
- /* The control of the SW variant's full pool: Blood's variant returns -1. */
+ /* The control of the 3D Realms variant's full pool: Blood's variant returns -1. */
  if (fill_pool(BUILD_VARIANT_BLOOD) != 8 || Numsprites != 8) { fprintf(stderr, "world-strict FAIL: Blood's full pool\n"); return 1; }
  printf("world-strict: %d of %d fatal paths stop with their message; texel outside a tile is not fatal; "
         "a full sprite pool returns -1 in Blood's variant\n", ok, count);

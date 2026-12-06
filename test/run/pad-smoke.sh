@@ -28,7 +28,8 @@
 #   pad-smoke.sh --four ROM OUTPUT-DIR
 #
 # Four pads (local multiplayer, D23; controllers 2-4 keys: ares.sh): pad 1
-# opens MULTIPLAYER (the last main-menu row), sets four players, START,
+# opens MULTIPLAYER (the main menu's third row) and its SPLIT SCREEN, sets
+# four players, START,
 # and on the join screen (every pad connected) starts the co-op match on
 # E1M1; all four walk (sticks), turn and fire (Z) at once; player 3's
 # START pauses and player 3's A resumes. Verdict: the front end reads the
@@ -74,7 +75,8 @@ if [[ ${1:-} == --drive || ${1:-} == --drive-four ]]; then
  if [[ $1 == --drive-four ]]; then
   # Keys of pads 1-4 (ares.sh): stick up, right; A; Z; START.
   press Return; shot main-menu
-  press Down; press Down; press Down; shot main-multiplayer
+  press Down; press Down; shot main-multiplayer
+  press j; shot multiplayer
   press j; shot mp-settings
   press Down; press Right; press Right; shot mp-four-players
   press Up; press Up; press j; shot join

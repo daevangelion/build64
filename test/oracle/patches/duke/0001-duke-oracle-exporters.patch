@@ -1,0 +1,1319 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle exporters for JFDuke3D 55c5f9592d2a78e427a2bbdb13ce3c4c9ccf6f04
+(submodules: jfbuild:40a98be571e359a70fc60476899e4650e285dbca jfmact:731c0cc4aabd3cc0f510c9322825f1b61b2e47b3 jfaudiolib:68be97f6d33d7be2421a6bea437f21c60d70f8bb).
+Adds a headless job interpreter (src/oracle.c): map starts as the game's own
+single-player or fake-multiplayer start, one input packet per player per tick
+(controller scripts, recorded packets or a scripted autopilot), packet
+recording, per-tick state traces and hash lines, snapshots, map information.
+Hooks: totalclock frozen and frames not presented while a job runs, a sprite
+pool smaller than MAXSPRITES and a count of krand() calls (jfbuild sdlayer2.c,
+engine.c), no waiting on the frozen clock in palette fades (src/menues.c),
+the job entry point (src/game.c) and oracle.o in the Makefile. Two function
+pointers for later layers, NULL here: oracle_drawhook (called at the start of
+every drawrooms, engine.c) and oracle_eventhook (called first in every
+handleevents, sdlayer2.c).
+Applied in the vault by test/oracle/duke/build.sh (patch -p1), in name order.
+The added lines are build64's own work under GPL-2.0-only; the context lines
+are jfduke3d's (GPL-2.0, see its GPL.TXT) and JFBuild's (BUILDLIC.TXT).
+
+--- /dev/null
++++ b/src/oracle.c
+@@ -0,0 +1,1155 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle exporters for JFDuke3D (not part of jfduke3d).
++// Applied in the vault by build64's test/oracle/duke/build.sh.
++//
++// Runs a job file (environment variable B64_ORACLE_JOB) in place of the
++// game's front end: start a map, feed one input packet per player per tick,
++// write state traces, snapshots, map information and packet recordings. The
++// simulation advances only through domovethings(); totalclock is pinned to
++// 4 x ticks done since the last map start, restart or load (TICSPERFRAME 4,
++// TICRATE 120: 30 ticks per second) and the wall clock is never read.
++// Job commands and file layouts: build64 test/oracle/duke/USAGE.txt and
++// docs/specs/duke-oracle-fixtures.md.
++
++#include "duke3d.h"
++#include "crc32.h"
++
++#include <stdarg.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++// engine hooks (jfbuild part of this patch)
++extern int g_oracleHeadless;    // sdlayer2.c: totalclock frozen, frames not presented, no fades waited for
++extern int oracle_spritepool;   // engine.c: initspritelists chains this many slots
++extern int oracle_krandcount;   // engine.c: krand() calls
++extern int hitscangoalx, hitscangoaly, clipmoveboxtracenum;  // engine.c globals without a header
++
++#define TRACE_VERSION 3
++#define TRACE_PLAYER_FIELDS 72
++#define TRACE_INPUT_FIELDS 5
++#define TRACE_GLOBAL_FIELDS 16
++#define TRACE_SPRITE_BYTES 120
++#define SECTOR_BYTES 40
++#define WALL_BYTES 32
++#define SPRITE_BYTES 44
++#define MAX_OPLAYERS 8
++
++// input bits the job must not send: 17 multiplayer save/load, 21 pause,
++// 26 quit (the game removes the player), 31 escape
++#define FORBIDDEN_BITS ((1u << 17) | (1u << 21) | (1u << 26) | (1u << 31))
++
++static const char *gJobPath;
++static char gOutDir[BMAX_PATH] = ".";
++static int gSkillSel = -1;           // -1: the game's default for the mode (2 alone, 0 multiplayer)
++static int gPlayersSel = 1;
++static int gCoopSel;                 // ud.m_coop: 0 dukematch, 1 co-operative, 2 dukematch without spawn
++static int gNetSel[6] = { 1, 1, 1, 1, 1, 1 };  // monsters_off respawn_monsters respawn_items respawn_inventory marker ffire
++static int gGodSel;
++static int gRestartSel;              // 1: a dead single player's restart is carried out as the game's main loop does
++static int gMapLoaded;
++static int gVolume, gLevel;          // 0-based, as ud.volume_number / ud.level_number
++static int gTick;                    // ticks done since the job's map start (trace record number)
++static int gClk;                     // ticks done since the last map start, restart or load (the game's clock)
++static int gKrand0;                  // oracle_krandcount at map start
++static int gExits, gFirstExit = -1, gRestarts, gFirstRestart = -1;
++static int gLivePeak, gTopPeak;      // most live sprites and highest live sprite index since map start
++
++static void OFAIL(const char *fmt, ...)
++{
++    va_list ap;
++    char msg[512];
++    FILE *f;
++    char path[BMAX_PATH + 32];
++    va_start(ap, fmt);
++    vsnprintf(msg, sizeof(msg), fmt, ap);
++    va_end(ap);
++    fprintf(stderr, "oracle: %s\n", msg);
++    snprintf(path, sizeof(path), "%s/FAILED.txt", gOutDir);
++    if ((f = fopen(path, "w"))) { fprintf(f, "%s\n", msg); fclose(f); }
++    _Exit(1);
++}
++
++// ---------------------------------------------------------------- output
++
++static void W8(FILE *f, int v) { fputc(v & 255, f); }
++static void W16(FILE *f, int v) { W8(f, v); W8(f, v >> 8); }
++static void W32(FILE *f, int32_t v) { W16(f, v); W16(f, v >> 16); }
++static void W64(FILE *f, uint64_t v) { W32(f, (int32_t)(uint32_t)v); W32(f, (int32_t)(uint32_t)(v >> 32)); }
++
++static FILE *OpenOut(const char *name, const char *ext, const char *mode)
++{
++    char path[BMAX_PATH * 2];
++    FILE *f;
++    snprintf(path, sizeof(path), "%s/%s%s", gOutDir, name, ext);
++    f = fopen(path, mode);
++    if (!f) OFAIL("cannot write %s", path);
++    return f;
++}
++
++typedef struct { uint8_t *p; int n, cap; } OBUF;
++static void BReset(OBUF *b) { b->n = 0; }
++static void B8(OBUF *b, int v)
++{
++    if (b->n == b->cap)
++    {
++        b->cap = b->cap ? b->cap * 2 : 65536;
++        b->p = (uint8_t *)realloc(b->p, b->cap);
++        if (!b->p) OFAIL("out of memory");
++    }
++    b->p[b->n++] = (uint8_t)v;
++}
++static void B16(OBUF *b, int v) { B8(b, v); B8(b, v >> 8); }
++static void B32(OBUF *b, int32_t v) { B16(b, v); B16(b, v >> 16); }
++static void BCat(OBUF *b, const OBUF *s) { int i; for (i = 0; i < s->n; i++) B8(b, s->p[i]); }
++
++#define FNV_INIT 14695981039346656037ULL
++static uint64_t Fnv(uint64_t h, const uint8_t *p, int n)
++{
++    int i;
++    for (i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ULL; }
++    return h;
++}
++
++// ---------------------------------------------------------------- records
++
++static void PutSector(OBUF *b, int i)
++{
++    const sectortype *s = &sector[i];
++    B16(b, s->wallptr); B16(b, s->wallnum);
++    B32(b, s->ceilingz); B32(b, s->floorz);
++    B16(b, s->ceilingstat); B16(b, s->floorstat);
++    B16(b, s->ceilingpicnum); B16(b, s->ceilingheinum);
++    B8(b, s->ceilingshade); B8(b, s->ceilingpal); B8(b, s->ceilingxpanning); B8(b, s->ceilingypanning);
++    B16(b, s->floorpicnum); B16(b, s->floorheinum);
++    B8(b, s->floorshade); B8(b, s->floorpal); B8(b, s->floorxpanning); B8(b, s->floorypanning);
++    B8(b, s->visibility); B8(b, s->filler);
++    B16(b, s->lotag); B16(b, s->hitag); B16(b, s->extra);
++}
++
++static void PutWall(OBUF *b, int i)
++{
++    const walltype *w = &wall[i];
++    B32(b, w->x); B32(b, w->y);
++    B16(b, w->point2); B16(b, w->nextwall); B16(b, w->nextsector);
++    B16(b, w->cstat); B16(b, w->picnum); B16(b, w->overpicnum);
++    B8(b, w->shade); B8(b, w->pal); B8(b, w->xrepeat); B8(b, w->yrepeat); B8(b, w->xpanning); B8(b, w->ypanning);
++    B16(b, w->lotag); B16(b, w->hitag); B16(b, w->extra);
++}
++
++static void PutSprite(OBUF *b, int i)
++{
++    const spritetype *s = &sprite[i];
++    B32(b, s->x); B32(b, s->y); B32(b, s->z);
++    B16(b, s->cstat); B16(b, s->picnum);
++    B8(b, s->shade); B8(b, s->pal); B8(b, s->clipdist); B8(b, s->filler);
++    B8(b, s->xrepeat); B8(b, s->yrepeat); B8(b, s->xoffset); B8(b, s->yoffset);
++    B16(b, s->sectnum); B16(b, s->statnum);
++    B16(b, s->ang); B16(b, s->owner);
++    B16(b, s->xvel); B16(b, s->yvel); B16(b, s->zvel);
++    B16(b, s->lotag); B16(b, s->hitag); B16(b, s->extra);
++}
++
++static int SpriteLive(int i) { return i < oracle_spritepool && sprite[i].statnum >= 0 && sprite[i].statnum < MAXSTATUS; }
++
++// 120-byte trace block of one sprite: index, record, the game's per-sprite
++// record (hittype) without dispicnum (written by the drawing code only).
++static void PutTraceSprite(OBUF *b, int i)
++{
++    const struct weaponhit *h = &hittype[i];
++    int k;
++    B32(b, i);
++    PutSprite(b, i);
++    B16(b, h->cgg);
++    B16(b, h->picnum); B16(b, h->ang); B16(b, h->extra); B16(b, h->owner);
++    B16(b, h->movflag); B16(b, h->tempang); B16(b, h->actorstayput); B16(b, h->timetosleep);
++    B32(b, h->floorz); B32(b, h->ceilingz); B32(b, h->lastvx); B32(b, h->lastvy);
++    B32(b, h->bposx); B32(b, h->bposy); B32(b, h->bposz);
++    for (k = 0; k < 6; k++) B32(b, h->temp_data[k]);
++    B16(b, 0);
++}
++
++static int NumPlayers(void) { return ud.multimode > 0 ? ud.multimode : 1; }
++
++static void PutPlayer(OBUF *b, int pnum)
++{
++    const struct player_struct *p = &ps[pnum];
++    int n0 = b->n, k, mask = 0;
++    B32(b, p->posx); B32(b, p->posy); B32(b, p->posz);
++    B32(b, p->ang); B32(b, p->cursectnum);
++    B32(b, p->horiz); B32(b, p->horizoff);
++    B32(b, p->posxv); B32(b, p->posyv); B32(b, p->poszv);
++    B32(b, p->jumping_counter); B32(b, p->jumping_toggle); B32(b, p->on_ground); B32(b, p->hard_landing);
++    B32(b, p->falling_counter); B32(b, p->truefz); B32(b, p->truecz);
++    B32(b, p->i >= 0 && p->i < MAXSPRITES ? sprite[p->i].extra : -1);
++    B32(b, p->last_extra); B32(b, p->i);
++    B32(b, p->curr_weapon); B32(b, p->last_weapon); B32(b, p->kickback_pic); B32(b, p->weapon_pos);
++    for (k = 0; k < MAX_WEAPONS; k++) if (p->gotweapon[k]) mask |= 1 << k;
++    B32(b, mask); B32(b, p->holster_weapon);
++    B32(b, p->inven_icon); B32(b, p->got_access);
++    B32(b, p->firstaid_amount); B32(b, p->steroids_amount); B32(b, p->holoduke_amount); B32(b, p->jetpack_amount);
++    B32(b, p->heat_amount); B32(b, p->scuba_amount); B32(b, p->boot_amount); B32(b, p->shield_amount);
++    B32(b, p->holoduke_on); B32(b, p->jetpack_on); B32(b, p->scuba_on); B32(b, p->heat_on);
++    B32(b, p->dead_flag); B32(b, p->frag); B32(b, p->fraggedself); B32(b, p->actors_killed); B32(b, p->secret_rooms);
++    B32(b, p->look_ang); B32(b, p->rotscrnang); B32(b, p->newowner); B32(b, p->on_crane); B32(b, p->spritebridge);
++    B32(b, p->airleft); B32(b, p->hurt_delay); B32(b, p->one_eighty_count); B32(b, p->wackedbyactor);
++    B32(b, p->quick_kick); B32(b, p->return_to_center); B32(b, p->knee_incs); B32(b, p->access_incs);
++    B32(b, p->fist_incs); B32(b, p->transporter_hold);
++    for (k = 0; k < MAX_WEAPONS; k++) B32(b, p->ammo_amount[k]);
++    if (b->n - n0 != TRACE_PLAYER_FIELDS * 4) OFAIL("player block size %d", b->n - n0);
++}
++
++static void PutGlobals(OBUF *b)
++{
++    B32(b, (int32_t)(uint32_t)(oracle_krandcount - gKrand0));
++    B32(b, randomseed);
++    B32(b, global_random);
++    B32(b, lockclock);
++    B32(b, everyothertime);
++    B32(b, earthquaketime);
++    B32(b, animatecnt);
++    B32(b, numcyclers);
++    B32(b, spriteqloc);
++    B32(b, camsprite);
++    B32(b, numplayersprites);
++    B32(b, ud.eog);
++    B32(b, fricxv);
++    B32(b, fricyv);
++    B32(b, ud.camerasprite);
++    B32(b, ud.multimode);
++}
++
++// The game's own tables outside the engine's: moving surfaces (the moved
++// field as a sector or wall record's index and the field's byte offset in
++// that record: sector floors and ceilings, the wall points of sliding
++// doors), light and texture cyclers, animated walls, the sprite queue, frags
++// and the two-point tables of the sector effectors.
++static void PutGame(OBUF *b)
++{
++    int i, j, np = NumPlayers();
++    B32(b, animatecnt);
++    for (i = 0; i < animatecnt; i++)
++    {
++        // kind 0: a sector field (offset 4 ceilingz, 8 floorz); kind 1: a wall
++        // field (offset 0 x, 4 y); the engine's structs and the exported
++        // records have these fields at the same offsets
++        const char *t = (const char *)animateptr[i];
++        const char *s0 = (const char *)&sector[0], *w0 = (const char *)&wall[0];
++        int kind, index, field;
++        if (t >= s0 && t < (const char *)&sector[MAXSECTORS])
++        {
++            kind = 0; index = (int)((t - s0) / (ptrdiff_t)sizeof(sectortype)); field = (int)((t - s0) % (ptrdiff_t)sizeof(sectortype));
++        }
++        else if (t >= w0 && t < (const char *)&wall[MAXWALLS])
++        {
++            kind = 1; index = (int)((t - w0) / (ptrdiff_t)sizeof(walltype)); field = (int)((t - w0) % (ptrdiff_t)sizeof(walltype));
++        }
++        else OFAIL("moving surface %d is in neither the sector nor the wall table", i);
++        B16(b, animatesect[i]); B16(b, kind); B32(b, index); B32(b, field);
++        B32(b, animategoal[i]); B32(b, animatevel[i]);
++    }
++    B32(b, numcyclers);
++    for (i = 0; i < numcyclers; i++) for (j = 0; j < 6; j++) B16(b, cyclers[i][j]);
++    B32(b, numanimwalls);
++    for (i = 0; i < numanimwalls; i++) { B16(b, animwall[i].wallnum); B32(b, animwall[i].tag); }
++    B32(b, spriteqamount); B32(b, spriteqloc);
++    for (i = 0; i < spriteqamount && i < 1024; i++) B16(b, spriteq[i]);
++    B32(b, np);
++    for (i = 0; i < np; i++) for (j = 0; j < np; j++) B16(b, frags[i][j]);
++    for (i = 0; i < 2048; i++) { B32(b, msx[i]); B32(b, msy[i]); }
++}
++
++// Engine tables in full: sector, wall and live sprite records, list heads,
++// the links of live sprites and the free list in order.
++static uint64_t WorldHash(void)
++{
++    static OBUF b;
++    int i, n;
++    BReset(&b);
++    for (i = 0; i < numsectors; i++) PutSector(&b, i);
++    for (i = 0; i < numwalls; i++) PutWall(&b, i);
++    for (i = 0; i < oracle_spritepool; i++)
++        if (SpriteLive(i)) { B32(&b, i); PutSprite(&b, i); }
++    for (i = 0; i < numsectors; i++) B16(&b, headspritesect[i]);
++    for (i = 0; i <= MAXSTATUS; i++) B16(&b, headspritestat[i]);
++    for (i = 0; i < oracle_spritepool; i++)
++        if (SpriteLive(i))
++        {
++            B16(&b, prevspritesect[i]); B16(&b, nextspritesect[i]);
++            B16(&b, prevspritestat[i]); B16(&b, nextspritestat[i]);
++        }
++    n = 0;
++    for (i = headspritestat[MAXSTATUS]; i >= 0 && n <= oracle_spritepool; i = nextspritestat[i], n++) B16(&b, i);
++    if (n > oracle_spritepool) OFAIL("free list longer than the pool");
++    return Fnv(FNV_INIT, b.p, b.n);
++}
++
++static uint64_t GameHash(void)
++{
++    static OBUF b;
++    BReset(&b);
++    PutGame(&b);
++    return Fnv(FNV_INIT, b.p, b.n);
++}
++
++static int CountLive(void)
++{
++    int i, n = 0;
++    for (i = 0; i < oracle_spritepool; i++) n += SpriteLive(i);
++    return n;
++}
++
++static int TopLive(void)
++{
++    int i;
++    for (i = oracle_spritepool - 1; i >= 0; i--) if (SpriteLive(i)) return i;
++    return -1;
++}
++
++// live sprites now; the peaks follow
++static int SampleLive(void)
++{
++    int n = CountLive(), t = TopLive();
++    if (n > gLivePeak) gLivePeak = n;
++    if (t > gTopPeak) gTopPeak = t;
++    return n;
++}
++
++// ---------------------------------------------------------------- input
++
++typedef struct { int fvel, svel, avel, horz; uint32_t bits; } OIN;  // one line: controller script or packet
++
++typedef struct
++{
++    OIN *v;
++    int len, pos;
++    int packets;  // 1: lines are game packets; 0: controller lines converted with the player's angle
++} OSCRIPT;
++
++static OSCRIPT gIn[MAX_OPLAYERS];
++static FILE *gRec[MAX_OPLAYERS];
++static input gRecLast[MAX_OPLAYERS];
++static int gRecCount[MAX_OPLAYERS];
++static input gApplied[MAX_OPLAYERS];
++static unsigned gAutoMask;  // players whose input comes from the autopilot
++
++static void LoadScript(int p, const char *path, int packets)
++{
++    FILE *f = fopen(path, "r");
++    char line[512];
++    OSCRIPT *s = &gIn[p];
++    if (!f) OFAIL("cannot read input %s", path);
++    free(s->v);
++    memset(s, 0, sizeof(*s));
++    s->packets = packets;
++    while (fgets(line, sizeof(line), f))
++    {
++        char *c = line;
++        long long v[6];
++        int n, k;
++        while (*c == ' ' || *c == '\t') c++;
++        if (*c == '#' || *c == '\n' || *c == '\r' || !*c) continue;
++        n = sscanf(c, "%lld %lld %lld %lld %lld %lld", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
++        if (n != 6 || v[0] < 1 || v[0] > 1000000) OFAIL("bad input line in %s: %s", path, line);
++        if (v[3] < -128 || v[3] > 127 || v[4] < -128 || v[4] > 127) OFAIL("turn/aim out of range in %s: %s", path, line);
++        if (!packets && (v[1] < -90 || v[1] > 90 || v[2] < -90 || v[2] > 90)) OFAIL("forward/strafe out of range in %s: %s", path, line);
++        if (packets && (v[1] < -32768 || v[1] > 32767 || v[2] < -32768 || v[2] > 32767)) OFAIL("fvel/svel out of range in %s: %s", path, line);
++        if (v[5] < 0 || v[5] > 0xffffffffLL || ((uint32_t)v[5] & FORBIDDEN_BITS)) OFAIL("bits out of range or forbidden in %s: %s", path, line);
++        s->v = (OIN *)realloc(s->v, (s->len + v[0]) * sizeof(OIN));
++        if (!s->v) OFAIL("out of memory");
++        for (k = 0; k < v[0]; k++)
++        {
++            OIN *o = &s->v[s->len++];
++            o->fvel = (int)v[1]; o->svel = (int)v[2]; o->avel = (int)v[3]; o->horz = (int)v[4]; o->bits = (uint32_t)v[5];
++        }
++    }
++    fclose(f);
++}
++
++// The packet the game's getinput() builds from a controller state: forward and
++// strafe (key units, positive = forward / left) turned into world x/y momentum
++// with the player's angle at the time of sampling, plus the conveyor push
++// (fricxv, fricyv) the last tick left.
++static input Packet(int p, int fwd, int str, int turn, int aim, uint32_t bits)
++{
++    input pk;
++    int ang = ps[p].ang;
++    int momx = mulscale9(fwd, sintable[(ang + 2560) & 2047]) + mulscale9(str, sintable[(ang + 2048) & 2047]);
++    int momy = mulscale9(fwd, sintable[(ang + 2048) & 2047]) + mulscale9(str, sintable[(ang + 1536) & 2047]);
++    memset(&pk, 0, sizeof(pk));
++    pk.fvel = (short)(momx + fricxv);
++    pk.svel = (short)(momy + fricyv);
++    pk.avel = (signed char)turn;
++    pk.horz = (signed char)aim;
++    pk.bits = bits;
++    return pk;
++}
++
++static input AutoPacket(int p);
++
++static input MakePacket(int p)
++{
++    OSCRIPT *s = &gIn[p];
++    input pk;
++    memset(&pk, 0, sizeof(pk));
++    if (gAutoMask & (1u << p)) return AutoPacket(p);
++    if (s->pos < s->len)
++    {
++        const OIN *o = &s->v[s->pos++];
++        if (s->packets)
++        {
++            pk.fvel = (short)o->fvel;
++            pk.svel = (short)o->svel;
++            pk.avel = (signed char)o->avel;
++            pk.horz = (signed char)o->horz;
++            pk.bits = o->bits;
++        }
++        else pk = Packet(p, o->fvel, o->svel, o->avel, o->horz, o->bits);
++    }
++    return pk;
++}
++
++static void RecFlush(int p)
++{
++    if (!gRec[p] || !gRecCount[p]) return;
++    fprintf(gRec[p], "%d %d %d %d %d %u\n", gRecCount[p], gRecLast[p].fvel, gRecLast[p].svel,
++        gRecLast[p].avel, gRecLast[p].horz, gRecLast[p].bits);
++    gRecCount[p] = 0;
++}
++
++static int SamePacket(const input *a, const input *b)
++{
++    return a->fvel == b->fvel && a->svel == b->svel && a->avel == b->avel && a->horz == b->horz && a->bits == b->bits;
++}
++
++static void RecPut(int p, const input *pk)
++{
++    if (!gRec[p]) return;
++    if (gRecCount[p] && SamePacket(&gRecLast[p], pk)) { gRecCount[p]++; return; }
++    RecFlush(p);
++    gRecLast[p] = *pk;
++    gRecCount[p] = 1;
++}
++
++static void RecOpen(const char *prefix)
++{
++    int p;
++    for (p = 0; p < NumPlayers(); p++)
++    {
++        char name[BMAX_PATH];
++        if (gRec[p]) OFAIL("recording already open");
++        snprintf(name, sizeof(name), "%s-p%d", prefix, p);
++        gRec[p] = OpenOut(name, ".txt", "w");
++        fprintf(gRec[p], "# duke packets: count fvel svel avel horz bits (player %d, from tick %d)\n", p, gTick);
++        memset(&gRecLast[p], 0, sizeof(gRecLast[p]));
++        gRecCount[p] = 0;
++    }
++}
++
++static void RecClose(void)
++{
++    int p;
++    for (p = 0; p < MAX_OPLAYERS; p++)
++        if (gRec[p]) { RecFlush(p); fclose(gRec[p]); gRec[p] = NULL; }
++}
++
++// ---------------------------------------------------------------- autopilot
++//
++// A scripted player that reads the game state: runs forward, turns away when
++// it stops making progress, fires in bursts, presses open, changes weapons,
++// jumps, crouches, strafes and quick-kicks now and then, turns towards a
++// visible opponent (multiplayer) and presses open while dead. Its own
++// generator (xorshift, one per player) never touches the game's. Its packets
++// are recorded and replayed like any other.
++
++#define B_JUMP (1u << 0)
++#define B_CROUCH (1u << 1)
++#define B_FIRE (1u << 2)
++#define B_RUN (1u << 5)
++#define B_KICK (1u << 22)
++#define B_OPEN (1u << 29)
++
++typedef struct
++{
++    uint32_t r;
++    int hx[16], hy[16], hn;
++    int turnleft, turndir, fireleft, crouchleft, strafeleft, strafedir;
++} OAUTO;
++static OAUTO gAuto[MAX_OPLAYERS];
++
++static uint32_t ARand(OAUTO *a) { a->r ^= a->r << 13; a->r ^= a->r >> 17; a->r ^= a->r << 5; return a->r; }
++
++// the nearest live opponent: visible only (seen = 1) or anywhere (seen = 0)
++static int ATarget(int p, int seen)
++{
++    int q, best = -1, bd = 0x7fffffff;
++    const struct player_struct *me = &ps[p];
++    for (q = 0; q < NumPlayers(); q++)
++    {
++        const struct player_struct *o = &ps[q];
++        int d;
++        if (q == p || o->i < 0 || sprite[o->i].extra <= 0 || me->cursectnum < 0 || o->cursectnum < 0) continue;
++        if (seen && !cansee(me->posx, me->posy, me->posz, me->cursectnum, o->posx, o->posy, o->posz, o->cursectnum)) continue;
++        d = klabs(o->posx - me->posx) + klabs(o->posy - me->posy);
++        if (d < bd) { bd = d; best = q; }
++    }
++    return best;
++}
++
++static input AutoPacket(int p)
++{
++    OAUTO *a = &gAuto[p];
++    const struct player_struct *pl = &ps[p];
++    int fwd = 0, str = 0, turn = 0, aim = 0, t, moved;
++    uint32_t bits = 0, r;
++
++    if (pl->i < 0 || sprite[pl->i].extra <= 0 || pl->dead_flag)
++    {
++        a->hn = 0;
++        if ((ARand(a) & 7) == 0) bits |= B_OPEN;
++        return Packet(p, 0, 0, 0, 0, bits);
++    }
++    a->hx[a->hn & 15] = pl->posx; a->hy[a->hn & 15] = pl->posy;
++    a->hn++;
++    moved = a->hn > 12 ? klabs(pl->posx - a->hx[(a->hn - 13) & 15]) + klabs(pl->posy - a->hy[(a->hn - 13) & 15]) : 1 << 20;
++
++    t = NumPlayers() > 1 ? ATarget(p, 1) : -1;
++    if (t >= 0)
++    {
++        int want = getangle(ps[t].posx - pl->posx, ps[t].posy - pl->posy);
++        int d = ((want - pl->ang + 1024) & 2047) - 1024;
++        turn = d / 2;
++        if (turn > 127) turn = 127;
++        if (turn < -127) turn = -127;
++        fwd = 80;
++        if (klabs(d) < 128) bits |= B_FIRE;
++    }
++    else if (a->turnleft > 0)
++    {
++        turn = a->turndir * 100;
++        fwd = 40;
++        a->turnleft--;
++    }
++    else
++    {
++        fwd = 80;
++        if (moved < 384)
++        {
++            a->turndir = (ARand(a) & 1) ? 1 : -1;
++            a->turnleft = 3 + (int)(ARand(a) % 12);
++            a->hn = 0;
++        }
++        else if (NumPlayers() > 1 && (t = ATarget(p, 0)) >= 0)
++        {
++            // hunting: head for the opponent's position
++            int d = ((getangle(ps[t].posx - pl->posx, ps[t].posy - pl->posy) - pl->ang + 1024) & 2047) - 1024;
++            turn = d / 4;
++            if (turn > 64) turn = 64;
++            if (turn < -64) turn = -64;
++        }
++        else if ((ARand(a) % 48) == 0) turn = (int)(ARand(a) % 121) - 60;
++    }
++    if (fwd == 80) bits |= B_RUN;
++
++    r = ARand(a);
++    if (a->fireleft > 0) { bits |= B_FIRE; a->fireleft--; }
++    else if (r % 45 == 0) a->fireleft = 4 + (int)(ARand(a) % 24);
++    if ((ARand(a) % 14) == 0) bits |= B_OPEN;
++    if ((ARand(a) % 240) == 0) bits |= (uint32_t)(1 + ARand(a) % 6) << 8;
++    if ((ARand(a) % 110) == 0) bits |= B_JUMP;
++    if ((ARand(a) % 400) == 0) bits |= B_KICK;
++    if (a->crouchleft > 0) { bits |= B_CROUCH; a->crouchleft--; }
++    else if ((ARand(a) % 300) == 0) a->crouchleft = 6 + (int)(ARand(a) % 10);
++    if (a->strafeleft > 0) { str = a->strafedir * 80; a->strafeleft--; }
++    else if ((ARand(a) % 160) == 0) { a->strafeleft = 5 + (int)(ARand(a) % 12); a->strafedir = (ARand(a) & 1) ? 1 : -1; }
++    if ((ARand(a) % 200) == 0) aim = (int)(ARand(a) % 61) - 30;
++    else if ((ARand(a) % 200) == 0) bits |= 1u << 18;  // centre view
++    return Packet(p, fwd, str, turn, aim, bits);
++}
++
++// ---------------------------------------------------------------- trace
++
++static FILE *gTrace;
++static int gTraceRecords;
++static uint8_t (*gPrevSpr)[TRACE_SPRITE_BYTES];
++static uint8_t *gPrevLive;
++static uint8_t (*gPrevSect)[SECTOR_BYTES];
++static uint8_t (*gPrevWall)[WALL_BYTES];
++static FILE *gHashes;
++
++static void TraceRecord(void)
++{
++    static OBUF pl, full, one, chg, rem, sec, wal;
++    FILE *f = gTrace;
++    int p, i, nlive = 0, nchg = 0, nrem = 0, nsec = 0, nwal = 0;
++    uint64_t sh, wh, gh;
++
++    BReset(&pl);
++    for (p = 0; p < NumPlayers(); p++) PutPlayer(&pl, p);
++    PutGlobals(&pl);
++
++    BReset(&full);
++    B32(&full, gTick);
++    BCat(&full, &pl);
++    nlive = SampleLive();
++    B32(&full, nlive);
++
++    BReset(&chg); BReset(&rem); BReset(&sec); BReset(&wal);
++    for (i = 0; i < oracle_spritepool; i++)
++    {
++        if (SpriteLive(i))
++        {
++            BReset(&one);
++            PutTraceSprite(&one, i);
++            BCat(&full, &one);
++            if (!gPrevLive[i] || memcmp(gPrevSpr[i], one.p, TRACE_SPRITE_BYTES))
++            {
++                BCat(&chg, &one);
++                memcpy(gPrevSpr[i], one.p, TRACE_SPRITE_BYTES);
++                nchg++;
++            }
++            gPrevLive[i] = 1;
++        }
++        else if (gPrevLive[i])
++        {
++            B32(&rem, i);
++            gPrevLive[i] = 0;
++            nrem++;
++        }
++    }
++    for (i = 0; i < numsectors; i++)
++    {
++        BReset(&one);
++        PutSector(&one, i);
++        BCat(&full, &one);
++        if (gTraceRecords == 0 || memcmp(gPrevSect[i], one.p, SECTOR_BYTES))
++        {
++            B32(&sec, i); BCat(&sec, &one);
++            memcpy(gPrevSect[i], one.p, SECTOR_BYTES);
++            nsec++;
++        }
++    }
++    for (i = 0; i < numwalls; i++)
++    {
++        BReset(&one);
++        PutWall(&one, i);
++        BCat(&full, &one);
++        if (gTraceRecords == 0 || memcmp(gPrevWall[i], one.p, WALL_BYTES))
++        {
++            B32(&wal, i); BCat(&wal, &one);
++            memcpy(gPrevWall[i], one.p, WALL_BYTES);
++            nwal++;
++        }
++    }
++    sh = Fnv(FNV_INIT, full.p, full.n);
++    wh = WorldHash();
++    gh = GameHash();
++    if (gHashes) fprintf(gHashes, "%d %016llx %016llx %016llx\n", gTick, (unsigned long long)sh, (unsigned long long)wh, (unsigned long long)gh);
++    if (f)
++    {
++        W32(f, gTick);
++        for (p = 0; p < NumPlayers(); p++)
++        {
++            const input *pk = &gApplied[p];
++            W32(f, pk->fvel); W32(f, pk->svel); W32(f, pk->avel); W32(f, pk->horz); W32(f, (int32_t)pk->bits);
++        }
++        fwrite(pl.p, 1, pl.n, f);
++        W32(f, nlive);
++        W32(f, nchg); fwrite(chg.p, 1, chg.n, f);
++        W32(f, nrem); fwrite(rem.p, 1, rem.n, f);
++        W32(f, nsec); fwrite(sec.p, 1, sec.n, f);
++        W32(f, nwal); fwrite(wal.p, 1, wal.n, f);
++        W64(f, sh);
++        W64(f, wh);
++        W64(f, gh);
++    }
++    gTraceRecords++;
++}
++
++static void TraceAlloc(void)
++{
++    if (gPrevSpr) return;
++    gPrevSpr = (uint8_t (*)[TRACE_SPRITE_BYTES])calloc(MAXSPRITES, TRACE_SPRITE_BYTES);
++    gPrevLive = (uint8_t *)calloc(MAXSPRITES, 1);
++    gPrevSect = (uint8_t (*)[SECTOR_BYTES])calloc(MAXSECTORS, SECTOR_BYTES);
++    gPrevWall = (uint8_t (*)[WALL_BYTES])calloc(MAXWALLS, WALL_BYTES);
++    if (!gPrevSpr || !gPrevLive || !gPrevSect || !gPrevWall) OFAIL("out of memory");
++}
++
++// `trace` writes the binary trace and the hash lines; `hashes` only the hash
++// lines (long runs)
++static void TraceOpen(const char *name, int binary)
++{
++    FILE *f;
++    if (gTrace || gHashes) OFAIL("trace already open");
++    TraceAlloc();
++    memset(gPrevLive, 0, MAXSPRITES);
++    memset(gApplied, 0, sizeof(gApplied));
++    gTraceRecords = 0;
++    gHashes = OpenOut(name, ".hashes", "w");
++    if (binary)
++    {
++        gTrace = OpenOut(name, ".trace", "wb");
++        f = gTrace;
++        fwrite("B64T", 1, 4, f);
++        W32(f, TRACE_VERSION);
++        W32(f, numsectors); W32(f, numwalls);
++        W32(f, TRACE_PLAYER_FIELDS * NumPlayers()); W32(f, TRACE_SPRITE_BYTES);
++        W32(f, 0);  // record count, patched on close
++        W32(f, TRACE_INPUT_FIELDS * NumPlayers());
++        W32(f, TRACE_GLOBAL_FIELDS);
++    }
++    TraceRecord();
++}
++
++static void TraceClose(void)
++{
++    if (gTrace)
++    {
++        fseek(gTrace, 24, SEEK_SET);
++        W32(gTrace, gTraceRecords);
++        fclose(gTrace);
++        gTrace = NULL;
++    }
++    if (gHashes) { fclose(gHashes); gHashes = NULL; }
++}
++
++// ---------------------------------------------------------------- snapshot
++
++static void DoSnapshot(const char *name)
++{
++    static OBUF b, one;
++    FILE *f;
++    int i, nlive = CountLive(), T = 0, p;
++    for (i = 0; i < MAXTILES; i++) if (tilesizx[i] > 0 && tilesizy[i] > 0) T = i + 1;
++    BReset(&b);
++    B8(&b, 'B'); B8(&b, '6'); B8(&b, '4'); B8(&b, 'S');
++    B32(&b, 1);
++    B32(&b, gTick);
++    B32(&b, numsectors); B32(&b, numwalls); B32(&b, nlive);
++    B32(&b, MAXSECTORS); B32(&b, MAXWALLS); B32(&b, oracle_spritepool); B32(&b, MAXSTATUS);
++    B32(&b, T);
++    B32(&b, randomseed);
++    B32(&b, (int32_t)(uint32_t)(oracle_krandcount - gKrand0));
++    B32(&b, (int32_t)totalclock);
++    B32(&b, hitscangoalx); B32(&b, hitscangoaly);
++    B32(&b, clipmoveboxtracenum);
++    B32(&b, 0);  // no engine compatibility number in jfbuild
++    B32(&b, 0); B32(&b, 0);
++    for (i = 0; i < numsectors; i++) PutSector(&b, i);
++    for (i = 0; i < numwalls; i++) PutWall(&b, i);
++    for (i = 0; i < oracle_spritepool; i++) PutSprite(&b, i);
++    for (i = 0; i <= MAXSECTORS; i++) B16(&b, headspritesect[i]);
++    for (i = 0; i <= MAXSTATUS; i++) B16(&b, headspritestat[i]);
++    for (i = 0; i < oracle_spritepool; i++) B16(&b, prevspritesect[i]);
++    for (i = 0; i < oracle_spritepool; i++) B16(&b, nextspritesect[i]);
++    for (i = 0; i < oracle_spritepool; i++) B16(&b, prevspritestat[i]);
++    for (i = 0; i < oracle_spritepool; i++) B16(&b, nextspritestat[i]);
++    for (i = 0; i < T; i++)
++    {
++        int a = picanm[i];
++        B16(&b, tilesizx[i]); B16(&b, tilesizy[i]);
++        B8(&b, (signed char)((a >> 8) & 255)); B8(&b, (signed char)((a >> 16) & 255));
++        B8(&b, a & 63);
++        B8(&b, ((a >> 24) & 15) | (a & 192));
++    }
++    // the game's part (Duke): players, globals, live sprites' trace blocks, game tables
++    B8(&b, 'D'); B8(&b, 'K'); B8(&b, 'G'); B8(&b, '1');
++    B32(&b, NumPlayers()); B32(&b, TRACE_PLAYER_FIELDS); B32(&b, TRACE_GLOBAL_FIELDS); B32(&b, TRACE_SPRITE_BYTES);
++    for (p = 0; p < NumPlayers(); p++) PutPlayer(&b, p);
++    PutGlobals(&b);
++    B32(&b, nlive);
++    for (i = 0; i < oracle_spritepool; i++)
++        if (SpriteLive(i)) { BReset(&one); PutTraceSprite(&one, i); BCat(&b, &one); }
++    PutGame(&b);
++    f = OpenOut(name, ".snap", "wb");
++    fwrite(b.p, 1, b.n, f);
++    fclose(f);
++}
++
++// ---------------------------------------------------------------- info
++
++static const char *MapPath(void) { return level_file_names[gVolume * 11 + gLevel]; }
++
++// CRC-32 and size of the map file the game loaded, as the game's file search finds it
++static void MapFileCrc(unsigned *crc, int *bytes)
++{
++    unsigned char buf[16384];
++    int fil = kopen4load(MapPath(), 0), n;
++    *crc = 0;
++    *bytes = -1;
++    if (fil < 0) return;
++    *bytes = 0;
++    crc32init(crc);
++    while ((n = kread(fil, buf, sizeof(buf))) > 0)
++    {
++        crc32block(crc, buf, n);
++        *bytes += n;
++    }
++    crc32finish(crc);
++    kclose(fil);
++}
++
++static void DoInfo(const char *name)
++{
++    FILE *f = OpenOut(name, ".info", "w");
++    int p, i, minx = 0x7fffffff, miny = 0x7fffffff, maxx = -0x7fffffff, maxy = -0x7fffffff;
++    unsigned crc;
++    int bytes;
++    for (i = 0; i < numwalls; i++)
++    {
++        if (wall[i].x < minx) minx = wall[i].x;
++        if (wall[i].x > maxx) maxx = wall[i].x;
++        if (wall[i].y < miny) miny = wall[i].y;
++        if (wall[i].y > maxy) maxy = wall[i].y;
++    }
++    fprintf(f, "gametype %d\nplutopak %d\nvolumeone %d\nbyteversion %d\n", gametype, PLUTOPAK ? 1 : 0, VOLUMEONE ? 1 : 0, BYTEVERSION);
++    fprintf(f, "volume %d\nlevel %d\nmapfile %s\n", gVolume + 1, gLevel + 1, MapPath());
++    MapFileCrc(&crc, &bytes);
++    fprintf(f, "mapcrc %u\nmapbytes %d\n", crc, bytes);
++    fprintf(f, "tick %d\nclock_ticks %d\n", gTick, gClk);
++    fprintf(f, "numsectors %d\nnumwalls %d\nlive_sprites %d\nlive_peak %d\ntop_live_index %d\ntop_live_index_peak %d\n",
++        numsectors, numwalls, CountLive(), gLivePeak, TopLive(), gTopPeak);
++    fprintf(f, "free_head %d\n", headspritestat[MAXSTATUS]);
++    fprintf(f, "bounds %d %d %d %d\n", minx, miny, maxx, maxy);
++    fprintf(f, "skill %d\nplayers %d\ncoop %d\nmonsters_off %d\nrespawn_monsters %d\nrespawn_items %d\nrespawn_inventory %d\n",
++        ud.player_skill, NumPlayers(), ud.coop, ud.monsters_off, ud.respawn_monsters, ud.respawn_items, ud.respawn_inventory);
++    fprintf(f, "marker %d\nffire %d\ngod %d\nplayer_sprites %d\n", ud.marker, ud.ffire, ud.god, numplayersprites);
++    fprintf(f, "spritepool %d\nmaxsprites %d\nmaxsectors %d\nmaxwalls %d\nmaxtiles %d\n", oracle_spritepool, MAXSPRITES, MAXSECTORS, MAXWALLS, MAXTILES);
++    fprintf(f, "randomseed %d\nkrand_calls %u\nglobal_random %d\ntotalclock %d\nlockclock %d\n", randomseed,
++        (unsigned)(oracle_krandcount - gKrand0), global_random, (int)totalclock, lockclock);
++    fprintf(f, "level_exits_ignored %d\nfirst_exit_tick %d\nrestarts %d\nfirst_restart_tick %d\n", gExits, gFirstExit, gRestarts, gFirstRestart);
++    for (p = 0; p < NumPlayers(); p++)
++    {
++        const struct player_struct *pl = &ps[p];
++        fprintf(f, "player %d pos %d %d %d ang %d sect %d sprite %d health %d dead %d frags %d kills %d weapon %d\n", p,
++            pl->posx, pl->posy, pl->posz, pl->ang, pl->cursectnum, pl->i,
++            pl->i >= 0 ? sprite[pl->i].extra : -1, pl->dead_flag ? 1 : 0, pl->frag, pl->actors_killed, pl->curr_weapon);
++    }
++    fclose(f);
++}
++
++// ---------------------------------------------------------------- simulation
++
++static void PinClock(void)
++{
++    totalclock = gClk * TICSPERFRAME;
++    ototalclock = totalclock;
++}
++
++static void StartMap(int vol, int lev)
++{
++    int p, np = gPlayersSel;
++
++    if (vol < 1 || vol > 4 || lev < 1 || lev > 11) OFAIL("map %d %d", vol, lev);
++    if (!level_file_names[(vol - 1) * 11 + (lev - 1)][0]) OFAIL("map %d %d: no such level in this game", vol, lev);
++    gVolume = vol - 1;
++    gLevel = lev - 1;
++
++    // the options of a fresh start: single player as the command line leaves
++    // them, local multiplayer as the game's fake multiplayer (-q) does
++    ud.multimode = np;
++    ud.m_recstat = ud.recstat = 0;
++    ud.warp_on = 0;
++    ud.god = gGodSel;
++    ud.cashman = 0;
++    ud.fta_on = 0;          // no messages: a save would otherwise put a quote into the player record
++    ud.auto_run = 0;
++    ud.lockout = 0;
++    ud.pause_on = 0;
++    ud.last_level = -1;
++    ud.from_bonus = 0;
++    boardfilename[0] = 0;
++    lastsavedpos = -1;
++    if (np > 1)
++    {
++        ud.m_coop = gCoopSel;
++        ud.m_monsters_off = gNetSel[0];
++        ud.m_respawn_monsters = gNetSel[1];
++        ud.m_respawn_items = gNetSel[2];
++        ud.m_respawn_inventory = gNetSel[3];
++        ud.m_marker = gNetSel[4];
++        ud.m_ffire = gNetSel[5];
++        ud.m_player_skill = gSkillSel >= 0 ? gSkillSel : 0;
++    }
++    else
++    {
++        ud.m_coop = 0;
++        ud.m_monsters_off = 0;
++        ud.m_respawn_monsters = ud.m_respawn_items = ud.m_respawn_inventory = 0;
++        ud.m_marker = 1;
++        ud.m_ffire = 1;
++        ud.m_player_skill = gSkillSel >= 0 ? gSkillSel : 2;
++    }
++    ud.m_volume_number = gVolume;
++    ud.m_level_number = gLevel;
++    for (p = 0; p < MAXPLAYERS; p++)
++    {
++        ps[p].aim_mode = 0;
++        ps[p].auto_aim = 1;
++        ps[p].weaponswitch = 3;
++        if (p) memcpy(ud.wchoice[p], ud.wchoice[0], sizeof(ud.wchoice[0]));
++    }
++
++    // the C library generator feeds sound choices, the drawn weapon's jitter and
++    // the computer players; seeded so those calls are repeatable as well
++    srand(1);
++    // the start of episode 4 plays three cut scenes (newgame's only use of the
++    // parental lock); they wait on the clock and change nothing else
++    ud.lockout = 1;
++    newgame(gVolume, gLevel, ud.m_player_skill);
++    ud.lockout = 0;
++    if (enterlevel(MODE_GAME)) OFAIL("map %d %d: the game could not enter the level", vol, lev);
++    ready2send = 0;  // input comes from the job, never from getinput()
++    if (numplayersprites < np) OFAIL("map %d %d: %d player starts for %d players", vol, lev, numplayersprites, np);
++    for (p = 0; p < MAX_OPLAYERS; p++)
++    {
++        gIn[p].pos = 0;
++        memset(&gAuto[p], 0, sizeof(gAuto[p]));
++    }
++    gAutoMask = 0;
++    gTick = 0;
++    gClk = 0;
++    gKrand0 = oracle_krandcount;
++    gExits = gRestarts = 0;
++    gFirstExit = gFirstRestart = -1;
++    gLivePeak = 0;
++    gTopPeak = -1;
++    SampleLive();
++    PinClock();
++    gMapLoaded = 1;
++}
++
++static void DoTick(void)
++{
++    int p, vn = ud.volume_number, ln = ud.level_number, mvn = ud.m_volume_number, mln = ud.m_level_number, fb = ud.from_bonus;
++    unsigned char gm;
++    for (p = 0; p < NumPlayers(); p++)
++    {
++        input pk = MakePacket(p);
++        inputfifo[movefifoend[p] & (MOVEFIFOSIZ - 1)][p] = pk;
++        movefifoend[p]++;
++        gApplied[p] = pk;
++        RecPut(p, &pk);
++    }
++    PinClock();
++    {
++        int const before = movefifoplc;
++        if (domovethings()) OFAIL("tick %d: the game loaded a multiplayer save", gTick);
++        if (movefifoplc != before + 1) OFAIL("tick %d: the game did not consume its input", gTick);
++    }
++    gTick++;
++    gClk++;
++    PinClock();
++    gm = ps[myconnectindex].gm;
++    if (gm & MODE_EOL)
++    {
++        // a level exit is counted and ignored: the run stays on its map
++        gExits++;
++        if (gFirstExit < 0) gFirstExit = gTick;
++        for (p = 0; p < NumPlayers(); p++) ps[p].gm = MODE_GAME;
++        ud.volume_number = vn; ud.level_number = ln;
++        ud.m_volume_number = mvn; ud.m_level_number = mln;
++        ud.from_bonus = fb;
++    }
++    else if (gm & MODE_RESTART)
++    {
++        // a dead single player's restart: carried out as the game's main loop
++        // does (`restart 1`), or counted and ignored (the player stays dead)
++        gRestarts++;
++        if (gFirstRestart < 0) gFirstRestart = gTick;
++        if (gRestartSel)
++        {
++            ready2send = 0;
++            if (enterlevel(ps[myconnectindex].gm)) OFAIL("tick %d: the game could not restart the level", gTick);
++            ready2send = 0;
++            gClk = 0;
++            PinClock();
++        }
++        else ps[myconnectindex].gm = MODE_GAME;
++    }
++    else if (gm != MODE_GAME) OFAIL("tick %d: game mode %d", gTick, gm);
++    if (gTrace || gHashes) TraceRecord();
++    else SampleLive();
++}
++
++// ---------------------------------------------------------------- job
++
++static char *Tok(char **s)
++{
++    char *t;
++    while (**s == ' ' || **s == '\t') (*s)++;
++    if (!**s || **s == '\n' || **s == '\r') return NULL;
++    t = *s;
++    while (**s && **s != ' ' && **s != '\t' && **s != '\n' && **s != '\r') (*s)++;
++    if (**s) { **s = 0; (*s)++; }
++    return t;
++}
++
++static int NeedInt(char **s, const char *cmd)
++{
++    char *t = Tok(s), *e;
++    long v;
++    if (!t) OFAIL("%s: missing number", cmd);
++    v = strtol(t, &e, 10);
++    if (*e) OFAIL("%s: bad number %s", cmd, t);
++    return (int)v;
++}
++
++static const char *NeedStr(char **s, const char *cmd)
++{
++    const char *t = Tok(s);
++    if (!t) OFAIL("%s: missing argument", cmd);
++    return t;
++}
++
++static void NeedMap(const char *cmd) { if (!gMapLoaded) OFAIL("%s before map", cmd); }
++static void NoMap(const char *cmd) { if (gMapLoaded) OFAIL("%s after map", cmd); }
++
++// A failed game assertion or fatal error ends the process with exit() from
++// inside the game; leave a marker so the driver does not take the job as done.
++static void OracleAtExit(void)
++{
++    FILE *f = OpenOut("ABORTED", ".txt", "w");
++    fprintf(f, "process exited inside the game at tick %d\n", gTick);
++    fclose(f);
++    TraceClose();
++    RecClose();
++}
++
++int OracleActive(void)
++{
++    gJobPath = getenv("B64_ORACLE_JOB");
++    return gJobPath && *gJobPath;
++}
++
++void OracleMain(void)
++{
++    FILE *f = fopen(gJobPath, "r");
++    char line[1024];
++    int lineno = 0;
++    if (!f) OFAIL("cannot read job %s", gJobPath);
++    g_oracleHeadless = 1;
++    oracle_spritepool = 4096;  // the original game's MAXSPRITES; job option spritepool
++    atexit(OracleAtExit);
++    while (fgets(line, sizeof(line), f))
++    {
++        char *s = line;
++        const char *cmd = Tok(&s);
++        lineno++;
++        if (!cmd || cmd[0] == '#') continue;
++        if (!strcmp(cmd, "out"))
++        {
++            snprintf(gOutDir, sizeof(gOutDir), "%s", NeedStr(&s, cmd));
++        }
++        else if (!strcmp(cmd, "skill"))
++        {
++            NoMap(cmd);
++            gSkillSel = NeedInt(&s, cmd);
++            if (gSkillSel < 0 || gSkillSel > 4) OFAIL("skill %d", gSkillSel);
++        }
++        else if (!strcmp(cmd, "spritepool"))
++        {
++            NoMap(cmd);
++            oracle_spritepool = NeedInt(&s, cmd);
++            if (oracle_spritepool < 64 || oracle_spritepool > MAXSPRITES) OFAIL("spritepool %d", oracle_spritepool);
++        }
++        else if (!strcmp(cmd, "players"))
++        {
++            NoMap(cmd);
++            gPlayersSel = NeedInt(&s, cmd);
++            gCoopSel = NeedInt(&s, cmd);
++            if (gPlayersSel < 1 || gPlayersSel > MAX_OPLAYERS) OFAIL("players %d", gPlayersSel);
++            if (gCoopSel < 0 || gCoopSel > 2) OFAIL("players: mode %d", gCoopSel);
++        }
++        else if (!strcmp(cmd, "netopts"))
++        {
++            int i;
++            NoMap(cmd);
++            for (i = 0; i < 6; i++) gNetSel[i] = NeedInt(&s, cmd);
++        }
++        else if (!strcmp(cmd, "god"))
++        {
++            gGodSel = NeedInt(&s, cmd) != 0;
++            if (gMapLoaded) ud.god = gGodSel;
++        }
++        else if (!strcmp(cmd, "restart"))
++        {
++            gRestartSel = NeedInt(&s, cmd) != 0;
++        }
++        else if (!strcmp(cmd, "map"))
++        {
++            int v = NeedInt(&s, cmd);
++            StartMap(v, NeedInt(&s, cmd));
++        }
++        else if (!strcmp(cmd, "input") || !strcmp(cmd, "packets"))
++        {
++            NeedMap(cmd);
++            LoadScript(0, NeedStr(&s, cmd), cmd[0] == 'p');
++        }
++        else if (!strcmp(cmd, "inputp") || !strcmp(cmd, "packetsp"))
++        {
++            int p;
++            NeedMap(cmd);
++            p = NeedInt(&s, cmd);
++            if (p < 0 || p >= NumPlayers()) OFAIL("%s: player %d", cmd, p);
++            LoadScript(p, NeedStr(&s, cmd), cmd[0] == 'p');
++        }
++        else if (!strcmp(cmd, "autopilot"))
++        {
++            int p, mask, seed;
++            NeedMap(cmd);
++            mask = NeedInt(&s, cmd);
++            seed = NeedInt(&s, cmd);
++            gAutoMask = (unsigned)mask & ((1u << NumPlayers()) - 1);
++            for (p = 0; p < MAX_OPLAYERS; p++)
++            {
++                memset(&gAuto[p], 0, sizeof(gAuto[p]));
++                gAuto[p].r = (uint32_t)seed * 2654435761u + (uint32_t)p * 40503u + 1u;
++            }
++        }
++        else if (!strcmp(cmd, "record"))
++        {
++            NeedMap(cmd);
++            RecOpen(NeedStr(&s, cmd));
++        }
++        else if (!strcmp(cmd, "endrecord"))
++        {
++            RecClose();
++        }
++        else if (!strcmp(cmd, "run"))
++        {
++            int n, i;
++            NeedMap(cmd);
++            n = NeedInt(&s, cmd);
++            for (i = 0; i < n; i++) DoTick();
++        }
++        else if (!strcmp(cmd, "trace") || !strcmp(cmd, "hashes"))
++        {
++            NeedMap(cmd);
++            TraceOpen(NeedStr(&s, cmd), cmd[0] == 't');
++        }
++        else if (!strcmp(cmd, "endtrace") || !strcmp(cmd, "endhashes"))
++        {
++            TraceClose();
++        }
++        else if (!strcmp(cmd, "snapshot"))
++        {
++            NeedMap(cmd);
++            DoSnapshot(NeedStr(&s, cmd));
++        }
++        else if (!strcmp(cmd, "info"))
++        {
++            NeedMap(cmd);
++            DoInfo(NeedStr(&s, cmd));
++        }
++        else
++            OFAIL("job line %d: unknown command %s", lineno, cmd);
++    }
++    fclose(f);
++    TraceClose();
++    RecClose();
++    fflush(NULL);
++    _Exit(0);
++}
+--- a/src/game.c
++++ b/src/game.c
+@@ -7993,6 +7993,13 @@
+ 
+     //ESCESCAPE;
+ 
++    {   // build64 oracle: runs the job instead of the front end, never returns
++        extern int OracleActive(void);
++        extern void OracleMain(void);
++        if (OracleActive())
++            OracleMain();
++    }
++
+     FX_StopAllSounds();
+     clearsoundlocks();
+ 
+--- a/src/menues.c
++++ b/src/menues.c
+@@ -4004,12 +4004,14 @@
+     }
+ }
+ 
++extern int g_oracleHeadless;  // build64 oracle (jfbuild sdlayer2.c)
++
+ void palto(unsigned char r, unsigned char g, unsigned char b,int e)
+ {
+     int tc;
+ 
+     setpalettefade(r,g,b,e&127);
+-    if ((e&128) == 0) {
++    if ((e&128) == 0 && !g_oracleHeadless) {  // build64 oracle: no wait on the frozen clock
+         nextpage();
+         for (tc = totalclock; totalclock < tc + 4; handleevents(), getpackets() );
+     }
+--- a/Makefile
++++ b/Makefile
+@@ -90,7 +90,8 @@
+ 	$(SRC)/osdfuncs.$o \
+ 	$(SRC)/osdcmds.$o \
+ 	$(SRC)/grpscan.$o \
+-	$(SRC)/sounds.$o
++	$(SRC)/sounds.$o \
++	$(SRC)/oracle.$o
+ 
+ GAMEOBJS+= \
+ 	$(MACTROOT)/util_lib.$o \
+--- a/jfbuild/src/sdlayer2.c
++++ b/jfbuild/src/sdlayer2.c
+@@ -632,11 +632,13 @@
+ //
+ // sampletimer() -- update totalclock
+ //
++int g_oracleHeadless;  // build64 oracle: totalclock is set by the caller, frames are not presented
++
+ void sampletimer(void)
+ {
+ 	int n;
+ 
+-	if (!timerfreq) return;
++	if (!timerfreq || g_oracleHeadless) return;
+ 
+ 	n = (int)(SDL_GetPerformanceCounter() * timerticspersec / timerfreq) - timerlastsample;
+ 	if (n>0) {
+@@ -1063,6 +1065,7 @@
+ //
+ void showframe(void)
+ {
++	if (g_oracleHeadless) return;  // build64 oracle: the frame stays in the software buffer
+ #if USE_OPENGL
+ 	if (!glunavailable) {
+ 		if (bpp == 8) {
+@@ -1256,6 +1259,8 @@
+ // handleevents() -- process the SDL message queue
+ //   returns !0 if there was an important event worth checking (like quitting)
+ //
++void (*oracle_eventhook)(void);  // build64 oracle: called first in every handleevents when set
++
+ int handleevents(void)
+ {
+ 	int code, rv=0, j, control;
+@@ -1263,6 +1268,8 @@
+ 	static int firstcall = 1;
+ 	int eattextinput = 0;
+ 
++	if (oracle_eventhook) oracle_eventhook();
++
+ 	while (SDL_PollEvent(&ev)) {
+ 		switch (ev.type) {
+ 			case SDL_TEXTINPUT:
+--- a/jfbuild/src/engine.c
++++ b/jfbuild/src/engine.c
+@@ -5569,6 +5569,8 @@
+ //
+ // initspritelists
+ //
++int oracle_spritepool = MAXSPRITES;  // build64 oracle: sprite slots handed out (the sprite pool)
++
+ void initspritelists(void)
+ {
+ 	int i;
+@@ -5597,18 +5599,29 @@
+ 	}
+ 	prevspritestat[0] = -1;
+ 	nextspritestat[MAXSPRITES-1] = -1;
++	if (oracle_spritepool < MAXSPRITES)  // build64 oracle: slots at and above the pool stay out of both free lists
++	{
++		nextspritesect[oracle_spritepool-1] = -1;
++		nextspritestat[oracle_spritepool-1] = -1;
++		for (i=oracle_spritepool;i<MAXSPRITES;i++)
++			prevspritesect[i] = nextspritesect[i] = prevspritestat[i] = nextspritestat[i] = -1;
++	}
+ }
+ 
+ 
+ //
+ // drawrooms
+ //
++void (*oracle_drawhook)(void);  // build64 oracle: called at the start of every drawrooms when set
++
+ void drawrooms(int daposx, int daposy, int daposz,
+ 		 short daang, int dahoriz, short dacursectnum)
+ {
+ 	int i, j, z, cz, fz, closest;
+ 	short *shortptr1, *shortptr2;
+ 
++	if (oracle_drawhook) oracle_drawhook();
++
+ #if defined(DEBUGGINGAIDS)
+ 	if (numscans > MAXWALLSB) debugprintf("damage report: numscans %d exceeded %d\n", numscans, MAXWALLSB);
+ 	if (numbunches > MAXWALLSB) debugprintf("damage report: numbunches %d exceeded %d\n", numbunches, MAXWALLSB);
+@@ -9690,8 +9703,11 @@
+ //
+ // krand
+ //
++int oracle_krandcount;  // build64 oracle: krand() calls
++
+ int krand(void)
+ {
++	oracle_krandcount++;
+ 	randomseed = (randomseed*27584621)+1;
+ 	return(((unsigned int)randomseed)>>16);
+ }

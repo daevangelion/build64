@@ -603,20 +603,26 @@ ExternalSoundMod(VOID)
 #endif
 
 // b64: music is the cart's CD tracks (sw-audio.md 6, eng_snd_music_play):
-// restart or keep, loop or once. The PC's other paths (OGG and MIDI files,
-// a song file played as a voice when no CD track plays) are not on the cart,
-// whose music directory holds every track the game names; song_file_name is
-// not read. The shareware plays no CD track (the original's CD path is
-// !SW_SHAREWARE; its MIDI songs are not on the cart, src-sw-shareware.md 2):
-// no music.
+// restart or keep, loop or once. Without the track (a cart with no CD
+// tracks, the shareware: the original's CD path is !SW_SHAREWARE) the song
+// file the game names is the cart's song (eng_snd_song: the original's
+// MIDI path; -1 when the cart has no such song, as a file it could not
+// load). The PC's OGG tracks and song files played as voices are not on
+// the cart.
 BOOL
 PlaySong(char *song_file_name, int cdaudio_track, BOOL loop, BOOL restart)
 {
-    (void)song_file_name;
-    if (!gs.MusicOn || DemoMode || cdaudio_track <= 0 || SW_SHAREWARE)
+    uint32_t flags = (loop ? ENG_SND_MUSIC_LOOP : 0) | (restart ? ENG_SND_MUSIC_RESTART : 0);
+
+    if (!gs.MusicOn || DemoMode)
         return FALSE;
-    eng_snd_music_play(cdaudio_track, (loop ? ENG_SND_MUSIC_LOOP : 0) | (restart ? ENG_SND_MUSIC_RESTART : 0));
-    return(eng_snd_music_playing() == cdaudio_track);
+    if (cdaudio_track > 0 && !SW_SHAREWARE && eng_snd_music_tracks() > 0)
+        {
+        eng_snd_music_play(cdaudio_track, flags);
+        if (eng_snd_music_playing() == cdaudio_track)
+            return TRUE;
+        }
+    return(song_file_name && song_file_name[0] && eng_snd_song(song_file_name, flags) == 0);
 }
 
 VOID
@@ -1995,7 +2001,10 @@ SwSoundLoaded(void)
 
 // Before a game tick: the pending start's song (level slot 0, a map outside
 // the table: one of slots 4-13's tracks, drawn from the sound layer's
-// generator, as the original's draw had no effect) and ambient sounds.
+// generator, as the original's draw had no effect; the level's song file,
+// LevelSong, without the track: InitRunLevel's) and ambient sounds.
+extern char LevelSong[16];
+
 void
 SwSoundTick(void)
     {
@@ -2005,7 +2014,7 @@ SwSoundTick(void)
         return;
     SndPending = SND_PENDING_NONE;
     if (start || Level != 0 || !eng_snd_music_playing())
-        PlaySong(NULL, Level == 0 ? RedBookSong[4 + SndRandomRange(10)] : RedBookSong[Level], TRUE, start);
+        PlaySong(LevelSong, Level == 0 ? RedBookSong[4 + SndRandomRange(10)] : RedBookSong[Level], TRUE, start);
     if (gs.Ambient)
         StartAmbientSound();
     }

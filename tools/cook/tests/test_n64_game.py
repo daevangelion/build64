@@ -37,6 +37,15 @@ class ResourceTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 n64_game.section(n64_game.COSINE, bad)
 
+    def test_con(self):
+        # Duke Nukem 3D's compiled scripts: type 11, section 43 (duke-cook.md 4), the image unchanged.
+        image = bytes(range(7))
+        data = n64_game.section(n64_game.CON, {0: image})
+        self.assertEqual((n64_game.ID_BASE + n64_game.CON, n64_game.NAMES[n64_game.CON]), (43, "CON"))
+        self.assertEqual(struct.unpack_from(">4sIIIiII", data), (b"B64G", 1, 11, 1, 0, 28, 7))
+        self.assertEqual(data[28:35], image)
+        self.assertEqual(len(data), 36)
+
     def test_qav_sim(self):
         frames = [bytes(range(k, k + 204)) for k in range(3)]
         qav = b"QAV\x1a" + bytes(32) + b"".join(frames)

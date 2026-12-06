@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: MIT
 # The settings swap (engine/ui/ui.c, docs/design/codefit.md) on the
-# PP/CP cart's largest match closure: MULTIPLAYER, co-op of the first co-op
+# PP/CP cart's largest match closure: MULTIPLAYER, SPLIT SCREEN, co-op of the first co-op
 # episode's MAP 5 (E6M5: 27 frames kept), 4 pads; walked, paused (front
-# only: 31 of 32 frames), OPTIONS (SAVE and LOAD are passed over in a
-# match), SCREEN EDGE right 2, B back: the record written in front's frames
-# (`ui: settings swap`), pads ignored until front is back; then resumed
-# (START at 410) and paused again (440). Its power-on scene
+# only: 31 of 32 frames), SETTINGS (SAVE and LOAD are passed over in a
+# match), VIDEO, up to SCREEN EDGE X, right 2, B back: the record written in front's frames
+# (`ui: settings swap`), pads ignored until front is back; B to the pause menu
+# (410), then resumed (START at 440) and paused again (470). Its power-on scene
 # mp-settings-swap-boot reads the record back (test/run/settings-swap.sh).
 # B64_GAME=blood, a pp-cp pack (--game --ui); a fresh B64_SAVE_FILE.
 scene mp-settings-swap
 start boot
 map e1m1
-ticks 470
+ticks 500
 seed 0
 game blood front
 pads 15
@@ -22,7 +22,7 @@ at 28 pad 0x0400 0 0
 at 30 pad 0x0000 0 0
 at 36 pad 0x0400 0 0
 at 38 pad 0x0000 0 0
-at 44 pad 0x0400 0 0
+at 44 pad 0x8000 0 0
 at 46 pad 0x0000 0 0
 at 52 pad 0x8000 0 0
 at 54 pad 0x0000 0 0
@@ -60,25 +60,23 @@ at 290 pad 0x0400 0 0
 at 292 pad 0x0000 0 0
 at 298 pad 0x8000 0 0
 at 300 pad 0x0000 0 0
-at 306 pad 0x0400 0 0
+at 306 pad 0x8000 0 0
 at 308 pad 0x0000 0 0
-at 314 pad 0x0400 0 0
+at 314 pad 0x0800 0 0
 at 316 pad 0x0000 0 0
-at 322 pad 0x0400 0 0
+at 322 pad 0x0800 0 0
 at 324 pad 0x0000 0 0
-at 330 pad 0x0400 0 0
+at 330 pad 0x0800 0 0
 at 332 pad 0x0000 0 0
-at 338 pad 0x0400 0 0
-at 340 pad 0x0000 0 0
-at 346 pad 0x0400 0 0
-at 348 pad 0x0000 0 0
 at 354 pad 0x0100 0 0
 at 356 pad 0x0000 0 0
 at 362 pad 0x0100 0 0
 at 364 pad 0x0000 0 0
 at 370 pad 0x4000 0 0
 at 372 pad 0x0000 0 0
-at 410 pad 0x1000 0 0
+at 410 pad 0x4000 0 0
 at 412 pad 0x0000 0 0
 at 440 pad 0x1000 0 0
 at 442 pad 0x0000 0 0
+at 470 pad 0x1000 0 0
+at 472 pad 0x0000 0 0

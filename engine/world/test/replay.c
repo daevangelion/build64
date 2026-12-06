@@ -665,22 +665,25 @@ static void reset_counts(void)
  for (f = probes; f->name; ++f) f->calls = f->exact = f->shown = 0;
 }
 
-/* Shadow Warrior's probe sets (docs/specs/sw-sim.md 3.1) in the SW variant,
+/* Shadow Warrior's probe sets (docs/specs/sw-sim.md 3.1) in the 3D Realms variant,
  * head lists, with no domain fault. With `negative`, each rule the probes
  * decide, taken away in turn, must be noticed: Blood's clipmove and
- * neartag, setspritez without z, the tail list discipline. (No live
+ * neartag, setspritez without z, the tail list discipline, build-math.md's
+ * krand (the probes' krand records are the 3D Realms engine's generator,
+ * duke-sim.md 3.1, which Duke calls; Shadow Warrior never does). (No live
  * sprite of the probe snapshots has alignment 48, and no record reaches
  * 512 sectors or 1,024 clip lines: world-unit covers those rules.) */
 static int replay_sw(const char *fixtures, const char *only_map, int negative, int argc, char **argv, int first)
 {
  static const struct { const char *title, *functions[3]; uint32_t off; int discipline, ignore_z; } controls[] = {
-  { "clipmove's unsigned codes (3.4 a)", { "clipmove", NULL, NULL }, WORLD_SW_CLIPCODE, BUILD_LISTS_HEAD, 0 },
-  { "clipmove keeping the sector on its reversal exit (3.4 b)", { "clipmove", NULL, NULL }, WORLD_SW_CLIPSECTOR, BUILD_LISTS_HEAD, 0 },
-  { "Blood's neartag (3.5)", { "neartag", NULL, NULL }, WORLD_SW_NEARTAG, BUILD_LISTS_HEAD, 0 },
+  { "clipmove's unsigned codes (3.4 a)", { "clipmove", NULL, NULL }, WORLD_3DR_CLIPCODE, BUILD_LISTS_HEAD, 0 },
+  { "clipmove keeping the sector on its reversal exit (3.4 b)", { "clipmove", NULL, NULL }, WORLD_3DR_CLIPSECTOR, BUILD_LISTS_HEAD, 0 },
+  { "Blood's neartag (3.5)", { "neartag", NULL, NULL }, WORLD_3DR_NEARTAG, BUILD_LISTS_HEAD, 0 },
   { "setspritez searching without z (3.2)", { "setspritez", NULL, NULL }, 0, BUILD_LISTS_HEAD, 1 },
   /* (Tail operations on the head-built lists exhaust the free list: the
    * full-pool rule is off for this control.) */
-  { "the tail list discipline (3.3)", { "spritelists", NULL, NULL }, WORLD_SW_POOLFULL, BUILD_LISTS_TAIL, 0 },
+  { "the tail list discipline (3.3)", { "spritelists", NULL, NULL }, WORLD_3DR_POOLFULL, BUILD_LISTS_TAIL, 0 },
+  { "build-math.md's krand (duke-sim.md 3.1)", { "krand", NULL, NULL }, WORLD_3DR_KRAND, BUILD_LISTS_HEAD, 0 },
  };
  long calls = 0, exact = 0;
  uint32_t faults;
@@ -689,22 +692,12 @@ static int replay_sw(const char *fixtures, const char *only_map, int negative, i
  tw_snap_sw = 1;
  if (tw_tables_generate()) { fprintf(stderr, "generated math tables fail their CRC values\n"); return 2; }
  if (!negative) {
-  /* krand is not the oracle engine's and the simulation never calls it
-   * (sw-sim.md 1.3): left out unless named. */
-  char *all[sizeof probes / sizeof probes[0]];
-  int n = 0;
-  function_t *f;
-  if (first >= argc) {
-   for (f = probes; f->name; ++f) if (strcmp(f->name, "krand")) all[n++] = (char *)f->name;
-   all[n] = NULL; argc = n; argv = all; first = 0;
-   printf("krand: not replayed (the oracle engine's differs; the simulation never calls it, sw-sim.md 1.3)\n");
-  }
-  tw_variant = BUILD_VARIANT_SW; tw_discipline = BUILD_LISTS_HEAD;
+  tw_variant = BUILD_VARIANT_3DR; tw_discipline = BUILD_LISTS_HEAD;
   faults = build_domain_faults();
   if (replay_snaps(fixtures, only_map, 0, argc, argv, first)) return 2;
-  failed |= report("fixtures/sw/sim (SW variant, head lists)", probes, &calls, &exact);
+  failed |= report("fixtures/sw/sim (3D Realms variant, head lists)", probes, &calls, &exact);
   faults = build_domain_faults() - faults;
-  printf("domain faults counted in the SW variant: %lu\n", (unsigned long)faults);
+  printf("domain faults counted in the 3D Realms variant: %lu\n", (unsigned long)faults);
   printf("\nall sets: %ld calls, %ld exact, %ld different\n", calls, exact, calls - exact);
   printf("clip lines: peak %lu in one clipmove call (18 bytes each)\n", (unsigned long)build_clipline_peak());
   return failed || faults;
@@ -715,7 +708,7 @@ static int replay_sw(const char *fixtures, const char *only_map, int negative, i
   long differ;
   while (n < 3 && controls[c].functions[n]) { names[n] = (char *)controls[c].functions[n]; ++n; }
   names[n] = NULL;
-  tw_variant = BUILD_VARIANT_SW; tw_sw_off = controls[c].off; tw_discipline = controls[c].discipline; sw_ignore_z = controls[c].ignore_z;
+  tw_variant = BUILD_VARIANT_3DR; tw_3dr_off = controls[c].off; tw_discipline = controls[c].discipline; sw_ignore_z = controls[c].ignore_z;
   reset_counts(); calls = exact = 0; verbose = 0;
   if (replay_snaps(fixtures, only_map, 0, n, names, 0)) return 2;
   { function_t *f; for (f = probes; f->name; ++f) { calls += f->calls; exact += f->exact; } }

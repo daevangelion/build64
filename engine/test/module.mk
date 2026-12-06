@@ -28,28 +28,41 @@ COMMON += $(if $(B64_TEST_RATE),-DB64_TEST_RATE=$(B64_TEST_RATE)u)
 # half-blend check (testgame.c game_draw_2d).
 COMMON += $(if $(B64_TEST_XHAIR),-DB64_TEST_XHAIR=1)
 endif
+# B64_GAME=duke before game/duke exists (no game/duke/module.mk): the
+# engine's stand-in, Duke Nukem 3D's declaration only (engine/test/dukestub.c),
+# so the engine links and boots with Duke's rate, pad table and packet. It
+# drops out by itself once the game tree lands.
+ifeq ($(B64_GAME)$(wildcard game/duke/module.mk),duke)
+B64_SOURCES += engine/test/dukestub.c
+endif
 # The build's pool table (include/b64/mem.h B64_POOLS_DEF; the size gate
 # reads B64_POOLS, test/run/scene.py picks it by B64_GAME): Shadow Warrior's
 # own rows (docs/specs/sw-sim.md 6.2), the Expansion Pak's, with the stock
-# 4 MiB table the boot takes without a Pak (B64_POOLS_STOCK_DEF); every
-# other game Blood's include/b64/pools.def. A build directory keeps one
-# game's objects.
+# 4 MiB table the boot takes without a Pak (B64_POOLS_STOCK_DEF); Duke
+# Nukem 3D's stock 4 MiB table (docs/specs/duke-sim.md 5, duke-cook.md 10);
+# every other game Blood's include/b64/pools.def. A build directory keeps
+# one game's objects.
 ifeq ($(B64_GAME),sw)
 COMMON += -DB64_POOLS_DEF='"b64/pools-sw.def"' -DB64_POOLS_STOCK_DEF='"b64/pools-sw-stock.def"'
 B64_POOLS_SRC := include/b64/pools-sw.def
 B64_POOLS_STOCK_SRC := include/b64/pools-sw-stock.def
 B64_POOLS := $(B64_POOLS_SRC)
+else ifeq ($(B64_GAME),duke)
+# (B64_POOLS_GAME: a game's own stock table, for engine/test/unit.c's checks)
+COMMON += -DB64_POOLS_DEF='"b64/pools-duke.def"' -DB64_POOLS_GAME=1
+B64_POOLS_SRC := include/b64/pools-duke.def
+B64_POOLS := $(B64_POOLS_SRC)
 else
 B64_POOLS_SRC := include/b64/pools.def
 endif
-# B64_SW: 1 when the build can run Shadow Warrior (B64_GAME=sw, the
-# synthetic test game, or no game: engine scenes and host harnesses); 0 in
-# another game's build (Blood), which compiles out the engine paths only
-# Shadow Warrior uses (its view of the frame, pad table, 40 Hz schedule,
+# B64_SW: 1 when the build can run a 3D Realms game (B64_GAME=sw or duke,
+# the synthetic test game, or no game: engine scenes and host harnesses); 0
+# in another game's build (Blood), which compiles out the engine paths only
+# those games use (their view of the frame, pad tables, 40 Hz schedule,
 # picanm save records, gotpic, blend levels, large skies, packet runs).
 # B64_TILE_VIEWS: the render-to-tile path (TV cameras, sw-view.md 5.4),
 # kept in the source but off in every build (no game uses it).
-B64_SW := $(if $(filter-out sw test,$(B64_GAME)),0,1)
+B64_SW := $(if $(filter-out sw duke test,$(B64_GAME)),0,1)
 B64_TILE_VIEWS ?= 0
 COMMON += -DB64_SW=$(B64_SW) -DB64_TILE_VIEWS=$(B64_TILE_VIEWS)
 B64_GENERATED_HEADERS += $(GEN)/game_select.h

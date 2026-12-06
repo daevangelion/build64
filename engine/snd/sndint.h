@@ -41,7 +41,9 @@ typedef struct {
  uint8_t valid,pending;
 } slot_t;
 typedef struct {
- slot_t slot[SLOTS];
+ /* The stream's SLOTS piece slots (in the arena; a stream on resident
+  * samples only, a MIDI voice, has none). */
+ slot_t *slot;
  const uint8_t *resident;
  uint32_t rom,bytes,samples,loop,piece_bytes,fpp,pieces,gen;
  /* The frame where the next piece begins: the mixer asks for a prefetch
@@ -137,4 +139,7 @@ static inline uint32_t be16(const uint8_t *p) { return (uint32_t)p[0]<<8 | p[1];
 static inline uint32_t be32(const uint8_t *p) { return b64_be32(p); }
 /* The state (resident, engine/snd/snd.c). */
 snd_state_t *snd_state(void);
+/* Mix output frames at..n-1 of an n-frame buffer from the stream (snd.c
+ * mix_stream): 0 the stream ended, 1 it plays on, 2 starved. */
+int snd_mix_stream(stream_t *s,uint32_t at,uint32_t n,int32_t gl,int32_t gr,b64_snd_job_t *job);
 #endif

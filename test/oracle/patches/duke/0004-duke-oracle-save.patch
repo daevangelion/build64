@@ -1,0 +1,236 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle exporters for JFDuke3D 55c5f9592d2a78e427a2bbdb13ce3c4c9ccf6f04
+(submodules: jfbuild:40a98be571e359a70fc60476899e4650e285dbca jfmact:731c0cc4aabd3cc0f510c9322825f1b61b2e47b3 jfaudiolib:68be97f6d33d7be2421a6bea437f21c60d70f8bb).
+On top of 0001-0003: the job commands `savegame` and `loadgame`
+(src/oracle_save.c): the game's own save and load (saveplayer, loadplayer)
+with the oracle's tick, krand count and clock state kept beside the file.
+Also the extension slots of src/oracle.c: a later patch adds only its own
+src/oracle_<x>.c (view2, audio, static, save2, ui), found with __has_include,
+included, dispatched (View2Command, AudioCommand, StaticCommand, Save2Command,
+UiCommand) and called after every tick (AudioAfterTick, StaticAfterTick).
+Applied in the vault by test/oracle/duke/build.sh (patch -p1), in name order.
+The added lines are build64's own work under GPL-2.0-only; the context lines
+are jfduke3d's (GPL-2.0, see its GPL.TXT) and JFBuild's (BUILDLIC.TXT).
+
+--- a/src/oracle.c
++++ b/src/oracle.c
+@@ -20,6 +20,29 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
++// Extension slots: a later patch adds only its own file (src/oracle_<x>.c);
++// the slot includes it, dispatches its commands and calls its after-tick
++// function. Names: View2Command (0010), AudioCommand and AudioAfterTick
++// (0020), StaticCommand and StaticAfterTick (0030), Save2Command (0040),
++// UiCommand (0060).
++#if __has_include("oracle_view2.c")
++#define ORACLE_HAVE_VIEW2 1
++#endif
++#if __has_include("oracle_audio.c")
++#define ORACLE_HAVE_AUDIO 1
++static void AudioAfterTick(void);
++#endif
++#if __has_include("oracle_static.c")
++#define ORACLE_HAVE_STATIC 1
++static void StaticAfterTick(void);
++#endif
++#if __has_include("oracle_save2.c")
++#define ORACLE_HAVE_SAVE2 1
++#endif
++#if __has_include("oracle_ui.c")
++#define ORACLE_HAVE_UI 1
++#endif
++
+ // engine hooks (jfbuild part of this patch)
+ extern int g_oracleHeadless;    // sdlayer2.c: totalclock frozen, frames not presented, no fades waited for
+ extern int oracle_spritepool;   // engine.c: initspritelists chains this many slots
+@@ -972,6 +995,12 @@
+     else if (gm != MODE_GAME) OFAIL("tick %d: game mode %d", gTick, gm);
+     if (gTrace || gHashes) TraceRecord();
+     else SampleLive();
++#ifdef ORACLE_HAVE_AUDIO
++    AudioAfterTick();
++#endif
++#ifdef ORACLE_HAVE_STATIC
++    StaticAfterTick();
++#endif
+ }
+ 
+ // ---------------------------------------------------------------- job
+@@ -1009,6 +1038,22 @@
+ 
+ #include "oracle_probe.c"
+ #include "oracle_view.c"
++#include "oracle_save.c"
++#ifdef ORACLE_HAVE_VIEW2
++#include "oracle_view2.c"
++#endif
++#ifdef ORACLE_HAVE_AUDIO
++#include "oracle_audio.c"
++#endif
++#ifdef ORACLE_HAVE_STATIC
++#include "oracle_static.c"
++#endif
++#ifdef ORACLE_HAVE_SAVE2
++#include "oracle_save2.c"
++#endif
++#ifdef ORACLE_HAVE_UI
++#include "oracle_ui.c"
++#endif
+ 
+ // A failed game assertion or fatal error ends the process with exit() from
+ // inside the game; leave a marker so the driver does not take the job as done.
+@@ -1151,6 +1196,28 @@
+             ;
+         else if (ViewCommand(cmd, &s))
+             ;
++        else if (SaveCommand(cmd, &s))
++            ;
++#ifdef ORACLE_HAVE_VIEW2
++        else if (View2Command(cmd, &s))
++            ;
++#endif
++#ifdef ORACLE_HAVE_AUDIO
++        else if (AudioCommand(cmd, &s))
++            ;
++#endif
++#ifdef ORACLE_HAVE_STATIC
++        else if (StaticCommand(cmd, &s))
++            ;
++#endif
++#ifdef ORACLE_HAVE_SAVE2
++        else if (Save2Command(cmd, &s))
++            ;
++#endif
++#ifdef ORACLE_HAVE_UI
++        else if (UiCommand(cmd, &s))
++            ;
++#endif
+         else
+             OFAIL("job line %d: unknown command %s", lineno, cmd);
+     }
+--- /dev/null
++++ b/src/oracle_save.c
+@@ -0,0 +1,121 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle exporters for JFDuke3D (not part of jfduke3d):
++// saved games. Included by oracle.c (it uses that file's output helpers).
++// Applied in the vault by build64's test/oracle/duke/build.sh.
++//
++// savegame <name>
++//   The game's own save (saveplayer, slot 0, its screen picture blank: the
++//   oracle draws no frame) copied to <name>.sav. <name>.savx, text: tick,
++//   clock_ticks, result (the save function's return value), bytes,
++//   krand_calls, randomseed, global_random, lockclock, everyothertime,
++//   players. The file holds the player records' palette pointer as a raw
++//   address (run-job.sh turns address randomisation off, so a file is
++//   reproducible for one binary).
++// loadgame <name> [game|exact]
++//   The game's own load (loadplayer, slot 0) of <name>.sav over the running
++//   map, then the tick and the krand count from <name>.savx and every
++//   player's input from that tick on. game: what the load leaves (its clock,
++//   lockclock and everyothertime start again from 0, as after a load from
++//   the menu); exact: lockclock, everyothertime and the clock put back to
++//   the save's. <name>.loadx, text: tick, mode, result.
++
++static void CopyFile(const char *from, const char *to)
++{
++    FILE *a = fopen(from, "rb"), *b;
++    char buf[65536];
++    size_t n;
++    if (!a) OFAIL("cannot read %s", from);
++    b = fopen(to, "wb");
++    if (!b) OFAIL("cannot write %s", to);
++    while ((n = fread(buf, 1, sizeof(buf), a)) > 0)
++        if (fwrite(buf, 1, n, b) != n) OFAIL("cannot write %s", to);
++    fclose(a);
++    if (fclose(b)) OFAIL("cannot write %s", to);
++}
++
++static void DoSaveGame(const char *name)
++{
++    char path[BMAX_PATH * 2];
++    FILE *f;
++    long bytes;
++    int r;
++    snprintf(ud.savegame[0], sizeof(ud.savegame[0]), "%s", "BUILD64 ORACLE");
++    remove("game0.sav");
++    r = saveplayer(0);
++    snprintf(path, sizeof(path), "%s/%s.sav", gOutDir, name);
++    CopyFile("game0.sav", path);
++    remove("game0.sav");
++    f = fopen(path, "rb");
++    if (!f) OFAIL("cannot read %s", path);
++    fseek(f, 0, SEEK_END);
++    bytes = ftell(f);
++    fclose(f);
++    f = OpenOut(name, ".savx", "w");
++    fprintf(f, "tick %d\nclock_ticks %d\nresult %d\nbytes %ld\nkrand_calls %u\nrandomseed %d\nglobal_random %d\n"
++        "lockclock %d\neveryothertime %d\nplayers %d\n",
++        gTick, gClk, r, bytes, (unsigned)(oracle_krandcount - gKrand0), randomseed, global_random, lockclock,
++        everyothertime, NumPlayers());
++    fclose(f);
++}
++
++static int SavxInt(const char *name, const char *key)
++{
++    char path[BMAX_PATH * 2], k[64];
++    long long v;
++    FILE *f;
++    snprintf(path, sizeof(path), "%s/%s.savx", gOutDir, name);
++    f = fopen(path, "r");
++    if (!f) OFAIL("cannot read %s", path);
++    while (fscanf(f, "%63s %lld", k, &v) == 2)
++        if (!strcmp(k, key)) { fclose(f); return (int)v; }
++    fclose(f);
++    OFAIL("%s: no %s", path, key);
++    return 0;
++}
++
++static void DoLoadGame(const char *name, int exact)
++{
++    char path[BMAX_PATH * 2];
++    FILE *f;
++    int r, p, tick = SavxInt(name, "tick"), clk = SavxInt(name, "clock_ticks");
++    int kc = SavxInt(name, "krand_calls"), lc = SavxInt(name, "lockclock"), eot = SavxInt(name, "everyothertime");
++    snprintf(path, sizeof(path), "%s/%s.sav", gOutDir, name);
++    CopyFile(path, "game0.sav");
++    r = loadplayer(0);
++    remove("game0.sav");
++    f = OpenOut(name, ".loadx", "w");
++    fprintf(f, "tick %d\nmode %s\nresult %d\n", tick, exact ? "exact" : "game", r);
++    fclose(f);
++    if (r) OFAIL("loadgame %s: the game refused the save (%d)", name, r);
++    ready2send = 0;
++    gTick = tick;
++    gKrand0 = oracle_krandcount - kc;
++    for (p = 0; p < MAX_OPLAYERS; p++) gIn[p].pos = gIn[p].len < tick ? gIn[p].len : tick;
++    if (exact)
++    {
++        lockclock = lc;
++        everyothertime = (unsigned char)eot;
++        gClk = clk;
++    }
++    else gClk = 0;
++    PinClock();
++}
++
++// 1 when `cmd` is a save command (handled), 0 otherwise.
++static int SaveCommand(const char *cmd, char **s)
++{
++    const char *nm, *mode;
++    if (!strcmp(cmd, "savegame"))
++    {
++        NeedMap(cmd);
++        DoSaveGame(NeedStr(s, cmd));
++        return 1;
++    }
++    if (strcmp(cmd, "loadgame")) return 0;
++    NeedMap(cmd);
++    nm = NeedStr(s, cmd);
++    mode = Tok(s);
++    if (mode && strcmp(mode, "game") && strcmp(mode, "exact")) OFAIL("loadgame: mode %s", mode);
++    DoLoadGame(nm, mode && !strcmp(mode, "exact"));
++    return 1;
++}

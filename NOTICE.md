@@ -31,6 +31,11 @@
 - `tools/cook/blood/shareware.py` decodes PKWARE DCL streams following the
   public format description and Mark Adler's `blast.c` (zlib contrib,
   Copyright (C) 2003, 2012, 2013 Mark Adler, zlib licence).
+- ROMs that carry MIDI songs (the Blood and Shadow Warrior shareware carts,
+  Duke Nukem 3D) contain instrument samples cooked from the FluidR3_GM
+  SoundFont, Copyright (C) Frank Wen 2000-2002, 2008 and Toby Smithe 2008,
+  under the MIT licence; its full text and source are in
+  `docs/formats/n64-midi.md` 1 and travel with every published ROM.
 - History note: the project's unpublished development history (commit
   `ea40c2f`) contained, in `tools/cook/n64_adpcm.c`, a VADPCM decoder
   derived from libdragon's `decode.c` (Mozilla Public License 2.0). It was

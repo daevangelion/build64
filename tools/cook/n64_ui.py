@@ -54,7 +54,7 @@ LAYOUT = ("PROMPT_Y", "BANNER_Y", "BANNER_W", "ITEM_X", "ITEM_Y", "ITEM_STEP", "
           "TITLE_Y")
 STRINGS = (
     ("PRESS_START", "PRESS START"), ("MAIN", "MAIN MENU"), ("NEW_GAME", "NEW GAME"), ("LOAD_GAME", "LOAD GAME"),
-    ("SAVE_GAME", "SAVE GAME"), ("OPTIONS", "OPTIONS"), ("RESUME", "RESUME"), ("QUIT", "QUIT TO TITLE"),
+    ("SAVE_GAME", "SAVE GAME"), ("SETTINGS", "SETTINGS"), ("RESUME", "RESUME"), ("QUIT", "QUIT TO TITLE"),
     ("EPISODE", "EPISODE"), ("SKILL", "DIFFICULTY"), ("PAUSED", "PAUSED"), ("EMPTY", "EMPTY"),
     ("DAMAGED", "DAMAGED"), ("NO_MEDIUM", "NO SAVE MEDIUM"), ("SAVING", "SAVING..."), ("LOADING", "LOADING..."),
     ("SAVED", "SAVED"), ("SAVE_FAILED", "SAVE FAILED"), ("LOAD_FAILED", "LOAD FAILED"),
@@ -90,6 +90,18 @@ STRINGS = (
 )
 STRING_MAX = 31
 STRING_MAX_EXT = 40               # version 2 (n64-ui.md 6; sw-ui.md G16)
+# Ids 99.. (after version 2's six, n64-ui.md 6.1, which a version 1 section
+# holds as single spaces): the menus of docs/architecture.md D29,
+# MULTIPLAYER's SPLIT SCREEN and ONLINE's reason line, SETTINGS' pages, the
+# rows the front labelled itself.
+MENU_STRINGS = (
+    ("SPLIT_SCREEN", "SPLIT SCREEN"), ("NO_LINK", "NO NETWORK LINK"), ("VIDEO", "VIDEO"), ("AUDIO", "AUDIO"),
+    ("LAYOUT", "LAYOUT"), ("RESOLUTION", "RESOLUTION"), ("CROSSHAIR", "CROSSHAIR"),
+)
+# A look's texts: every string but version 2's, in id order (build puts
+# version 2's at EXT_AT, between the two).
+TEXTS = STRINGS + MENU_STRINGS
+EXT_AT = len(STRINGS)
 
 # Version 2: ids appended to the version 1 tables (the order is engine/ui/front.h's),
 # and the extension tables' numbering.
@@ -99,7 +111,7 @@ EXT_LAYOUT = ("MSG_ALIGN", "LOGO_CUT", "LOGO_TIME", "FIGURE_IDLE", "FIGURE_MOVES
 EXT_STRINGS = ("COMPLETED", "BEST_TIME", "PAR_TIME", "ENTERING", "CONTINUE", "TIME_SEP")
 # Menu records are indexed by the front's screens (engine/ui/front_menu.c MN_*).
 MENUS = ("TITLE", "MAIN", "EPISODE", "SKILL", "LOAD", "SAVE", "OPTIONS", "PAUSE", "STATS", "MP", "JOIN",
-         "MATCH_END", "SERVER", "NET_PAUSE", "LOADING", "BROWSER", "LEVEL")
+         "MATCH_END", "SERVER", "NET_PAUSE", "LOADING", "BROWSER", "LEVEL", "MULTI", "SETTINGS")
 MENU_LEFT, MENU_VALUES_LEFT, MENU_SUBTITLES, MENU_PLACED = 1, 2, 4, 8
 NAME_EPISODE, NAME_SUBTITLE, NAME_LEVEL, NAME_MATCH_ONLY = 0, 1, 2, 3
 SOUNDS = ("MOVE", "CHOOSE", "BACK", "CLOSE") + tuple(f"SKILL{k}" for k in range(8))
@@ -225,10 +237,12 @@ def _picture(tilesets, name, tile, x, y, shade, pal, layer, stat, zoom, flags=0)
     return PICTURE.pack(tile, x, y, shade, pal, layer, flags, stat, zoom)
 
 
-def build(tilesets, pictures=None, styles=None, layout=None, strings=STRINGS, specs=FONTS, cart=0, ext=None):
+def build(tilesets, pictures=None, styles=None, layout=None, strings=TEXTS, specs=FONTS, cart=0, ext=None):
     """The section from tile sets ({num: tile with .width/.height} via .get)
     and a look; `cart` is the cart id of the header (0: the whole game or
     the shareware); raises ValueError for anything the cart could not draw.
+    `strings`: the look's texts in id order but version 2's (TEXTS' names);
+    version 2's six go in at EXT_AT, single spaces in a version 1 section.
 
     ext (not None: version 2, n64-ui.md 6), a dict of optional keys:
     "pictures", "styles", "layout", "strings" ({EXT_* name: value}; a
@@ -270,8 +284,10 @@ def build(tilesets, pictures=None, styles=None, layout=None, strings=STRINGS, sp
             pics += _picture(tilesets, name, *extra.get(name, (-1, 0, 0, 0, 0, 0, 0, 65536, 0)))
         styles = {**styles, **{name: ext.get("styles", {}).get(name, styles["ITEM"]) for name in EXT_STYLES}}
         layout = {**layout, **{name: ext.get("layout", {}).get(name, -1) for name in EXT_LAYOUT}}
-        strings = tuple(strings) + tuple((name, ext.get("strings", {}).get(name, " ")) for name in EXT_STRINGS)
         style_names, layout_names = STYLES + EXT_STYLES, LAYOUT + EXT_LAYOUT
+    strings = tuple(strings)
+    strings = strings[:EXT_AT] + tuple((name, ext.get("strings", {}).get(name, " ")) for name in EXT_STRINGS) + \
+        strings[EXT_AT:]
     sty = b""
     for name in style_names:
         font, shade, pal, flags, amp, shift = styles[name]
@@ -325,7 +341,8 @@ def build(tilesets, pictures=None, styles=None, layout=None, strings=STRINGS, sp
     report = {"bytes": total, "fonts": font_report, "strings": len(texts),
               "banner_widths": {name: width(records[styles["BANNER"][0]], text) for name, text in strings
                                 if name in ("MAIN", "EPISODE", "SKILL", "PAUSED", "LOAD_GAME", "SAVE_GAME",
-                                            "OPTIONS")}}
+                                            "SETTINGS", "MULTIPLAYER", "SPLIT_SCREEN", "VIDEO", "AUDIO",
+                                            "CONTROLS")}}
     return data, report
 
 
@@ -433,7 +450,7 @@ def _ext_tables(ext, strings, nstyles, npictures):
 
 def look_strings(look):
     title, _ = LOOK_TITLES[look]
-    return tuple((name, title if name == "TITLE" else text) for name, text in STRINGS)
+    return tuple((name, title if name == "TITLE" else text) for name, text in TEXTS)
 
 
 def section(extract, look="retail", cart=0, games=None):

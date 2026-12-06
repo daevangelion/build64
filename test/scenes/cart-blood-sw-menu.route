@@ -37,13 +37,13 @@
 scene cart-blood-sw-menu
 start boot
 map e1m1
-ticks 5176
+ticks 5272
 seed 0
 game blood front
 observe pools
 observe front
 observe front-paths 0
-observe log '^snd-music: .* playing=0$'
+observe log '^snd-music: .* playing=0 paused=0$'
 observe saves 6
 at 20 pad 0x1000 0 0
 at 22 pad 0x0000 0 0
@@ -75,43 +75,43 @@ at 128 pad 0x4000 0 0
 at 130 pad 0x0000 0 0
 at 136 pad 0x0400 0 0
 at 138 pad 0x0000 0 0
-at 144 pad 0x8000 0 0
+at 144 pad 0x0400 0 0
 at 146 pad 0x0000 0 0
-at 152 pad 0x4000 0 0
+at 152 pad 0x8000 0 0
 at 154 pad 0x0000 0 0
-at 160 pad 0x0400 0 0
+at 160 pad 0x4000 0 0
 at 162 pad 0x0000 0 0
-at 168 pad 0x0800 0 0
+at 168 pad 0x0400 0 0
 at 170 pad 0x0000 0 0
 at 176 pad 0x0800 0 0
 at 178 pad 0x0000 0 0
 at 184 pad 0x0800 0 0
 at 186 pad 0x0000 0 0
-at 192 pad 0x4000 0 0
+at 192 pad 0x0800 0 0
 at 194 pad 0x0000 0 0
-at 200 pad 0x8000 0 0
+at 200 pad 0x4000 0 0
 at 202 pad 0x0000 0 0
-at 208 pad 0x0400 0 0
+at 208 pad 0x8000 0 0
 at 210 pad 0x0000 0 0
 at 216 pad 0x0400 0 0
 at 218 pad 0x0000 0 0
-at 224 pad 0x8000 0 0
+at 224 pad 0x0400 0 0
 at 226 pad 0x0000 0 0
-at 232 pad 0x0100 0 0
+at 232 pad 0x0400 0 0
 at 234 pad 0x0000 0 0
-at 240 pad 0x0100 0 0
+at 240 pad 0x8000 0 0
 at 242 pad 0x0000 0 0
-at 248 pad 0x0100 0 0
+at 248 pad 0x0400 0 0
 at 250 pad 0x0000 0 0
-at 256 pad 0x0100 0 0
+at 256 pad 0x8000 0 0
 at 258 pad 0x0000 0 0
-at 264 pad 0x0200 0 0
+at 264 pad 0x0100 0 0
 at 266 pad 0x0000 0 0
-at 272 pad 0x0200 0 0
+at 272 pad 0x0100 0 0
 at 274 pad 0x0000 0 0
-at 280 pad 0x0200 0 0
+at 280 pad 0x0100 0 0
 at 282 pad 0x0000 0 0
-at 288 pad 0x0200 0 0
+at 288 pad 0x0100 0 0
 at 290 pad 0x0000 0 0
 at 296 pad 0x0200 0 0
 at 298 pad 0x0000 0 0
@@ -137,13 +137,13 @@ at 376 pad 0x0200 0 0
 at 378 pad 0x0000 0 0
 at 384 pad 0x0200 0 0
 at 386 pad 0x0000 0 0
-at 392 pad 0x0100 0 0
+at 392 pad 0x0200 0 0
 at 394 pad 0x0000 0 0
-at 400 pad 0x0100 0 0
+at 400 pad 0x0200 0 0
 at 402 pad 0x0000 0 0
-at 408 pad 0x0100 0 0
+at 408 pad 0x0200 0 0
 at 410 pad 0x0000 0 0
-at 416 pad 0x0100 0 0
+at 416 pad 0x0200 0 0
 at 418 pad 0x0000 0 0
 at 424 pad 0x0100 0 0
 at 426 pad 0x0000 0 0
@@ -161,7 +161,7 @@ at 472 pad 0x0100 0 0
 at 474 pad 0x0000 0 0
 at 480 pad 0x0100 0 0
 at 482 pad 0x0000 0 0
-at 488 pad 0x0400 0 0
+at 488 pad 0x0100 0 0
 at 490 pad 0x0000 0 0
 at 496 pad 0x0100 0 0
 at 498 pad 0x0000 0 0
@@ -169,15 +169,15 @@ at 504 pad 0x0100 0 0
 at 506 pad 0x0000 0 0
 at 512 pad 0x0100 0 0
 at 514 pad 0x0000 0 0
-at 520 pad 0x0100 0 0
+at 520 pad 0x0400 0 0
 at 522 pad 0x0000 0 0
-at 528 pad 0x0200 0 0
+at 528 pad 0x0100 0 0
 at 530 pad 0x0000 0 0
-at 536 pad 0x0200 0 0
+at 536 pad 0x0100 0 0
 at 538 pad 0x0000 0 0
-at 544 pad 0x0200 0 0
+at 544 pad 0x0100 0 0
 at 546 pad 0x0000 0 0
-at 552 pad 0x0200 0 0
+at 552 pad 0x0100 0 0
 at 554 pad 0x0000 0 0
 at 560 pad 0x0200 0 0
 at 562 pad 0x0000 0 0
@@ -203,13 +203,13 @@ at 640 pad 0x0200 0 0
 at 642 pad 0x0000 0 0
 at 648 pad 0x0200 0 0
 at 650 pad 0x0000 0 0
-at 656 pad 0x0100 0 0
+at 656 pad 0x0200 0 0
 at 658 pad 0x0000 0 0
-at 664 pad 0x0100 0 0
+at 664 pad 0x0200 0 0
 at 666 pad 0x0000 0 0
-at 672 pad 0x0100 0 0
+at 672 pad 0x0200 0 0
 at 674 pad 0x0000 0 0
-at 680 pad 0x0100 0 0
+at 680 pad 0x0200 0 0
 at 682 pad 0x0000 0 0
 at 688 pad 0x0100 0 0
 at 690 pad 0x0000 0 0
@@ -227,63 +227,61 @@ at 736 pad 0x0100 0 0
 at 738 pad 0x0000 0 0
 at 744 pad 0x0100 0 0
 at 746 pad 0x0000 0 0
-at 752 pad 0x0400 0 0
+at 752 pad 0x0100 0 0
 at 754 pad 0x0000 0 0
 at 760 pad 0x0100 0 0
 at 762 pad 0x0000 0 0
 at 768 pad 0x0100 0 0
 at 770 pad 0x0000 0 0
-at 776 pad 0x0200 0 0
+at 776 pad 0x0100 0 0
 at 778 pad 0x0000 0 0
-at 784 pad 0x0200 0 0
+at 784 pad 0x4000 0 0
 at 786 pad 0x0000 0 0
-at 792 pad 0x8000 0 0
+at 792 pad 0x0400 0 0
 at 794 pad 0x0000 0 0
 at 800 pad 0x8000 0 0
 at 802 pad 0x0000 0 0
-at 808 pad 0x0400 0 0
-at 810 pad 0x0000 0 0
 at 816 pad 0x0100 0 0
 at 818 pad 0x0000 0 0
 at 824 pad 0x0100 0 0
 at 826 pad 0x0000 0 0
-at 832 pad 0x0100 0 0
+at 832 pad 0x0200 0 0
 at 834 pad 0x0000 0 0
-at 840 pad 0x0100 0 0
+at 840 pad 0x0200 0 0
 at 842 pad 0x0000 0 0
-at 848 pad 0x0100 0 0
+at 848 pad 0x8000 0 0
 at 850 pad 0x0000 0 0
-at 856 pad 0x0200 0 0
+at 856 pad 0x8000 0 0
 at 858 pad 0x0000 0 0
-at 864 pad 0x0200 0 0
+at 864 pad 0x0400 0 0
 at 866 pad 0x0000 0 0
-at 872 pad 0x0200 0 0
+at 872 pad 0x0100 0 0
 at 874 pad 0x0000 0 0
-at 880 pad 0x0200 0 0
+at 880 pad 0x0100 0 0
 at 882 pad 0x0000 0 0
-at 888 pad 0x0200 0 0
+at 888 pad 0x0100 0 0
 at 890 pad 0x0000 0 0
-at 896 pad 0x0200 0 0
+at 896 pad 0x0100 0 0
 at 898 pad 0x0000 0 0
-at 904 pad 0x0200 0 0
+at 904 pad 0x0100 0 0
 at 906 pad 0x0000 0 0
 at 912 pad 0x0200 0 0
 at 914 pad 0x0000 0 0
 at 920 pad 0x0200 0 0
 at 922 pad 0x0000 0 0
-at 928 pad 0x0100 0 0
+at 928 pad 0x0200 0 0
 at 930 pad 0x0000 0 0
-at 936 pad 0x0100 0 0
+at 936 pad 0x0200 0 0
 at 938 pad 0x0000 0 0
-at 944 pad 0x0100 0 0
+at 944 pad 0x0200 0 0
 at 946 pad 0x0000 0 0
-at 952 pad 0x0100 0 0
+at 952 pad 0x0200 0 0
 at 954 pad 0x0000 0 0
-at 960 pad 0x0400 0 0
+at 960 pad 0x0200 0 0
 at 962 pad 0x0000 0 0
-at 968 pad 0x0100 0 0
+at 968 pad 0x0200 0 0
 at 970 pad 0x0000 0 0
-at 976 pad 0x0100 0 0
+at 976 pad 0x0200 0 0
 at 978 pad 0x0000 0 0
 at 984 pad 0x0100 0 0
 at 986 pad 0x0000 0 0
@@ -291,106 +289,106 @@ at 992 pad 0x0100 0 0
 at 994 pad 0x0000 0 0
 at 1000 pad 0x0100 0 0
 at 1002 pad 0x0000 0 0
-at 1008 pad 0x0200 0 0
+at 1008 pad 0x0100 0 0
 at 1010 pad 0x0000 0 0
-at 1016 pad 0x0200 0 0
+at 1016 pad 0x0400 0 0
 at 1018 pad 0x0000 0 0
-at 1024 pad 0x0200 0 0
+at 1024 pad 0x0100 0 0
 at 1026 pad 0x0000 0 0
-at 1032 pad 0x0200 0 0
+at 1032 pad 0x0100 0 0
 at 1034 pad 0x0000 0 0
-at 1040 pad 0x0200 0 0
+at 1040 pad 0x0100 0 0
 at 1042 pad 0x0000 0 0
-at 1048 pad 0x0200 0 0
+at 1048 pad 0x0100 0 0
 at 1050 pad 0x0000 0 0
-at 1056 pad 0x0200 0 0
+at 1056 pad 0x0100 0 0
 at 1058 pad 0x0000 0 0
 at 1064 pad 0x0200 0 0
 at 1066 pad 0x0000 0 0
 at 1072 pad 0x0200 0 0
 at 1074 pad 0x0000 0 0
-at 1080 pad 0x0100 0 0
+at 1080 pad 0x0200 0 0
 at 1082 pad 0x0000 0 0
-at 1088 pad 0x0100 0 0
+at 1088 pad 0x0200 0 0
 at 1090 pad 0x0000 0 0
-at 1096 pad 0x0100 0 0
+at 1096 pad 0x0200 0 0
 at 1098 pad 0x0000 0 0
-at 1104 pad 0x0100 0 0
+at 1104 pad 0x0200 0 0
 at 1106 pad 0x0000 0 0
-at 1112 pad 0x0400 0 0
+at 1112 pad 0x0200 0 0
 at 1114 pad 0x0000 0 0
-at 1120 pad 0x0800 0 0
+at 1120 pad 0x0200 0 0
 at 1122 pad 0x0000 0 0
-at 1128 pad 0x4000 0 0
+at 1128 pad 0x0200 0 0
 at 1130 pad 0x0000 0 0
-at 1136 pad 0x0800 0 0
+at 1136 pad 0x0100 0 0
 at 1138 pad 0x0000 0 0
-at 1144 pad 0x0800 0 0
+at 1144 pad 0x0100 0 0
 at 1146 pad 0x0000 0 0
-at 1152 pad 0x8000 0 0
+at 1152 pad 0x0100 0 0
 at 1154 pad 0x0000 0 0
-at 1160 pad 0x8000 0 0
+at 1160 pad 0x0100 0 0
 at 1162 pad 0x0000 0 0
 at 1168 pad 0x0400 0 0
 at 1170 pad 0x0000 0 0
-at 1176 pad 0x0400 0 0
+at 1176 pad 0x0800 0 0
 at 1178 pad 0x0000 0 0
-at 1184 pad 0x0400 0 0
+at 1184 pad 0x4000 0 0
 at 1186 pad 0x0000 0 0
 at 1192 pad 0x4000 0 0
 at 1194 pad 0x0000 0 0
-at 1200 pad 0x4000 0 0
+at 1200 pad 0x0800 0 0
 at 1202 pad 0x0000 0 0
-at 1208 pad 0x4000 0 0
+at 1208 pad 0x0800 0 0
 at 1210 pad 0x0000 0 0
-# new game 0: episode 1
-at 1216 pad 0x1000 0 0
+at 1216 pad 0x0800 0 0
 at 1218 pad 0x0000 0 0
 at 1224 pad 0x8000 0 0
 at 1226 pad 0x0000 0 0
 at 1232 pad 0x8000 0 0
 at 1234 pad 0x0000 0 0
-at 1240 pad 0x8000 0 0
+at 1240 pad 0x0400 0 0
 at 1242 pad 0x0000 0 0
-at 1244 pad 0x0000 0 60
-at 1304 pad 0x1000 0 0
+at 1248 pad 0x0400 0 0
+at 1250 pad 0x0000 0 0
+at 1256 pad 0x0400 0 0
+at 1258 pad 0x0000 0 0
+at 1264 pad 0x4000 0 0
+at 1266 pad 0x0000 0 0
+at 1272 pad 0x4000 0 0
+at 1274 pad 0x0000 0 0
+at 1280 pad 0x4000 0 0
+at 1282 pad 0x0000 0 0
+# new game 0: episode 1
+at 1288 pad 0x1000 0 0
+at 1290 pad 0x0000 0 0
+at 1296 pad 0x8000 0 0
+at 1298 pad 0x0000 0 0
+at 1304 pad 0x8000 0 0
 at 1306 pad 0x0000 0 0
-at 1316 pad 0x8000 0 0
-at 1318 pad 0x0000 0 0
-at 1324 pad 0x0000 0 60
-at 1344 pad 0x1000 0 0
-at 1346 pad 0x0000 0 0
-at 1356 pad 0x1000 0 0
-at 1358 pad 0x0000 0 0
-at 1368 pad 0x0000 0 60
-at 1388 pad 0x1000 0 0
+at 1312 pad 0x8000 0 0
+at 1314 pad 0x0000 0 0
+at 1316 pad 0x0000 0 60
+at 1376 pad 0x1000 0 0
+at 1378 pad 0x0000 0 0
+at 1388 pad 0x8000 0 0
 at 1390 pad 0x0000 0 0
-at 1400 pad 0x4000 0 0
-at 1402 pad 0x0000 0 0
-at 1412 pad 0x0000 0 60
-at 1432 pad 0x1000 0 0
-at 1434 pad 0x0000 0 0
-at 1444 pad 0x0400 0 0
-at 1446 pad 0x0000 0 0
-at 1452 pad 0x8000 0 0
-at 1454 pad 0x0000 0 0
-at 1460 pad 0x4000 0 0
+at 1396 pad 0x0000 0 60
+at 1416 pad 0x1000 0 0
+at 1418 pad 0x0000 0 0
+at 1428 pad 0x1000 0 0
+at 1430 pad 0x0000 0 0
+at 1440 pad 0x0000 0 60
+at 1460 pad 0x1000 0 0
 at 1462 pad 0x0000 0 0
-at 1468 pad 0x0400 0 0
-at 1470 pad 0x0000 0 0
-at 1476 pad 0x8000 0 0
-at 1478 pad 0x0000 0 0
-at 1484 pad 0x8000 0 0
-at 1486 pad 0x0000 0 0
-at 1492 pad 0x4000 0 0
-at 1494 pad 0x0000 0 0
-at 1500 pad 0x0400 0 0
-at 1502 pad 0x0000 0 0
-at 1508 pad 0x8000 0 0
-at 1510 pad 0x0000 0 0
-at 1516 pad 0x0100 0 0
+at 1472 pad 0x4000 0 0
+at 1474 pad 0x0000 0 0
+at 1484 pad 0x0000 0 60
+at 1504 pad 0x1000 0 0
+at 1506 pad 0x0000 0 0
+at 1516 pad 0x0400 0 0
 at 1518 pad 0x0000 0 0
-at 1524 pad 0x0200 0 0
+at 1524 pad 0x8000 0 0
 at 1526 pad 0x0000 0 0
 at 1532 pad 0x4000 0 0
 at 1534 pad 0x0000 0 0
@@ -398,339 +396,363 @@ at 1540 pad 0x0400 0 0
 at 1542 pad 0x0000 0 0
 at 1548 pad 0x8000 0 0
 at 1550 pad 0x0000 0 0
-# new game 1: episode 1
-at 1560 pad 0x1000 0 0
-at 1562 pad 0x0000 0 0
-at 1568 pad 0x8000 0 0
-at 1570 pad 0x0000 0 0
-at 1576 pad 0x0000 0 -60
+at 1556 pad 0x8000 0 0
+at 1558 pad 0x0000 0 0
+at 1564 pad 0x4000 0 0
+at 1566 pad 0x0000 0 0
+at 1572 pad 0x0400 0 0
+at 1574 pad 0x0000 0 0
+at 1580 pad 0x8000 0 0
 at 1582 pad 0x0000 0 0
-at 1588 pad 0x8000 0 0
+at 1588 pad 0x0800 0 0
 at 1590 pad 0x0000 0 0
-at 1596 pad 0x0800 0 0
+at 1596 pad 0x8000 0 0
 at 1598 pad 0x0000 0 0
-at 1604 pad 0x0800 0 0
+at 1604 pad 0x0100 0 0
 at 1606 pad 0x0000 0 0
-at 1612 pad 0x8000 0 0
+at 1612 pad 0x0200 0 0
 at 1614 pad 0x0000 0 0
-at 1616 pad 0x0000 0 60
-at 1676 pad 0x1000 0 0
+at 1620 pad 0x4000 0 0
+at 1622 pad 0x0000 0 0
+at 1628 pad 0x4000 0 0
+at 1630 pad 0x0000 0 0
+at 1636 pad 0x0400 0 0
+at 1638 pad 0x0000 0 0
+at 1644 pad 0x8000 0 0
+at 1646 pad 0x0000 0 0
+# new game 1: episode 1
+at 1656 pad 0x1000 0 0
+at 1658 pad 0x0000 0 0
+at 1664 pad 0x8000 0 0
+at 1666 pad 0x0000 0 0
+at 1672 pad 0x0000 0 -60
 at 1678 pad 0x0000 0 0
-at 1688 pad 0x0800 0 0
-at 1690 pad 0x0000 0 0
-at 1696 pad 0x8000 0 0
-at 1698 pad 0x0000 0 0
-# new game 2: episode 1
-at 1708 pad 0x1000 0 0
+at 1684 pad 0x8000 0 0
+at 1686 pad 0x0000 0 0
+at 1692 pad 0x0800 0 0
+at 1694 pad 0x0000 0 0
+at 1700 pad 0x0800 0 0
+at 1702 pad 0x0000 0 0
+at 1708 pad 0x8000 0 0
 at 1710 pad 0x0000 0 0
-at 1716 pad 0x8000 0 0
-at 1718 pad 0x0000 0 0
-at 1724 pad 0x0400 0 0
-at 1726 pad 0x0000 0 0
-at 1732 pad 0x0400 0 0
-at 1734 pad 0x0000 0 0
-at 1740 pad 0x8000 0 0
-at 1742 pad 0x0000 0 0
-at 1748 pad 0x0800 0 0
-at 1750 pad 0x0000 0 0
-at 1756 pad 0x8000 0 0
-at 1758 pad 0x0000 0 0
-at 1760 pad 0x0000 0 60
-at 1820 pad 0x1000 0 0
+at 1712 pad 0x0000 0 60
+at 1772 pad 0x1000 0 0
+at 1774 pad 0x0000 0 0
+at 1784 pad 0x0800 0 0
+at 1786 pad 0x0000 0 0
+at 1792 pad 0x8000 0 0
+at 1794 pad 0x0000 0 0
+# new game 2: episode 1
+at 1804 pad 0x1000 0 0
+at 1806 pad 0x0000 0 0
+at 1812 pad 0x8000 0 0
+at 1814 pad 0x0000 0 0
+at 1820 pad 0x0400 0 0
 at 1822 pad 0x0000 0 0
-at 1832 pad 0x0400 0 0
-at 1834 pad 0x0000 0 0
-at 1840 pad 0x0400 0 0
-at 1842 pad 0x0000 0 0
-at 1848 pad 0x0400 0 0
-at 1850 pad 0x0000 0 0
-at 1856 pad 0x0400 0 0
-at 1858 pad 0x0000 0 0
-at 1864 pad 0x8000 0 0
-at 1866 pad 0x0000 0 0
-# new game 3: episode 1
-at 1876 pad 0x1000 0 0
-at 1878 pad 0x0000 0 0
-at 1884 pad 0x8000 0 0
-at 1886 pad 0x0000 0 0
-at 1892 pad 0x0800 0 0
-at 1894 pad 0x0000 0 0
-at 1900 pad 0x8000 0 0
-at 1902 pad 0x0000 0 0
-at 1908 pad 0x0400 0 0
-at 1910 pad 0x0000 0 0
-at 1916 pad 0x8000 0 0
+at 1828 pad 0x0400 0 0
+at 1830 pad 0x0000 0 0
+at 1836 pad 0x8000 0 0
+at 1838 pad 0x0000 0 0
+at 1844 pad 0x0800 0 0
+at 1846 pad 0x0000 0 0
+at 1852 pad 0x8000 0 0
+at 1854 pad 0x0000 0 0
+at 1856 pad 0x0000 0 60
+at 1916 pad 0x1000 0 0
 at 1918 pad 0x0000 0 0
-at 1920 pad 0x0000 0 60
-at 1980 pad 0x1000 0 0
+at 1928 pad 0x0400 0 0
+at 1930 pad 0x0000 0 0
+at 1936 pad 0x0400 0 0
+at 1938 pad 0x0000 0 0
+at 1944 pad 0x0400 0 0
+at 1946 pad 0x0000 0 0
+at 1952 pad 0x0400 0 0
+at 1954 pad 0x0000 0 0
+at 1960 pad 0x8000 0 0
+at 1962 pad 0x0000 0 0
+# new game 3: episode 1
+at 1972 pad 0x1000 0 0
+at 1974 pad 0x0000 0 0
+at 1980 pad 0x8000 0 0
 at 1982 pad 0x0000 0 0
-at 1992 pad 0x0800 0 0
-at 1994 pad 0x0000 0 0
-at 2000 pad 0x8000 0 0
-at 2002 pad 0x0000 0 0
-# new game 4: episode 1
-at 2012 pad 0x1000 0 0
+at 1988 pad 0x0800 0 0
+at 1990 pad 0x0000 0 0
+at 1996 pad 0x8000 0 0
+at 1998 pad 0x0000 0 0
+at 2004 pad 0x0400 0 0
+at 2006 pad 0x0000 0 0
+at 2012 pad 0x8000 0 0
 at 2014 pad 0x0000 0 0
-at 2020 pad 0x8000 0 0
-at 2022 pad 0x0000 0 0
-at 2028 pad 0x0400 0 0
-at 2030 pad 0x0000 0 0
-at 2036 pad 0x0400 0 0
-at 2038 pad 0x0000 0 0
-at 2044 pad 0x0400 0 0
-at 2046 pad 0x0000 0 0
-at 2052 pad 0x0400 0 0
-at 2054 pad 0x0000 0 0
-at 2060 pad 0x8000 0 0
-at 2062 pad 0x0000 0 0
-at 2068 pad 0x0400 0 0
-at 2070 pad 0x0000 0 0
-at 2076 pad 0x0400 0 0
+at 2016 pad 0x0000 0 60
+at 2076 pad 0x1000 0 0
 at 2078 pad 0x0000 0 0
-at 2084 pad 0x8000 0 0
-at 2086 pad 0x0000 0 0
-at 2088 pad 0x0000 0 60
-at 2148 pad 0x1000 0 0
+at 2088 pad 0x0800 0 0
+at 2090 pad 0x0000 0 0
+at 2096 pad 0x8000 0 0
+at 2098 pad 0x0000 0 0
+# new game 4: episode 1
+at 2108 pad 0x1000 0 0
+at 2110 pad 0x0000 0 0
+at 2116 pad 0x8000 0 0
+at 2118 pad 0x0000 0 0
+at 2124 pad 0x0400 0 0
+at 2126 pad 0x0000 0 0
+at 2132 pad 0x0400 0 0
+at 2134 pad 0x0000 0 0
+at 2140 pad 0x0400 0 0
+at 2142 pad 0x0000 0 0
+at 2148 pad 0x0400 0 0
 at 2150 pad 0x0000 0 0
-at 2160 pad 0x0400 0 0
-at 2162 pad 0x0000 0 0
-at 2168 pad 0x0400 0 0
-at 2170 pad 0x0000 0 0
-at 2176 pad 0x0400 0 0
-at 2178 pad 0x0000 0 0
-at 2184 pad 0x0400 0 0
-at 2186 pad 0x0000 0 0
-at 2192 pad 0x8000 0 0
-at 2194 pad 0x0000 0 0
+at 2156 pad 0x8000 0 0
+at 2158 pad 0x0000 0 0
+at 2164 pad 0x0400 0 0
+at 2166 pad 0x0000 0 0
+at 2172 pad 0x0400 0 0
+at 2174 pad 0x0000 0 0
+at 2180 pad 0x8000 0 0
+at 2182 pad 0x0000 0 0
+at 2184 pad 0x0000 0 60
+at 2244 pad 0x1000 0 0
+at 2246 pad 0x0000 0 0
+at 2256 pad 0x0400 0 0
+at 2258 pad 0x0000 0 0
+at 2264 pad 0x0400 0 0
+at 2266 pad 0x0000 0 0
+at 2272 pad 0x0400 0 0
+at 2274 pad 0x0000 0 0
+at 2280 pad 0x0400 0 0
+at 2282 pad 0x0000 0 0
+at 2288 pad 0x8000 0 0
+at 2290 pad 0x0000 0 0
 # blood saves
-at 2204 pad 0x1000 0 0
-at 2206 pad 0x0000 0 0
-at 2212 pad 0x8000 0 0
-at 2214 pad 0x0000 0 0
-at 2220 pad 0x8000 0 0
-at 2222 pad 0x0000 0 0
-at 2228 pad 0x8000 0 0
-at 2230 pad 0x0000 0 0
-at 2232 pad 0x0000 0 60
-at 2322 pad 0x1000 0 0
-at 2324 pad 0x0000 0 0
-at 2334 pad 0x0400 0 0
-at 2336 pad 0x0000 0 0
-at 2342 pad 0x8000 0 0
-at 2344 pad 0x0000 0 0
-at 2350 pad 0x8000 0 0
-at 2352 pad 0x0000 0 0
-at 2652 pad 0x8000 0 0
-at 2654 pad 0x0000 0 0
-at 2660 pad 0x4000 0 0
-at 2662 pad 0x0000 0 0
-at 2668 pad 0x4000 0 0
-at 2670 pad 0x0000 0 0
-at 2680 pad 0x0000 40 60
-at 2740 pad 0x1000 0 0
-at 2742 pad 0x0000 0 0
-at 2752 pad 0x0400 0 0
-at 2754 pad 0x0000 0 0
-at 2760 pad 0x8000 0 0
-at 2762 pad 0x0000 0 0
-at 2768 pad 0x0400 0 0
-at 2770 pad 0x0000 0 0
-at 2776 pad 0x8000 0 0
-at 2778 pad 0x0000 0 0
-at 3078 pad 0x8000 0 0
-at 3080 pad 0x0000 0 0
-at 3086 pad 0x4000 0 0
-at 3088 pad 0x0000 0 0
-at 3094 pad 0x0400 0 0
-at 3096 pad 0x0000 0 0
-at 3102 pad 0x0400 0 0
-at 3104 pad 0x0000 0 0
-at 3110 pad 0x0400 0 0
-at 3112 pad 0x0000 0 0
-at 3118 pad 0x8000 0 0
-at 3120 pad 0x0000 0 0
-at 3130 pad 0x1000 0 0
-at 3132 pad 0x0000 0 0
-at 3138 pad 0x0400 0 0
-at 3140 pad 0x0000 0 0
-at 3146 pad 0x8000 0 0
-at 3148 pad 0x0000 0 0
-at 3154 pad 0x8000 0 0
-at 3156 pad 0x0000 0 0
-at 3166 pad 0x0000 0 60
-at 3196 pad 0x1000 0 0
-at 3198 pad 0x0000 0 0
-at 3208 pad 0x0400 0 0
-at 3210 pad 0x0000 0 0
-at 3216 pad 0x0400 0 0
-at 3218 pad 0x0000 0 0
-at 3224 pad 0x8000 0 0
-at 3226 pad 0x0000 0 0
-at 3232 pad 0x0400 0 0
-at 3234 pad 0x0000 0 0
-at 3240 pad 0x8000 0 0
-at 3242 pad 0x0000 0 0
-at 3252 pad 0x0000 0 60
-at 3282 pad 0x1000 0 0
-at 3284 pad 0x0000 0 0
-at 3294 pad 0x0400 0 0
-at 3296 pad 0x0000 0 0
-at 3302 pad 0x0400 0 0
-at 3304 pad 0x0000 0 0
-at 3310 pad 0x0400 0 0
-at 3312 pad 0x0000 0 0
-at 3318 pad 0x0400 0 0
-at 3320 pad 0x0000 0 0
-at 3326 pad 0x8000 0 0
-at 3328 pad 0x0000 0 0
+at 2300 pad 0x1000 0 0
+at 2302 pad 0x0000 0 0
+at 2308 pad 0x8000 0 0
+at 2310 pad 0x0000 0 0
+at 2316 pad 0x8000 0 0
+at 2318 pad 0x0000 0 0
+at 2324 pad 0x8000 0 0
+at 2326 pad 0x0000 0 0
+at 2328 pad 0x0000 0 60
+at 2418 pad 0x1000 0 0
+at 2420 pad 0x0000 0 0
+at 2430 pad 0x0400 0 0
+at 2432 pad 0x0000 0 0
+at 2438 pad 0x8000 0 0
+at 2440 pad 0x0000 0 0
+at 2446 pad 0x8000 0 0
+at 2448 pad 0x0000 0 0
+at 2748 pad 0x8000 0 0
+at 2750 pad 0x0000 0 0
+at 2756 pad 0x4000 0 0
+at 2758 pad 0x0000 0 0
+at 2764 pad 0x4000 0 0
+at 2766 pad 0x0000 0 0
+at 2776 pad 0x0000 40 60
+at 2836 pad 0x1000 0 0
+at 2838 pad 0x0000 0 0
+at 2848 pad 0x0400 0 0
+at 2850 pad 0x0000 0 0
+at 2856 pad 0x8000 0 0
+at 2858 pad 0x0000 0 0
+at 2864 pad 0x0400 0 0
+at 2866 pad 0x0000 0 0
+at 2872 pad 0x8000 0 0
+at 2874 pad 0x0000 0 0
+at 3174 pad 0x8000 0 0
+at 3176 pad 0x0000 0 0
+at 3182 pad 0x4000 0 0
+at 3184 pad 0x0000 0 0
+at 3190 pad 0x0400 0 0
+at 3192 pad 0x0000 0 0
+at 3198 pad 0x0400 0 0
+at 3200 pad 0x0000 0 0
+at 3206 pad 0x0400 0 0
+at 3208 pad 0x0000 0 0
+at 3214 pad 0x8000 0 0
+at 3216 pad 0x0000 0 0
+at 3226 pad 0x1000 0 0
+at 3228 pad 0x0000 0 0
+at 3234 pad 0x0400 0 0
+at 3236 pad 0x0000 0 0
+at 3242 pad 0x8000 0 0
+at 3244 pad 0x0000 0 0
+at 3250 pad 0x8000 0 0
+at 3252 pad 0x0000 0 0
+at 3262 pad 0x0000 0 60
+at 3292 pad 0x1000 0 0
+at 3294 pad 0x0000 0 0
+at 3304 pad 0x0400 0 0
+at 3306 pad 0x0000 0 0
+at 3312 pad 0x0400 0 0
+at 3314 pad 0x0000 0 0
+at 3320 pad 0x8000 0 0
+at 3322 pad 0x0000 0 0
+at 3328 pad 0x0400 0 0
+at 3330 pad 0x0000 0 0
+at 3336 pad 0x8000 0 0
+at 3338 pad 0x0000 0 0
+at 3348 pad 0x0000 0 60
+at 3378 pad 0x1000 0 0
+at 3380 pad 0x0000 0 0
+at 3390 pad 0x0400 0 0
+at 3392 pad 0x0000 0 0
+at 3398 pad 0x0400 0 0
+at 3400 pad 0x0000 0 0
+at 3406 pad 0x0400 0 0
+at 3408 pad 0x0000 0 0
+at 3414 pad 0x0400 0 0
+at 3416 pad 0x0000 0 0
+at 3422 pad 0x8000 0 0
+at 3424 pad 0x0000 0 0
 # second saves
-at 3338 pad 0x1000 0 0
-at 3340 pad 0x0000 0 0
-at 3346 pad 0x8000 0 0
-at 3348 pad 0x0000 0 0
-at 3354 pad 0x8000 0 0
-at 3356 pad 0x0000 0 0
-at 3362 pad 0x0400 0 0
-at 3364 pad 0x0000 0 0
-at 3370 pad 0x8000 0 0
-at 3372 pad 0x0000 0 0
-at 3374 pad 0x0000 0 60
-at 3464 pad 0x1000 0 0
-at 3466 pad 0x0000 0 0
-at 3476 pad 0x0400 0 0
-at 3478 pad 0x0000 0 0
-at 3484 pad 0x8000 0 0
-at 3486 pad 0x0000 0 0
-at 3492 pad 0x8000 0 0
-at 3494 pad 0x0000 0 0
-at 3794 pad 0x8000 0 0
-at 3796 pad 0x0000 0 0
-at 3802 pad 0x4000 0 0
-at 3804 pad 0x0000 0 0
-at 3810 pad 0x4000 0 0
-at 3812 pad 0x0000 0 0
-at 3822 pad 0x0000 40 60
-at 3882 pad 0x1000 0 0
-at 3884 pad 0x0000 0 0
-at 3894 pad 0x0400 0 0
-at 3896 pad 0x0000 0 0
-at 3902 pad 0x8000 0 0
-at 3904 pad 0x0000 0 0
-at 3910 pad 0x0400 0 0
-at 3912 pad 0x0000 0 0
-at 3918 pad 0x8000 0 0
-at 3920 pad 0x0000 0 0
-at 4220 pad 0x8000 0 0
-at 4222 pad 0x0000 0 0
-at 4228 pad 0x4000 0 0
-at 4230 pad 0x0000 0 0
-at 4236 pad 0x0400 0 0
-at 4238 pad 0x0000 0 0
-at 4244 pad 0x0400 0 0
-at 4246 pad 0x0000 0 0
-at 4252 pad 0x0400 0 0
-at 4254 pad 0x0000 0 0
-at 4260 pad 0x8000 0 0
-at 4262 pad 0x0000 0 0
-at 4272 pad 0x1000 0 0
-at 4274 pad 0x0000 0 0
-at 4280 pad 0x0400 0 0
-at 4282 pad 0x0000 0 0
-at 4288 pad 0x8000 0 0
-at 4290 pad 0x0000 0 0
-at 4296 pad 0x8000 0 0
-at 4298 pad 0x0000 0 0
-at 4308 pad 0x0000 0 60
-at 4338 pad 0x1000 0 0
-at 4340 pad 0x0000 0 0
-at 4350 pad 0x0400 0 0
-at 4352 pad 0x0000 0 0
-at 4358 pad 0x0400 0 0
-at 4360 pad 0x0000 0 0
-at 4366 pad 0x8000 0 0
-at 4368 pad 0x0000 0 0
-at 4374 pad 0x0400 0 0
-at 4376 pad 0x0000 0 0
-at 4382 pad 0x8000 0 0
-at 4384 pad 0x0000 0 0
-at 4394 pad 0x0000 0 60
-at 4424 pad 0x1000 0 0
-at 4426 pad 0x0000 0 0
-at 4436 pad 0x0400 0 0
-at 4438 pad 0x0000 0 0
-at 4444 pad 0x0400 0 0
-at 4446 pad 0x0000 0 0
-at 4452 pad 0x0400 0 0
-at 4454 pad 0x0000 0 0
-at 4460 pad 0x0400 0 0
-at 4462 pad 0x0000 0 0
-at 4468 pad 0x8000 0 0
-at 4470 pad 0x0000 0 0
+at 3434 pad 0x1000 0 0
+at 3436 pad 0x0000 0 0
+at 3442 pad 0x8000 0 0
+at 3444 pad 0x0000 0 0
+at 3450 pad 0x8000 0 0
+at 3452 pad 0x0000 0 0
+at 3458 pad 0x0400 0 0
+at 3460 pad 0x0000 0 0
+at 3466 pad 0x8000 0 0
+at 3468 pad 0x0000 0 0
+at 3470 pad 0x0000 0 60
+at 3560 pad 0x1000 0 0
+at 3562 pad 0x0000 0 0
+at 3572 pad 0x0400 0 0
+at 3574 pad 0x0000 0 0
+at 3580 pad 0x8000 0 0
+at 3582 pad 0x0000 0 0
+at 3588 pad 0x8000 0 0
+at 3590 pad 0x0000 0 0
+at 3890 pad 0x8000 0 0
+at 3892 pad 0x0000 0 0
+at 3898 pad 0x4000 0 0
+at 3900 pad 0x0000 0 0
+at 3906 pad 0x4000 0 0
+at 3908 pad 0x0000 0 0
+at 3918 pad 0x0000 40 60
+at 3978 pad 0x1000 0 0
+at 3980 pad 0x0000 0 0
+at 3990 pad 0x0400 0 0
+at 3992 pad 0x0000 0 0
+at 3998 pad 0x8000 0 0
+at 4000 pad 0x0000 0 0
+at 4006 pad 0x0400 0 0
+at 4008 pad 0x0000 0 0
+at 4014 pad 0x8000 0 0
+at 4016 pad 0x0000 0 0
+at 4316 pad 0x8000 0 0
+at 4318 pad 0x0000 0 0
+at 4324 pad 0x4000 0 0
+at 4326 pad 0x0000 0 0
+at 4332 pad 0x0400 0 0
+at 4334 pad 0x0000 0 0
+at 4340 pad 0x0400 0 0
+at 4342 pad 0x0000 0 0
+at 4348 pad 0x0400 0 0
+at 4350 pad 0x0000 0 0
+at 4356 pad 0x8000 0 0
+at 4358 pad 0x0000 0 0
+at 4368 pad 0x1000 0 0
+at 4370 pad 0x0000 0 0
+at 4376 pad 0x0400 0 0
+at 4378 pad 0x0000 0 0
+at 4384 pad 0x8000 0 0
+at 4386 pad 0x0000 0 0
+at 4392 pad 0x8000 0 0
+at 4394 pad 0x0000 0 0
+at 4404 pad 0x0000 0 60
+at 4434 pad 0x1000 0 0
+at 4436 pad 0x0000 0 0
+at 4446 pad 0x0400 0 0
+at 4448 pad 0x0000 0 0
+at 4454 pad 0x0400 0 0
+at 4456 pad 0x0000 0 0
+at 4462 pad 0x8000 0 0
+at 4464 pad 0x0000 0 0
+at 4470 pad 0x0400 0 0
+at 4472 pad 0x0000 0 0
+at 4478 pad 0x8000 0 0
+at 4480 pad 0x0000 0 0
+at 4490 pad 0x0000 0 60
+at 4520 pad 0x1000 0 0
+at 4522 pad 0x0000 0 0
+at 4532 pad 0x0400 0 0
+at 4534 pad 0x0000 0 0
+at 4540 pad 0x0400 0 0
+at 4542 pad 0x0000 0 0
+at 4548 pad 0x0400 0 0
+at 4550 pad 0x0000 0 0
+at 4556 pad 0x0400 0 0
+at 4558 pad 0x0000 0 0
+at 4564 pad 0x8000 0 0
+at 4566 pad 0x0000 0 0
 # cross loads
-at 4480 pad 0x1000 0 0
-at 4482 pad 0x0000 0 0
-at 4488 pad 0x8000 0 0
-at 4490 pad 0x0000 0 0
-at 4496 pad 0x8000 0 0
-at 4498 pad 0x0000 0 0
-at 4504 pad 0x0800 0 0
-at 4506 pad 0x0000 0 0
-at 4512 pad 0x8000 0 0
-at 4514 pad 0x0000 0 0
-at 4516 pad 0x0000 -40 60
 at 4576 pad 0x1000 0 0
 at 4578 pad 0x0000 0 0
-at 4588 pad 0x0400 0 0
-at 4590 pad 0x0000 0 0
-at 4596 pad 0x8000 0 0
-at 4598 pad 0x0000 0 0
-at 4604 pad 0x0400 0 0
-at 4606 pad 0x0000 0 0
-at 4612 pad 0x8000 0 0
-at 4614 pad 0x0000 0 0
-at 4914 pad 0x8000 0 0
-at 4916 pad 0x0000 0 0
-at 4922 pad 0x4000 0 0
-at 4924 pad 0x0000 0 0
-at 4930 pad 0x4000 0 0
-at 4932 pad 0x0000 0 0
-at 4942 pad 0x0000 0 60
-at 4962 pad 0x1000 0 0
-at 4964 pad 0x0000 0 0
-at 4974 pad 0x0400 0 0
-at 4976 pad 0x0000 0 0
-at 4982 pad 0x0400 0 0
-at 4984 pad 0x0000 0 0
-at 4990 pad 0x8000 0 0
-at 4992 pad 0x0000 0 0
-at 4998 pad 0x8000 0 0
-at 5000 pad 0x0000 0 0
-at 5010 pad 0x0000 0 60
-at 5030 pad 0x1000 0 0
-at 5032 pad 0x0000 0 0
-at 5042 pad 0x0400 0 0
-at 5044 pad 0x0000 0 0
-at 5050 pad 0x0400 0 0
-at 5052 pad 0x0000 0 0
-at 5058 pad 0x8000 0 0
+at 4584 pad 0x8000 0 0
+at 4586 pad 0x0000 0 0
+at 4592 pad 0x8000 0 0
+at 4594 pad 0x0000 0 0
+at 4600 pad 0x0800 0 0
+at 4602 pad 0x0000 0 0
+at 4608 pad 0x8000 0 0
+at 4610 pad 0x0000 0 0
+at 4612 pad 0x0000 -40 60
+at 4672 pad 0x1000 0 0
+at 4674 pad 0x0000 0 0
+at 4684 pad 0x0400 0 0
+at 4686 pad 0x0000 0 0
+at 4692 pad 0x8000 0 0
+at 4694 pad 0x0000 0 0
+at 4700 pad 0x0400 0 0
+at 4702 pad 0x0000 0 0
+at 4708 pad 0x8000 0 0
+at 4710 pad 0x0000 0 0
+at 5010 pad 0x8000 0 0
+at 5012 pad 0x0000 0 0
+at 5018 pad 0x4000 0 0
+at 5020 pad 0x0000 0 0
+at 5026 pad 0x4000 0 0
+at 5028 pad 0x0000 0 0
+at 5038 pad 0x0000 0 60
+at 5058 pad 0x1000 0 0
 at 5060 pad 0x0000 0 0
-at 5066 pad 0x0400 0 0
-at 5068 pad 0x0000 0 0
-at 5074 pad 0x8000 0 0
-at 5076 pad 0x0000 0 0
-at 5086 pad 0x0000 0 60
-at 5106 pad 0x1000 0 0
-at 5108 pad 0x0000 0 0
-at 5118 pad 0x0400 0 0
-at 5120 pad 0x0000 0 0
-at 5126 pad 0x0400 0 0
+at 5070 pad 0x0400 0 0
+at 5072 pad 0x0000 0 0
+at 5078 pad 0x0400 0 0
+at 5080 pad 0x0000 0 0
+at 5086 pad 0x8000 0 0
+at 5088 pad 0x0000 0 0
+at 5094 pad 0x8000 0 0
+at 5096 pad 0x0000 0 0
+at 5106 pad 0x0000 0 60
+at 5126 pad 0x1000 0 0
 at 5128 pad 0x0000 0 0
-at 5134 pad 0x0400 0 0
-at 5136 pad 0x0000 0 0
-at 5142 pad 0x0400 0 0
-at 5144 pad 0x0000 0 0
-at 5150 pad 0x8000 0 0
-at 5152 pad 0x0000 0 0
+at 5138 pad 0x0400 0 0
+at 5140 pad 0x0000 0 0
+at 5146 pad 0x0400 0 0
+at 5148 pad 0x0000 0 0
+at 5154 pad 0x8000 0 0
+at 5156 pad 0x0000 0 0
+at 5162 pad 0x0400 0 0
+at 5164 pad 0x0000 0 0
+at 5170 pad 0x8000 0 0
+at 5172 pad 0x0000 0 0
+at 5182 pad 0x0000 0 60
+at 5202 pad 0x1000 0 0
+at 5204 pad 0x0000 0 0
+at 5214 pad 0x0400 0 0
+at 5216 pad 0x0000 0 0
+at 5222 pad 0x0400 0 0
+at 5224 pad 0x0000 0 0
+at 5230 pad 0x0400 0 0
+at 5232 pad 0x0000 0 0
+at 5238 pad 0x0400 0 0
+at 5240 pad 0x0000 0 0
+at 5246 pad 0x8000 0 0
+at 5248 pad 0x0000 0 0
 at 12 shot title
 at 25 shot main-menu
 at 33 shot episodes
@@ -739,75 +761,75 @@ at 53 shot episodes-up
 at 77 shot episodes-down
 at 101 shot load-empty
 at 125 shot load-empty-1
-at 149 shot options
-at 165 shot main-wrap-down
-at 173 shot main-wrap-up
-at 197 shot title-back
-at 205 shot main-by-a
-at 261 shot opt-fx-max
-at 389 shot opt-fx-min
-at 525 shot opt-music-max
-at 653 shot opt-music-min
-at 773 shot opt-controls-swapped
-at 853 shot opt-turn-max
-at 925 shot opt-turn-min
-at 1005 shot opt-look-max
-at 1077 shot opt-look-min
-at 1125 shot opt-restored
-at 1165 shot skills
-at 1189 shot skills-wrap
-at 1197 shot episodes-back
-at 1301 shot ep0-play
-at 1313 shot pause-menu
-at 1457 shot pause-save-empty
-at 1481 shot pause-load-empty
-at 1513 shot pause-options
-at 1545 shot pause-quit
-at 1557 shot ep0-title
-at 1673 shot ep1-play
-at 1705 shot ep1-title
-at 1817 shot ep2-play
-at 1873 shot ep2-title
-at 1977 shot ep3-play
-at 2009 shot ep3-title
-at 2145 shot ep4-play
-at 2201 shot ep4-title
-at 2321 shot before-save-b0
-at 2351 shot saving-b0
-at 2649 shot saved-b0
-at 2657 shot save-slots-b0
-at 2739 shot before-save-b1
-at 2777 shot saving-b1
-at 3075 shot saved-b1
-at 3083 shot save-slots-b1
-at 3151 shot load-slots-b
-at 3155 shot loading-b0
-at 3163 shot loaded-b0
-at 3229 shot pause-load-b1
-at 3241 shot loading-b1
-at 3249 shot loaded-b1
-at 3463 shot before-save-c0
-at 3493 shot saving-c0
-at 3791 shot saved-c0
-at 3799 shot save-slots-c0
-at 3881 shot before-save-c1
-at 3919 shot saving-c1
-at 4217 shot saved-c1
-at 4225 shot save-slots-c1
-at 4293 shot load-slots-c
-at 4297 shot loading-c0
-at 4305 shot loaded-c0
-at 4371 shot pause-load-c1
-at 4383 shot loading-c1
-at 4391 shot loaded-c1
-at 4575 shot before-save-b2
-at 4613 shot saving-b2
-at 4911 shot saved-b2
-at 4919 shot save-slots-b2
-at 4995 shot pause-load-c0-over-b2
-at 4999 shot loading-c0-over-b2
-at 5007 shot loaded-c0-over-b2
-at 5063 shot pause-load-b2-over-c0
-at 5075 shot loading-b2-over-c0
-at 5083 shot loaded-b2-over-c0
-at 5169 shot end-title
+at 157 shot options
+at 173 shot main-wrap-down
+at 181 shot main-wrap-up
+at 205 shot title-back
+at 213 shot main-by-a
+at 293 shot opt-fx-max
+at 421 shot opt-fx-min
+at 557 shot opt-music-max
+at 685 shot opt-music-min
+at 829 shot opt-controls-swapped
+at 909 shot opt-turn-max
+at 981 shot opt-turn-min
+at 1061 shot opt-look-max
+at 1133 shot opt-look-min
+at 1181 shot opt-restored
+at 1237 shot skills
+at 1261 shot skills-wrap
+at 1269 shot episodes-back
+at 1373 shot ep0-play
+at 1385 shot pause-menu
+at 1529 shot pause-save-empty
+at 1553 shot pause-load-empty
+at 1585 shot pause-options
+at 1641 shot pause-quit
+at 1653 shot ep0-title
+at 1769 shot ep1-play
+at 1801 shot ep1-title
+at 1913 shot ep2-play
+at 1969 shot ep2-title
+at 2073 shot ep3-play
+at 2105 shot ep3-title
+at 2241 shot ep4-play
+at 2297 shot ep4-title
+at 2417 shot before-save-b0
+at 2447 shot saving-b0
+at 2745 shot saved-b0
+at 2753 shot save-slots-b0
+at 2835 shot before-save-b1
+at 2873 shot saving-b1
+at 3171 shot saved-b1
+at 3179 shot save-slots-b1
+at 3247 shot load-slots-b
+at 3251 shot loading-b0
+at 3259 shot loaded-b0
+at 3325 shot pause-load-b1
+at 3337 shot loading-b1
+at 3345 shot loaded-b1
+at 3559 shot before-save-c0
+at 3589 shot saving-c0
+at 3887 shot saved-c0
+at 3895 shot save-slots-c0
+at 3977 shot before-save-c1
+at 4015 shot saving-c1
+at 4313 shot saved-c1
+at 4321 shot save-slots-c1
+at 4389 shot load-slots-c
+at 4393 shot loading-c0
+at 4401 shot loaded-c0
+at 4467 shot pause-load-c1
+at 4479 shot loading-c1
+at 4487 shot loaded-c1
+at 4671 shot before-save-b2
+at 4709 shot saving-b2
+at 5007 shot saved-b2
+at 5015 shot save-slots-b2
+at 5091 shot pause-load-c0-over-b2
+at 5095 shot loading-c0-over-b2
+at 5103 shot loaded-c0-over-b2
+at 5159 shot pause-load-b2-over-c0
+at 5171 shot loading-b2-over-c0
+at 5179 shot loaded-b2-over-c0
+at 5265 shot end-title

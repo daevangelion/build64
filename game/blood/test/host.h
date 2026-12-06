@@ -56,6 +56,8 @@ extern uint32_t host_snd_requests;
 extern int32_t host_snd_listeners;
 /* The last eng_snd_music track (-1: none yet). */
 extern int32_t host_music_track;
+/* The playing song (eng_snd_song), "" none. */
+extern char host_music_song[16];
 extern uint32_t host_2d_calls;
 extern FILE *host_2d_log;
 /* Called for every 2D call when set (blood-trace --view). */

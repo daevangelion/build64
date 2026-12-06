@@ -23,4 +23,4 @@ disasm	did	\bobjdump\b[^\n]*(-d|--disassemble)\b[^\n]*\.(exe|dll)|\bunidasm\b|\b
 disasm	both	\bFUN_[0-9a-f]{8}\b
 xagent	did	history://|sessions://
 memory	did	xd://(recall|reflect)
-gameref	both	ref/nblood-game|ref/sw-game
+gameref	both	ref/nblood-game|ref/sw-game|ref/duke-game

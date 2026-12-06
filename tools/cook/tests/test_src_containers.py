@@ -163,13 +163,21 @@ class CutsTest(unittest.TestCase):
         anim = src_anm.parse(src_anm.build(6, 4, pal, [src_anm.encode_dump(f.ravel())], rate=10))
         data, report = n64_cuts.section([("A", anim)], 2)
         magic, version, count, _ = struct.unpack_from(">4sIII", data)
-        w, h, rate, frames, at, size = struct.unpack_from(">HHHHII", data, 16)
-        self.assertEqual((magic, count, w, h, rate, frames, at), (b"B64V", 1, 3, 2, 10, 1, 32))   # header, one row
+        w, h, period, frames, at, size = struct.unpack_from(">HHHHII", data, 16)
+        self.assertEqual((magic, version, count, w, h, period, frames, at), (b"B64V", 2, 1, 3, 2, 12, 1, 32))   # header, one row
         first, end = struct.unpack_from(">II", data, at + 512)
         out = np.zeros(6, np.uint8)
         src_anm.run_skip_dump(data[at + first:at + end], out)
         self.assertEqual(out.reshape(2, 3).tolist(), [[0, 0, 0], [0, 9, 0]])   # decimated: rows 0, 2; columns 0, 2, 4
         self.assertEqual(report["A"]["bytes"], size)
+        # The game's own periods (duke-cook.md 7); a rate that is no whole period gives 0.
+        data, _ = n64_cuts.section([("A", anim), ("B", anim)], 2, periods=[9, 18])
+        self.assertEqual([struct.unpack_from(">H", data, 16 + 16 * k + 4)[0] for k in (0, 1)], [9, 18])
+        odd = src_anm.parse(src_anm.build(6, 4, pal, [src_anm.encode_dump(f.ravel())], rate=7))
+        data, _ = n64_cuts.section([("A", odd)])
+        self.assertEqual(struct.unpack_from(">H", data, 20)[0], 0)
+        with self.assertRaises(Exception):
+            n64_cuts.section([("A", anim)], periods=[9, 10])
 
 
 class PlainMapTest(unittest.TestCase):

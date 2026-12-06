@@ -12,6 +12,7 @@
     observe m4-cost                 records mix cost per tick (cart: emulated)
     observe m4-pool                 records the audio pool peak; fails above
                                     its row
+    observe m10-midi  K=V ...       fields of `snd-midi:` (the MIDI sequencer)
 """
 import re
 
@@ -110,4 +111,5 @@ CHECKS = {
     "m4-expect": expect,
     "m4-cost": cost,
     "m4-pool": pool,
+    "m10-midi": line_check("snd-midi"),
 }

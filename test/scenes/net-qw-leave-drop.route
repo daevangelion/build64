@@ -15,17 +15,23 @@ observe log '(?s)^qw-client: state=PLAYING.*^ui: online end dropped=1 .*^ui: new
 # JOIN SERVER, played a little, then idle until the server is gone (tick 1500 at the latest)
 at 20 pad 0x1000 0 0
 at 22 pad 0x0000 0 0
-at 28 pad 0x0800 0 0
+at 28 pad 0x0400 0 0
 at 30 pad 0x0000 0 0
-at 36 pad 0x8000 0 0
+at 36 pad 0x0400 0 0
 at 38 pad 0x0000 0 0
-at 194 pad 0x0000 0 60
-at 314 pad 0x0000 0 0
-at 316 pad 0x0000 50 0
-at 356 pad 0x0000 0 0
-at 358 pad 0x2000 0 0
-at 378 pad 0x0000 0 60
-at 498 pad 0x0000 0 0
+at 44 pad 0x8000 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x0400 0 0
+at 54 pad 0x0000 0 0
+at 60 pad 0x8000 0 0
+at 62 pad 0x0000 0 0
+at 218 pad 0x0000 0 60
+at 338 pad 0x0000 0 0
+at 340 pad 0x0000 50 0
+at 380 pad 0x0000 0 0
+at 382 pad 0x2000 0 0
+at 402 pad 0x0000 0 60
+at 522 pad 0x0000 0 0
 at 1500 pad 0x4000 0 0
 at 1502 pad 0x0000 0 0
 # NEW GAME episode 1, walked, quit; NEW GAME episode 2, walked, quit

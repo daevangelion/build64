@@ -7,7 +7,7 @@
  *   kind FIXED : placed by the platform (stack, framebuffers, Z); sized
  *                here, checked at boot.
  *   kind CARVE : carved by mem_boot_carve in this order.
- * The rows sum to 4082 KiB; the remaining 14 KiB of the 4096 are reserve
+ * The rows sum to 4090 KiB; the remaining 6 KiB of the 4096 are reserve
  * (map 448 -> 560 -> 600 -> 664, tiles 1152 -> 1088 -> 1076, gpu 232 ->
  * 192, game resources 112, render 160 -> 184 (per-item wall heights and a
  * larger flood span cache, Main's decision) -> 196 (the listed sprites'
@@ -34,9 +34,11 @@
  * record (libdragon crashqr: about 5 KB of resident code), Main's decision
  * (reserve 22 -> 14); gpu 192 -> 144, its 48 KiB to tiles 1008 -> 1056:
  * C1 frees the 48 KiB record buffer, gpu measured 143,568 B, all at boot,
- * Main's decision.
+ * Main's decision; image 704 -> 712: the MIDI sequencer and voices
+ * (engine/snd/midi.c, D31) and the test image's .sdata step, Main's
+ * decision (reserve 14 -> 6).
  * Tools parse this file: keep one B64_POOL per line, decimal KiB. */
-B64_POOL(image,     704, IMAGE)
+B64_POOL(image,     712, IMAGE)
 B64_POOL(stack,      64, FIXED)
 B64_POOL(fb,        300, FIXED)
 B64_POOL(zbuf,      150, FIXED)

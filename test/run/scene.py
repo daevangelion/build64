@@ -48,9 +48,12 @@ spec.loader.exec_module(routec)
 # The build's pool table: Shadow Warrior's own (engine/test/module.mk), whose
 # boot takes its stock table on a console without the Expansion Pak
 # (include/b64/mem.h mem_select): on ares without ARES_EXPANSION_PAK=true, on
-# the host with B64_NO_PAK=1. main() sets POOLS for the run's mode.
+# the host with B64_NO_PAK=1; Duke Nukem 3D's stock table. main() sets POOLS
+# for the run's mode.
 def pools_table(mode):
     """The pool table a run in `mode` boots with."""
+    if os.environ.get("B64_GAME") == "duke":
+        return ROOT / "include/b64/pools-duke.def"
     if os.environ.get("B64_GAME") != "sw":
         return ROOT / "include/b64/pools.def"
     stock = mode == "ares" or (mode == "host" and os.environ.get("B64_NO_PAK") == "1")
@@ -130,27 +133,32 @@ def pools_check(text, cart):
         found[match[1]] = tuple(int(match[i], 16 if i == 2 else 10) for i in range(2, 7))
     if set(found) != {r[0] for r in expected}:
         raise ValueError("pool report missing or extra rows")
+    # A row's end carved off at boot (engine/mem/budget.c mem_carve_tail: the
+    # MIDI song row from the tile row, architecture 4.1): the row reports
+    # its budget less the carve; the carve keeps its place at the row's end.
+    carved = {m[1]: int(m[2]) for m in re.finditer(r"^pool (\w+) tail carve (\d+) bytes", text, re.M)}
     previous_end = None
     intervals = []
     pak = any(kind == "PAK" for _, _, kind in expected)
     for name, kib, kind in expected:
         base, size, used, peak, actual_kind = found[name]
+        tail = carved.get(name, 0)
         # PAK rows (include/b64/mem.h B64_PAK) are CARVE rows placed in the Pak.
-        if size != int(kib) * 1024 or actual_kind != {"IMAGE": 0, "FIXED": 1, "CARVE": 2, "PAK": 2}[kind] or not base or not 0 <= used <= peak:
+        if size + tail != int(kib) * 1024 or actual_kind != {"IMAGE": 0, "FIXED": 1, "CARVE": 2, "PAK": 2}[kind] or not base or not 0 <= used <= peak:
             raise ValueError("pool accounting mismatch: " + name)
         if peak > size:
             raise ValueError("pool overflow: " + name)
         if kind == "CARVE":
             if previous_end is not None and base != previous_end:
                 raise ValueError("noncontiguous carve: " + name)
-            previous_end = base + size
+            previous_end = base + size + tail
         if cart and kind == "PAK":
             if not 0x80400000 <= base < base + size <= 0x80800000:
                 raise ValueError("Pak pool outside the Pak's 4 MiB: " + name)
         elif cart and not 0x80000000 <= base <= base + max(size, used) <= 0x80400000:
             raise ValueError("pool outside stock 4 MiB: " + name)
         # Image's linked extent, not its budget, owns physical addresses.
-        intervals.append((base, base + (used if kind == "IMAGE" else size), name))
+        intervals.append((base, base + (used if kind == "IMAGE" else size + tail), name))
     if cart and pak:
         # D27's display in the Pak (plat/n64/surfaces.c): three 640x400
         # frame buffers from 0x80480000 and the Z buffer at 0x80700000.
