@@ -18,7 +18,8 @@ extern const int gViewX0, gViewY0, gViewX1, gViewY1;
  * middle rows), the HUD layers at full scale. With bAnchor, stat bits 256
  * and 512 (the reference's left and right alignment) keep a sprite at the
  * left or right edge, otherwise it is centred; the HUD layers keep their
- * top, bottom or centre. A full view is passed through unchanged. */
+ * top, bottom or centre. A full view is passed through unchanged. nLayer
+ * may carry ENG_2D_BLEND50 (the crosshair). */
 void viewRotateSprite(int nLayer, int32_t sx, int32_t sy, int32_t zoom, int32_t angle, int32_t picnum, int32_t shade,
     int32_t pal, int32_t stat, int32_t cx1, int32_t cy1, int32_t cx2, int32_t cy2, bool bAnchor);
 

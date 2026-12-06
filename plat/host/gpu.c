@@ -264,10 +264,12 @@ static void put(int px,int py,uint32_t colour,const unsigned s8[3],float zb)
  unsigned pos=(unsigned)(py*bw+px),rgb[3],k;
  for(k=0;k<3;++k)rgb[k]=(((colour>>(24-8*k))&255u)*s8[k]+128u)>>8;
  if(material.flags&(B64_GPU_BLEND33|B64_GPU_BLEND66)) {
-  unsigned old=pixels[pos],n=material.flags&B64_GPU_BLEND33 ? 1 : 2;
+  /* n/d of the surface: 1/3, 2/3, or both flags (BLEND50) 1/2 */
+  unsigned old=pixels[pos],b=material.flags&B64_GPU_BLEND50,n=b==B64_GPU_BLEND33 ? 1 : b==B64_GPU_BLEND66 ? 2 : 1,
+           d=b==B64_GPU_BLEND50 ? 2 : 3;
   for(k=0;k<3;++k) {
    unsigned o5=(old>>(11-5*k))&31u,o8=o5<<3|o5>>2;
-   rgb[k]=(rgb[k]*n+o8*(3-n)+1)/3;
+   rgb[k]=(rgb[k]*n+o8*(d-n)+d/2)/d;
   }
  } else if(!(material.flags&B64_GPU_NO_DEPTH))depth[pos]=zb;
  { /* The RDP's magic-square dither: a channel's dropped 3 bits round it up

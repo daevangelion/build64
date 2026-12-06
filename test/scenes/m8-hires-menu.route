@@ -7,9 +7,9 @@
 # (played: forward, fire), then to 320x240 (played). Pictures of every
 # menu and play step. Runs only with the Pak (ARES_EXPANSION_PAK=true):
 # without one there is no RESOLUTION row. B64_GAME=blood, a --game --ui
-# pack, a fresh B64_SAVE_FILE on the host. vi-edge (ViEdge,
-# test/run/viedge-checks.py): every picture's VI output area at SCREEN
-# EDGE X and Y 2, in each of the three modes (640x400 interlaced included).
+# pack, a fresh B64_SAVE_FILE on the host. hud-edge (HudEdge,
+# test/run/hudedge-checks.py): every picture at SCREEN EDGE X and Y 2,
+# in each of the three modes (640x400 interlaced included).
 scene m8-hires-menu
 start boot
 map e1m1
@@ -17,7 +17,7 @@ ticks 660
 seed 0
 game blood front
 observe pools
-observe vi-edge 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
+observe hud-edge 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
 at 10 pad 0x1000 0 0
 at 12 pad 0x0000 0 0
 at 14 pad 0x0400 0 0

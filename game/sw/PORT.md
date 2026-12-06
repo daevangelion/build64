@@ -98,7 +98,9 @@ openings (3.5) are list entries of the frame's own view. `game_draw_2d`: the pan
 (weapon, timed messages), the status bar drawn from the player's state each frame (panel.c
 `PlayerDrawPanelInfo`, inv.c `PlayerDrawInventory`, the compass) in direct mode, the crosshair,
 the dive meter; layers: status bar ENG_2D_HUD_BOTTOM, other status-area pieces HUD_TOP, the
-weapon and crosshair ENG_2D_VIEW. Per player: the far-sector list, the sprite copies, the eye, the
+weapon ENG_2D_VIEW, the crosshair ENG_2D_VIEW | ENG_2D_BLEND50 (sw-view.md 11: tile 2326 shade 10
+corner-placed at the view window's centre, while `eng_crosshair()`, the front end's CROSSHAIR
+row, default on from game_declare; not from outside or a camera). Per player: the far-sector list, the sprite copies, the eye, the
 last valid camera, the third-person distance (the engine asks all views' cameras of a frame
 before drawing them).
 

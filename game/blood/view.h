@@ -72,7 +72,7 @@ typedef struct VIEWFRAME {
 } VIEWFRAME;
 extern VIEWFRAME gViewFrame;
 /* The view options of the reference's configuration defaults. */
-extern int gViewHBobbing, gViewVBobbing, gSlopeTilting, gAimReticle, gCenterHoriz;
+extern int gViewHBobbing, gViewVBobbing, gSlopeTilting, gCenterHoriz;
 
 /* The reference interpolates between ticks for display. The cart presents
  * at the tick rate (architecture section 3), so these are named no-ops. */

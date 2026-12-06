@@ -36,6 +36,10 @@
 #include "plat/n64/gpu.h"
 #include "build_id.h"   /* B64_TEST */
 #define MODE_MASK (B64_GPU_CUTOUT|B64_GPU_BLEND33|B64_GPU_BLEND66|B64_GPU_NO_DEPTH)
+/* The blender's surface share (fog alpha) of a blend mode: BLEND33 1/3,
+ * BLEND66 2/3, both (BLEND50) 1/2. */
+static inline int blend_alpha(int mode)
+{ return (mode&B64_GPU_BLEND50)==B64_GPU_BLEND50 ? 128 : mode&B64_GPU_BLEND33 ? 85 : 170; }
 /* The batch ring: polygon records (rsp_gpu.S) stored uncached, 8 bytes a
  * store, and queued a batch at a time. Written through the D-cache, the
  * ring took half of it from the frame's other data (measured on E1M1 pose
@@ -261,8 +265,8 @@ __attribute__((noinline,cold)) static void set_mode(int mode,int kind,int filter
  /* Half opaque or more: filtered cut-outs keep the outline point sampling draws. */
  rdpq_mode_alphacompare(mode&B64_GPU_CUTOUT ? 128 : 0);
  if(mode&(B64_GPU_BLEND33|B64_GPU_BLEND66)) {
-  /* build-render.md 5.3: 1/3 or 2/3 of the surface over what is behind. */
-  rdpq_set_fog_color(RGBA32(0,0,0,mode&B64_GPU_BLEND33 ? 85 : 170));
+  /* build-render.md 5.3: 1/3 or 2/3 of the surface over what is behind (both: 1/2). */
+  rdpq_set_fog_color(RGBA32(0,0,0,blend_alpha(mode)));
   rdpq_mode_blender(RDPQ_BLENDER((IN_RGB,FOG_ALPHA,MEMORY_RGB,INV_MUX_ALPHA)));
  } else rdpq_mode_blender(0);
  rdpq_mode_end();
@@ -567,7 +571,7 @@ __attribute__((noinline,cold)) static void set_rect_mode(int mode)
  rdpq_mode_zbuf(false,false);
  rdpq_mode_alphacompare(mode&B64_GPU_CUTOUT ? 128 : 0);
  if(mode&(B64_GPU_BLEND33|B64_GPU_BLEND66)) {
-  rdpq_set_fog_color(RGBA32(0,0,0,mode&B64_GPU_BLEND33 ? 85 : 170));
+  rdpq_set_fog_color(RGBA32(0,0,0,blend_alpha(mode)));
   rdpq_mode_blender(RDPQ_BLENDER((IN_RGB,FOG_ALPHA,MEMORY_RGB,INV_MUX_ALPHA)));
  } else rdpq_mode_blender(0);
  rdpq_mode_end();

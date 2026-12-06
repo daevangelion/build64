@@ -104,21 +104,32 @@ typedef struct {
  void (*overlay)(uint32_t view, int32_t horizon_q8);
 } b64_render_hooks_t;
 void b64_render_set_hooks(const b64_render_hooks_t *hooks);
-/* The player option the renderer applies from the next frame it draws (the
- * front end's TEXTURES, include/b64/ui.h; 0 = the default):
- * b64_render_sharp 1: every world surface and sprite point sampled
- * (docs/design/render.md 5, Filtering). SCREEN EDGE is not the
- * renderer's: it sizes the whole picture on the television
- * (engine/core/sys.h sys_display_set, render.md 6.3). */
-extern uint8_t b64_render_sharp;
+/* Player options the renderer applies from the next frame it draws (the
+ * front end's TEXTURES and SCREEN EDGE X and Y, include/b64/ui.h; 0 = the
+ * defaults). b64_render_sharp 1: every world surface and sprite point
+ * sampled (docs/design/render.md 5, Filtering). b64_draw2d_edge_x, _y
+ * 0..6: the 2D layer's HUD and text moved inward from the screen's outer
+ * edges by edge_x/60 of its width and edge_y/60 of its height, across at
+ * least B64_DRAW2D_MIN_X at every setting; the 3D view and the view
+ * layer do not move (render.md 6.3). */
+extern uint8_t b64_render_sharp, b64_draw2d_edge_x, b64_draw2d_edge_y;
+/* The columns the VI never shows at either end of a line (measured on
+ * ares: its first 8 and last 7 dots, columns 0-3 of 320): HUD and text
+ * keep this far in at SCREEN EDGE X 0. */
+#define B64_DRAW2D_MIN_X 5
 /* Or'ed into eng_rotatesprite's layer by the engine's own pictures and
- * text (the front end, the message lines): its y and clip rows are in the
+ * text (the front end, the message lines): no automatic inset (the caller
+ * places it with b64_draw2d_inset); its y and clip rows are in the
  * engine's 320x240 layout (not the virtual 320x200): on the Expansion
  * Pak's 640x400 screen
  * (architecture D27, the 320x200 grid at 2x) the anchor's row is scaled
  * by 5/6, down to a whole grid row, its pictures still one grid pixel a
  * texel. */
 #define B64_DRAW2D_PLACED 0x100
+/* Inside an open 2D layer: the current view's SCREEN EDGE inset in
+ * pixels, left, top, right, bottom (0 on an edge between split views), in
+ * the engine's 320x240 layout. */
+void b64_draw2d_inset(int32_t out[4]);
 /* Inside an open 2D layer: the rows of that layout that keep n rows of a
  * picture (a line of text and the gap under it) apart once placed: n, or
  * on the 640x400 screen the fewest whose 5/6 is at least n. */

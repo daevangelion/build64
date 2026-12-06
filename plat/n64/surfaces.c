@@ -23,7 +23,6 @@ extern uint32_t sys_hardware_rdram;
  * (code unit front). */
 #define PAK_Z 0x80700000u
 int sys_display_pak;
-vi_borders_t sys_display_borders;
 uintptr_t sys_stack_base(void) { return 0x80400000u-B64_BYTES_stack; }
 uintptr_t sys_z_base(void) { return sys_stack_base()-B64_POOL_BYTES(zbuf); }
 uintptr_t sys_fb_base(void) { return sys_z_base()-B64_POOL_BYTES(fb); }

@@ -1,11 +1,16 @@
 # build64 player manual
 
-How to play **Blood** on the Nintendo 64 with a build64 ROM
-([BUILDING.md](BUILDING.md) makes one).
+How to play **Blood** and **Shadow Warrior** on the Nintendo 64 with a
+build64 ROM ([BUILDING.md](BUILDING.md) makes one). Both games share the
+same menus, options, saves and split screen; only the controls in play and
+the games' own contents differ.
 
 ## Hardware and emulators
 
-- **Memory**: a stock 4 MiB Nintendo 64. The Expansion Pak is not used.
+- **Memory**: a stock 4 MiB Nintendo 64 runs both games. An Expansion Pak
+  is optional: it adds the RESOLUTION option (640x240 and 640x400), and
+  Shadow Warrior uses it for full-resolution world textures (without it,
+  its world textures are drawn at half resolution).
 - **Saves**: the cartridge's 128 KiB FlashRAM. The ROM header declares it
   (libdragon's homebrew header and the EverDrive-64 ROM configuration), so
   emulators and flashcarts that read the header give the ROM a FlashRAM
@@ -13,7 +18,7 @@ How to play **Blood** on the Nintendo 64 with a build64 ROM
 - **Emulator**: developed and tested on ares in its 4 MiB mode.
 - **Controllers**: one per player, ports 1 to 4.
 
-## Controls in play
+## Controls in play: Blood
 
 | N64 pad | Action |
 | --- | --- |
@@ -33,6 +38,31 @@ How to play **Blood** on the Nintendo 64 with a build64 ROM
 **OPTIONS > CONTROLS > SWAPPED** exchanges Z and R (fire on R, alternate
 fire on Z).
 
+## Controls in play: Shadow Warrior
+
+Shadow Warrior has no alternate fire, so **R** is a shift: hold it for the
+second function of a button.
+
+| N64 pad | Action | With R held |
+| --- | --- | --- |
+| Control stick up / down | move forward / back | |
+| Control stick left / right | turn | |
+| C-left / C-right (hold) | strafe | medkit / night vision |
+| C-up / C-down (hold) | aim up / down; both together: centre the view | look up / down |
+| A (hold) | jump | run lock on / off |
+| B | use (open doors, press switches) | |
+| L (hold) | crouch | crawl lock on / off |
+| Z (hold) | fire | fire |
+| D-pad left / right | previous / next weapon | previous / next item |
+| D-pad up | weapon mode | turn round (180 degrees) |
+| D-pad down | use the selected item | holster the weapon |
+| START | pause menu | |
+
+Smoke, gas and flash bombs and caltrops are items: choose them with R +
+D-pad left / right and use them with D-pad down. Full stick already runs;
+the run lock switches the game's own running mode, which also changes swim
+speed. **SWAPPED** exchanges Z and R as in Blood.
+
 ## Menus
 
 In every menu: up / down (D-pad or stick) choose, **A** or **START**
@@ -47,10 +77,12 @@ selects, **B** goes back.
 - **Options** (left / right change a value): EFFECTS VOLUME and MUSIC
   VOLUME 0 to 15, CONTROLS STANDARD / SWAPPED, TURN SPEED and LOOK SPEED 1
   to 9, TEXTURES (SMOOTH: filtered, the default; SHARP: the original's hard
-  pixels), SCREEN EDGE X and SCREEN EDGE Y 0 to 6 (show the whole picture
-  narrower and shorter, up to 10% in from each side at 6, for TVs that
-  cut the picture's edges; a white frame round the picture shows its edge
-  while you change them: raise each until the frame is whole).
+  pixels), SCREEN EDGE X and SCREEN EDGE Y 0 to 6 (move the HUD, messages and
+  menu text in from the sides and from the top and bottom, up to 10% at
+  6, for TVs that cut the picture's edges; the 3D view stays full; a
+  white frame shows the edge while you change them: raise each until the
+  frame is whole), CROSSHAIR OFF / ON (a half-transparent aiming mark at
+  the view's centre; on by default in Shadow Warrior, off in Blood).
 - **Level end**: KILLS, SECRETS and TIME; A or START goes on to the next
   level.
 
@@ -62,7 +94,8 @@ and the time played; EMPTY and DAMAGED slots cannot be loaded. Saving is
 disabled in multiplayer, as in the original game.
 
 A save holds what has changed since the level started and is compressed;
-late in a busy level it can reach about 34 KB of the 48 KB a slot can hold.
+late in a busy level it can reach about 34 KB (Blood) or 18 KB (Shadow
+Warrior) of the 48 KB a slot can hold.
 If a save would not fit, SAVE TOO LARGE is shown and the slot keeps its
 previous save.
 
@@ -99,6 +132,11 @@ menu. The options (controls layout, turn and look speed) apply to every
 player. At the end of a match MATCH OVER shows each player's frags and
 deaths (teams: RED and BLUE); START plays again, B quits.
 
+Shadow Warrior uses the same screen with its own names: GAME is
+Cooperative, WangBang (spawn), WangBang (no spawn) or Team Play, and its
+multiplayer maps (the four WangBang maps and the two capture-the-flag
+maps) appear only here, not in the single-player episode list.
+
 ## Shareware and registered ROMs
 
 - **Shareware** (Blood v1.11): episode 1, E1M1 to E1M8; sound effects, no
@@ -106,3 +144,11 @@ deaths (teams: RED and BLUE); START plays again, B quits.
 - **Registered** (Blood 1.21 with Cryptic Passage): every episode, the
   Plasma Pak, the BloodBath maps and Cryptic Passage (68 maps; BB9 is left
   out), and the CD tracks as music.
+- **Shadow Warrior shareware** (1.2): the first four levels ($BULLET,
+  $DOZER, $SHRINE, $WOODS); sound effects, no music.
+- **Shadow Warrior** (your own copy): all 28 maps of the game, with its CD
+  tracks as music.
+- **Twin Dragon**: its own cart, its 16 maps in place of the same-named
+  Shadow Warrior maps, with the other 12 slots as in Shadow Warrior.
+- **Wanton Destruction**: its own cart, its 28 maps plus its four extra
+  multiplayer maps (32 in all).

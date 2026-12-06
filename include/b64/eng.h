@@ -135,11 +135,23 @@ void eng_msg_to(int32_t player, const char *text, int32_t pal, int32_t priority)
  * space and nothing is drawn outside the viewport.
  * On the Expansion Pak's 640x400 screen (architecture D27) the virtual
  * screen is drawn at exactly 2x by every layer, 1:1 (a split view's 320x100
- * or 160x100 likewise): no 1.2 rows, no moves. */
+ * or 160x100 likewise): no 1.2 rows, no moves.
+ * ENG_2D_BLEND50 or'd into `layer`: this one picture is drawn half over
+ * what is behind it (out = (picture + behind) / 2, an alpha blend of the
+ * back end, no lookup table), in place of stat bits 1 and 32; everything
+ * else as without it, in every screen mode and split view. */
 enum { ENG_2D_VIEW, ENG_2D_HUD_TOP, ENG_2D_HUD_BOTTOM, ENG_2D_HUD_CENTRE };
+#define ENG_2D_BLEND50 0x200
 void eng_rotatesprite(int32_t layer, int32_t sx, int32_t sy, int32_t zoom, int32_t angle,
                       int32_t picnum, int32_t shade, int32_t pal, int32_t stat,
                       int32_t cx1, int32_t cy1, int32_t cx2, int32_t cy2);
+/* The front end's CROSSHAIR option (docs/specs/sw-view.md 11): 1 on, 0
+ * off. The game draws its own crosshair while it is 1 (through
+ * ENG_2D_BLEND50). It starts as the settings record holds it, or the
+ * game's game_decl_t.crosshair; without the front end (a play scene, the
+ * server) always the game's default. Any time; it may change while the
+ * game is paused. */
+int32_t eng_crosshair(void);
 /* Diagnostic line to the engine log (integer conversions only; a floating
  * conversion is a fatal error). */
 void eng_log(const char *fmt, ...) __attribute__((format(printf,1,2)));

@@ -80,9 +80,10 @@ static int above(const msg_t *a,const msg_t *b)
  if(a->added!=b->added)return a->added>b->added;
  return a->seq>b->seq;
 }
+int32_t b64_msg_left=-1;
 void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
 {
- const msg_t *pick[MSG_LINES_MAX]; int32_t n=0,k,shade,first,lines=mq.lines; uint32_t i;
+ const msg_t *pick[MSG_LINES_MAX]; int32_t n=0,k,shade,first,lines=mq.lines,e[4]; uint32_t i;
  /* A split view shows fewer lines (D23's compact and small HUDs): 2 in a
   * half, 1 in a quarter. Each glyph is a picture of the view's 2D layer,
   * every view draws its own: bb1 4 views spent 2.6 ms a frame on 2
@@ -100,7 +101,11 @@ void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
   for(k=n<lines ? n++ : n;k>0 && above(m,pick[k-1]);--k)if(k<lines)pick[k]=pick[k-1];
   if(k<lines)pick[k]=m;
  }
+ b64_msg_left=-1;
  if(!mq.font || !n)return;
+ /* SCREEN EDGE: the lines' corner moves in by the view's inset (across at
+  * least the VI's hidden columns); a centred line stays inside it */
+ b64_draw2d_inset(e);
  /* Shown oldest at the top: the picks by add time. */
  for(i=1;i<(uint32_t)n;++i) {
   const msg_t *m=pick[i];
@@ -111,14 +116,18 @@ void b64_msg_draw(int32_t clock,int32_t player,int32_t layout)
  shade=mq.step*n<mq.top ? mq.step*n : mq.top;
  for(k=0;k<n;++k,shade-=mq.spread/n) {
   /* one glyph height apart (b64_draw2d_rows: on the 640x400 screen too) */
-  const unsigned char *c=(const unsigned char *)pick[k]->text; int32_t x=mq.x,y=mq.y+k*b64_draw2d_rows(mq.font[4]);
+  const unsigned char *c=(const unsigned char *)pick[k]->text; int32_t x=mq.x+e[0],y=mq.y+e[1]+k*b64_draw2d_rows(mq.font[4]);
 #if B64_UI_EXT
   if(mq.align) {   /* centred on x (n64-ui.md 6.1, MSG_ALIGN) */
-   int32_t w=0; const unsigned char *t;
+   int32_t w=0,r=(layout==GAME_LAYOUT_QUARTER ? B64_WIDTH/2 : B64_WIDTH)-e[2]; const unsigned char *t;   /* r: the view's inset right edge (a quarter view is 160 wide) */
    for(t=c;*t;++t) { unsigned g=((unsigned)*t-32u)&127u; if(g<mq.font[2] && mq.font[8+g])w+=mq.font[8+g]+mq.font[3]; }
-   x=mq.x-(w>0 ? w-mq.font[3] : 0)/2;
+   w=w>0 ? w-mq.font[3] : 0;
+   x=mq.x-w/2;
+   if(x+w>r)x=r-w;
+   if(x<e[0])x=e[0];
   }
 #endif
+  if(b64_msg_left<0 || x<b64_msg_left)b64_msg_left=x;
   for(;*c;++c) {
    unsigned g=((unsigned)*c-32u)&127u;
    if(g>=mq.font[2] || !mq.font[8+g])continue;

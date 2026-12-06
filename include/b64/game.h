@@ -47,6 +47,10 @@ typedef struct {
   * tools/cook/codefit.py does; an engine or unknown unit is fatal there,
   * and so is running it in a match or online or naming it in a closure. */
  const char *save_unit;
+ /* The CROSSHAIR option's default (docs/specs/sw-view.md 11; the front
+  * end's row, b64/eng.h eng_crosshair): 0 off (Blood), 1 on (Shadow
+  * Warrior). A settings record written before the option takes it. */
+ uint32_t crosshair;
 } game_decl_t;
 void game_declare(game_decl_t *out);
 

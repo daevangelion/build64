@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Pictures of the VI's output, as the emulator shows the screen, beside a
-# scene's frame-buffer pictures (SCREEN EDGE, docs/design/render.md 6.3:
-# the frame buffer is the same at every step, the VI sizes it). The ROM runs
+# scene's frame-buffer pictures (what a television gets: the VI's area,
+# scaling and the dots it never shows, docs/design/render.md 6.3). The ROM runs
 # on ares with the test harness through test/run/ares.sh (ARES_DRIVER: the
 # private X server, video presented); at each of the scene's first COUNT
 # guest pictures (the harness's `TESTHARNESS screenshot` line) the

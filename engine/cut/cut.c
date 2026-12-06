@@ -10,8 +10,11 @@
  * at the start. Frame k is decoded, and cued, in the first tick whose clock
  * reaches t_k (frame 0 in eng_cut_start); every frame is decoded in order.
  * The block is read ahead through engine/io in pieces of up to 8 KiB into a
- * 128 KiB window (one read in flight); a frame due before its bytes are in
- * is waited for at once (counted `late`), so the schedule holds.
+ * window of 128 KiB, or of what the arena leaves when that is less (the
+ * stock 4 MiB table's smaller tile row, include/b64/pools-sw-stock.def),
+ * as long as it holds the block's head and its largest frame's stream (one
+ * read in flight); a frame due before its bytes are in is waited for at
+ * once (counted `late`), so the schedule holds.
  *
  * Memory, from start to end: the tile cache's arena when the cache is
  * booted (a game's scenes; b64_tiles_borrow), else (a scene with no map,
@@ -44,7 +47,7 @@ typedef struct {
  int on,borrowed,dirty;
  b64_file_t file;
  int32_t anim;
- uint32_t frames,width,height,scale,x0,y0,block,block_bytes,stream_end;
+ uint32_t frames,width,height,scale,x0,y0,block,block_bytes,stream_end,window_bytes;
  uint8_t *pic,*window; uint16_t *screen,*pal,*hold; uint32_t *offs;
  /* Block offsets: window[0] holds byte `base`; bytes up to `fill` are in. */
  uint32_t base,fill;
@@ -123,7 +126,7 @@ static void read_ahead(void)
 {
  uint32_t room,n;
  if(C.inflight || C.fill>=C.stream_end)return;
- room=WINDOW-(C.fill-C.base);
+ room=C.window_bytes-(C.fill-C.base);
  if(room<CHUNK) {
   uint32_t head=C.next<C.frames ? C.offs[C.next] : C.stream_end,shift=(head-C.base)&~15u;
   if(shift) { memmove(C.window,C.window+shift,C.fill-C.base-shift); C.base+=shift; room+=shift; }
@@ -206,7 +209,7 @@ static void end(int skipped)
 int32_t eng_cut_start(int32_t anim,const uint16_t *hold,uint32_t skip,const uint8_t *ramp,
                       void (*cue)(int32_t frame,void *ctx),void *ctx)
 {
- const uint8_t *r=row_of(anim); uint8_t *p; uint32_t head,need,i,bytes,w,h,f;
+ const uint8_t *r=row_of(anim); uint8_t *p; uint32_t head,fixed,i,bytes,w,h,f,frame_max;
  if(!r)return -1;
  if(C.on)sys_error("cut: animation %ld started while %ld plays",(long)anim,(long)C.anim);
  if(b64_gpu_in_frame())sys_error("cut: start inside a frame");
@@ -214,28 +217,32 @@ int32_t eng_cut_start(int32_t anim,const uint16_t *hold,uint32_t skip,const uint
  if(!w || !h || w>B64_WIDTH || h>B64_HEIGHT || !f || f>FRAMES_MAX || (b64_be32(r+8)&15u) ||
     b64_be32(r+8)>C.file.size || b64_be32(r+12)>C.file.size-b64_be32(r+8) || (b64_be32(r+12)&15u))
   sys_error("cut: animation %ld row",(long)anim);
- need=A16(w*h)+SCREEN_BYTES+512u+A16(2u*f)+A16(4u*(f+1u))+WINDOW;
+ /* Everything but the read window; the window takes the rest, up to
+  * WINDOW. */
+ fixed=A16(w*h)+SCREEN_BYTES+512u+A16(2u*f)+A16(4u*(f+1u));
+ head=512u+4u*(f+1u);
  if(tiles_state()->booted) {
   p=b64_tiles_borrow(&bytes); C.borrowed=1;
-  if(bytes<need)sys_error("cut: arena %lu bytes, %lu needed",(unsigned long)bytes,(unsigned long)need);
  } else {
   if(!own)own=b64_mem_alloc(B64_MEM_tiles,MEMORY);
-  p=own;
+  p=own; bytes=MEMORY;
  }
+ C.window_bytes=bytes<fixed ? 0u : bytes-fixed<WINDOW ? (bytes-fixed)&~15u : WINDOW;
+ if(C.window_bytes<A16(head))
+  sys_error("cut: arena %lu bytes, %lu needed",(unsigned long)bytes,(unsigned long)(fixed+A16(head)));
  C.anim=anim; C.frames=f; C.width=w; C.height=h;
  C.scale=2u*w<=B64_WIDTH && 2u*h<=B64_HEIGHT ? 2u : 1u;
  C.x0=(B64_WIDTH-w*C.scale)/2u; C.y0=(B64_HEIGHT-h*C.scale)/2u;
  C.block=b64_be32(r+8); C.block_bytes=b64_be32(r+12);
  C.screen=(uint16_t *)(void *)p; p+=SCREEN_BYTES;
- C.window=p; p+=WINDOW;
+ C.window=p; p+=C.window_bytes;
  C.pic=p; p+=A16(w*h);
  C.pal=(uint16_t *)(void *)p; p+=512u;
  C.hold=(uint16_t *)(void *)p; p+=A16(2u*f);
  C.offs=(uint32_t *)(void *)p;
  /* The palette and the offsets, read now into the window: the streams
   * after them stay there. */
- head=512u+4u*(f+1u);
- if(A16(head)>C.block_bytes || A16(head)>WINDOW)sys_error("cut: animation %ld block",(long)anim);
+ if(A16(head)>C.block_bytes)sys_error("cut: animation %ld block",(long)anim);
  C.base=0; C.fill=0; C.inflight=0;
  submit(&C.req,C.window,b64_pack_rom(&C.file,C.block),A16(head)); wait_req(&C.req);
  C.fill=A16(head);
@@ -244,13 +251,18 @@ int32_t eng_cut_start(int32_t anim,const uint16_t *hold,uint32_t skip,const uint
   if(ramp)c=(uint32_t)(ramp[c>>11&31u]&31u)<<11 | (uint32_t)(ramp[c>>6&31u]&31u)<<6 | (uint32_t)(ramp[c>>1&31u]&31u)<<1 | (c&1u);
   C.pal[i]=(uint16_t)c;
  }
- C.total=0;
+ C.total=0; frame_max=0;
  for(i=0;i<=f;++i) {
   C.offs[i]=b64_be32(C.window+512u+4u*i);
   if(i ? C.offs[i]<C.offs[i-1u]+3u || C.offs[i]-C.offs[i-1u]>WINDOW-16u : C.offs[0]!=head)
    sys_error("cut: animation %ld frame offsets",(long)anim);
+  if(i && C.offs[i]-C.offs[i-1u]>frame_max)frame_max=C.offs[i]-C.offs[i-1u];
  }
  if(C.offs[f]>C.block_bytes)sys_error("cut: animation %ld frame offsets",(long)anim);
+ /* A frame's stream is read whole into the window (16 bytes for the
+  * window's 16-byte steps). */
+ if(frame_max>C.window_bytes-16u)
+  sys_error("cut: arena %lu bytes, %lu needed",(unsigned long)bytes,(unsigned long)(fixed+A16(frame_max)+16u));
  for(i=0;i<f;++i) { C.hold[i]=hold[i]; C.total+=hold[i]; }
  C.stream_end=A16(C.offs[f]);
  C.skip=skip; C.cue=cue; C.ctx=ctx;
@@ -258,9 +270,10 @@ int32_t eng_cut_start(int32_t anim,const uint16_t *hold,uint32_t skip,const uint
  C.late=C.reads=C.read_bytes=C.presents=C.decode_us_max=C.convert_us_max=C.present_us_max=0;
  memset(C.pic,0,w*h); memset(C.screen,0,SCREEN_BYTES);
  C.on=1;
- log_printf("cut: start anim=%ld frames=%lu size=%lux%lu scale=%lu total=%lu block=%lu skip=%04lx memory=%s\n",
+ log_printf("cut: start anim=%ld frames=%lu size=%lux%lu scale=%lu total=%lu block=%lu skip=%04lx memory=%s window=%lu\n",
   (long)anim,(unsigned long)f,(unsigned long)w,(unsigned long)h,(unsigned long)C.scale,(unsigned long)C.total,
-  (unsigned long)C.block_bytes,(unsigned long)skip,C.borrowed ? "tiles-arena" : "tile-row");
+  (unsigned long)C.block_bytes,(unsigned long)skip,C.borrowed ? "tiles-arena" : "tile-row",
+  (unsigned long)C.window_bytes);
  decode_due();
  read_ahead();
  return 0;

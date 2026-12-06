@@ -9,7 +9,8 @@
 # 30-degree roll, palette 1 with a pickup tint and the opposite roll, none
 # again; the last picture is after the messages' 600 clock units.
 # `play: shot` lines give each picture's frame time, palette loads and tint
-# rectangles (test/run/viewfx-checks.py).
+# rectangles (test/run/viewfx-checks.py). hud-edge: the message lines at
+# least 5 columns in at SCREEN EDGE 0/0 (test/run/hudedge-checks.py).
 scene viewfx-test-e1m1
 start boot
 map e1m1
@@ -46,3 +47,4 @@ at 175 shot after
 observe pools
 observe trace
 observe viewfx
+observe hud-edge 0 0 0 0 0 0 0 0 0

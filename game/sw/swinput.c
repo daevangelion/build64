@@ -26,6 +26,7 @@ void game_declare(game_decl_t *out)
     out->packet_bytes = SW_PACKET_BYTES;
     out->tile_numbers = MAXTILES; /* 6144: the run-time mirror labels 6000-6063 (sw-sim.md 5.2) */
     out->save_unit = "gsave"; /* swsave.c's stream: with save, front unloaded (architecture 6) */
+    out->crosshair = 1; /* the original's option is on by default (sw-view.md 11) */
 }
 
 static int Clamp(int v, int lo, int hi)

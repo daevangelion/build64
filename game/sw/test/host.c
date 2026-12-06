@@ -284,6 +284,17 @@ void eng_msg(const char *text, int32_t pal, int32_t priority)
     eng_msg_to(-1, text, pal, priority);
 }
 
+/* The CROSSHAIR option (b64/eng.h): no front end on the host, so the
+ * game's declared default, as a cart with no settings record. */
+int32_t eng_crosshair(void)
+{
+    game_decl_t decl;
+
+    memset(&decl, 0, sizeof(decl));
+    game_declare(&decl);
+    return decl.crosshair != 0;
+}
+
 /* A host sound engine for the game's sound layer (include/b64/snd.h's
  * Shadow Warrior part; sw-audio.md): every name is a sample, 8 voices by
  * the engine's voice rule (a free voice, else the lowest priority, the

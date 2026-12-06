@@ -107,34 +107,24 @@ static int read_word(void *opaque,uint32_t at,int code,uint32_t *word)
 }
 /* Progressive in every mode: the 400-row screen at a Y scale of 400/240
  * (each layout pixel is two rows high, so every one is on some line), so
- * the still screen needs no field changes. The output area is the one the
- * display last set (SCREEN EDGE's borders, plat/n64/display.c; the SDK's
- * copy of the registers), else, before the display's boot, the preset's
- * whole area; resampled as the display does when it is not the whole. */
+ * the still screen needs no field changes. */
 static void show_vi(void)
 {
  const vi_timing_preset_t *p=&VI_TIMING_NTSC;int tv=get_tv_type();
- uint32_t h=vi_read(VI_H_VIDEO),v=vi_read(VI_V_VIDEO),x0,y0,w,ht;int whole;
  if(tv==TV_PAL)p=&VI_TIMING_PAL;else if(tv==TV_MPAL)p=&VI_TIMING_MPAL;
- if(!h || !v) {
-  h=VI_H_VIDEO_SET(p->display.x0,p->display.x0+p->display.width);
-  v=VI_V_VIDEO_SET(p->display.y0,p->display.y0+p->display.height);
- }
- x0=h>>16&0x3ffu;w=(h&0x3ffu)-x0;y0=v>>16&0x3ffu;ht=(v&0x3ffu)-y0;
- whole=x0==(uint32_t)p->display.x0 && w==(uint32_t)p->display.width && y0==(uint32_t)p->display.y0 &&
-       ht==(uint32_t)p->display.height;
  /* Fatal context cannot allocate callback nodes or wait on an interrupt/RSP.
   * Program the same public SDK timing preset directly, in progressive16bpp. */
  *VI_CTRL=0;*VI_ORIGIN=PhysicalAddr(scr.fb);*VI_WIDTH=scr.w;*VI_V_INTR=2;
  *VI_BURST=p->vi_burst;*VI_V_TOTAL=p->vi_v_total;*VI_H_TOTAL=p->vi_h_total;
  *VI_H_TOTAL_LEAP=p->vi_h_total_leap;*VI_V_BURST=p->vi_v_burst;
- *VI_H_VIDEO=h;*VI_V_VIDEO=v;
- *VI_X_SCALE=(scr.w<<10)/w;
- *VI_Y_SCALE=(scr.h<<11)/ht;
+ *VI_H_VIDEO=VI_H_VIDEO_SET(p->display.x0,p->display.x0+p->display.width);
+ *VI_V_VIDEO=VI_V_VIDEO_SET(p->display.y0,p->display.y0+p->display.height);
+ *VI_X_SCALE=(scr.w<<10)/p->display.width;
+ *VI_Y_SCALE=(scr.h<<11)/p->display.height;
  /* Same NTSC320/16bpp no-AA workaround as SDK display.c. */
- if(whole && p->display.x0<128 && *VI_X_SCALE==0x200)*VI_X_SCALE=0x201;
+ if(p->display.x0<128 && *VI_X_SCALE==0x200)*VI_X_SCALE=0x201;
  __asm__ volatile("sync":::"memory");
- *VI_CTRL=VI_PIXEL_ADVANCE_DEFAULT|(whole ? VI_AA_MODE_NONE : VI_AA_MODE_RESAMPLE)|VI_CTRL_TYPE_16_BPP;
+ *VI_CTRL=VI_PIXEL_ADVANCE_DEFAULT|VI_AA_MODE_NONE|VI_CTRL_TYPE_16_BPP;
 }
 /* kind: CRASHQR_EXCEPTION (regs are the exception's), _ASSERT or _ERROR
  * (regs are the `break` exception's, fatal_message; origin is the failing

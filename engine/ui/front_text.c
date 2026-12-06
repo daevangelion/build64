@@ -28,14 +28,26 @@ const uint8_t *front_ext(unsigned table,uint32_t *count) { (void)table; *count=0
 #endif
 const char *front_string(unsigned id) { return (const char *)b64_ui.section+be16(at(24)+2u*id); }
 int32_t front_layout(unsigned id) { return (int16_t)be16(at(20)+2u*id); }
+/* SCREEN EDGE Y (b64_draw2d_inset) for the screens: what lies within ZONE
+ * rows of the top or bottom (titles, banners, prompts, the cart's title
+ * line) moves down or up by the view's inset; rows `top`..`bottom`. The
+ * lists and values lie further in. */
+#define ZONE 40
+int32_t front_edge_dy(int32_t top,int32_t bottom)
+{
+ int32_t e[4];
+ b64_draw2d_inset(e);
+ return top<ZONE ? e[1] : bottom>B64_HEIGHT-ZONE ? -e[3] : 0;
+}
 void front_picture_at(unsigned id,int32_t as,int32_t dx,int32_t dy)
 {
  const uint8_t *p=at(12)+PICTURE*id; int32_t tile=(int16_t)be16(p),layer=p[8];
  int32_t y=(int16_t)be16(p+4)+dy;
  if(tile<0)return;
- /* full-screen pictures (the view layer) on the virtual screen; a HUD
-  * picture in the 320x240 layout */
- if(layer!=ENG_2D_VIEW)layer|=B64_DRAW2D_PLACED;
+ /* full-screen pictures (the view layer) on the virtual screen and still;
+  * a HUD picture in the 320x240 layout, at its own place by its anchor's
+  * row (one placed beside a row, dx or dy given, by the caller) */
+ if(layer!=ENG_2D_VIEW) { if(!dx && !dy)y+=front_edge_dy(y,y); layer|=B64_DRAW2D_PLACED; }
  eng_rotatesprite(layer,((int32_t)(int16_t)be16(p+2)+dx)<<16,y<<16,(int32_t)be32(p+12),0,as>=0 ? as : front_frame_of(p,tile),
                   (int8_t)p[6],p[7],(int32_t)be16(p+10),0,0,319,layer==ENG_2D_VIEW ? 199 : 239);
 }
@@ -66,6 +78,15 @@ void front_text(unsigned s,int small,int32_t x,int32_t y,const char *text,int al
  if(st[3]&F_PULSE) { int32_t t=clock&31; shade+=(t<16 ? t : 31-t)*(int8_t)st[4]/16; }
  if((align&3)==FRONT_CENTRE)x-=front_width(s,small,text)>>1;
  else if((align&3)==FRONT_RIGHT)x-=front_width(s,small,text);
+ /* SCREEN EDGE: the whole text inside the inset across (the VI's hidden
+  * columns at least), and in the top and bottom zones moved in */
+ {
+  int32_t e[4],w=front_width(s,small,text);
+  b64_draw2d_inset(e);
+  if(x+w>B64_WIDTH-e[2])x=B64_WIDTH-e[2]-w;
+  if(x<e[0])x=e[0];
+ }
+ if(!(align&FRONT_STILL))y+=front_edge_dy(y,y+f[4]);
  for(;*text;++text) {
   int g=glyph(f,(unsigned char)*text);
   if(g<0)continue;

@@ -79,13 +79,9 @@ void sys_present(const uint16_t *pixels);
  * engine draws in 320x240 pixels in each (the back end scales; the 2D
  * layer's grid, b64_gpu_rows2d). The cart with an Expansion Pak offers 3;
  * a platform without these functions, or the cart without the Pak, only
- * mode 0. set: between frames; a mode not offered is mode 0. edge_x and
- * edge_y 0..6 are SCREEN EDGE X and Y (include/b64/ui.h): the whole
- * picture shown smaller inside the screen, edge_x/60 of its width off the
- * left and the right, edge_y/60 of its height off the top and the bottom
- * (docs/design/render.md 6.3); the pictures drawn do not change. */
+ * mode 0. set: between frames; a mode not offered is mode 0. */
 unsigned sys_display_modes(void) __attribute__((weak));
-void sys_display_set(unsigned mode, unsigned edge_x, unsigned edge_y) __attribute__((weak));
+void sys_display_set(unsigned mode) __attribute__((weak));
 /* 0 captured, 1 no presented/capturable frame, -1 capture failure. */
 int sys_shot(const char *path);
 /* One picture of a series (the poses of a map scene), same results. Host:

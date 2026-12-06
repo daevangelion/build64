@@ -20,8 +20,9 @@ VIEWFRAME gViewFrame;
  * body is absent, view.h viewBodyPresent). */
 static VIEWFRAME viewFrameLast[kMaxPlayers];
 static game_view_t viewLast[kMaxPlayers];
-/* config.cpp's defaults */
-int gViewHBobbing = 1, gViewVBobbing = 1, gSlopeTilting = 0, gAimReticle = 0, gCenterHoriz = 0;
+/* config.cpp's defaults (the crosshair option is the front end's:
+ * eng_crosshair, game_draw_2d) */
+int gViewHBobbing = 1, gViewVBobbing = 1, gSlopeTilting = 0, gCenterHoriz = 0;
 
 void viewSetMessage(const char *pMessage, const int pal, const MESSAGE_PRIORITY priority)
 {

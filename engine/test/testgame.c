@@ -18,6 +18,8 @@
 #include "b64/eng.h"
 #include "b64/build.h"
 #include "b64/io.h"
+#include "b64/gpu.h"
+#include "b64/render.h"
 #include "build_id.h"
 #if !B64_TEST
 #error "the test game is linked only in B64_TEST builds"
@@ -71,12 +73,18 @@ static void words(uint32_t *w)
  w[6]=(uint32_t)st->x; w[7]=(uint32_t)st->y; w[8]=(uint32_t)st->z; w[9]=(uint32_t)st->ang_q16;
  w[10]=(uint32_t)st->look_q16; w[11]=(uint32_t)st->sect; w[12]=(uint32_t)Numsprites;
 }
-#ifdef B64_TEST_RATE
+#if defined(B64_TEST_RATE) || defined(B64_TEST_XHAIR)
 /* make B64_TEST_RATE=40: the test game declares that rate, so a scene shows
- * the engine's rate schedule (docs/specs/sw-sim.md 1.2) on the same path. */
+ * the engine's rate schedule (docs/specs/sw-sim.md 1.2) on the same path.
+ * make B64_TEST_XHAIR=1: CROSSHAIR on by default (game_draw_2d). */
 void game_declare(game_decl_t *out)
 {
+#ifdef B64_TEST_RATE
  out->tick_hz=B64_TEST_RATE; out->pad_layout=GAME_PAD_BLOOD; out->packet_bytes=0; out->tile_numbers=0;
+#endif
+#ifdef B64_TEST_XHAIR
+ out->crosshair=1;
+#endif
 }
 #endif
 void game_init(void)
@@ -303,7 +311,12 @@ int32_t game_view_sprites(spritetype *tsprite,int32_t count,int32_t capacity,con
  * origin (5.4 worked example), the crosshair, the mini HUD's left panel and
  * the tick's last three digits, one tile turned a quarter, and a line of
  * the small font at 1:1 (glyph tiles from 4384 by character code - 32;
- * point sampled, so a texel edge on the cart shows as a smeared glyph). */
+ * point sampled, so a texel edge on the cart shows as a smeared glyph).
+ * With CROSSHAIR on (eng_crosshair) the crosshair is drawn half-blended
+ * (ENG_2D_BLEND50), and in the full view also over a white and a black
+ * square (engine pixels 16..47 and 56..87 by 120..151, b64_gpu_tint): the
+ * blend's two extremes, where a mark pixel must lie between its own colour
+ * and the square's (docs/design/render.md 6.3: no wrap). */
 void game_draw_2d(const game_view_t *view)
 {
  static const char text[]="Blood SMALL font abcxyz";
@@ -312,7 +325,19 @@ void game_draw_2d(const game_view_t *view)
   * the bottom items move up by 100, a quarter's right ones by 160. */
  int32_t up=view->layout==GAME_LAYOUT_FULL ? 0 : 100,w=view->layout==GAME_LAYOUT_QUARTER ? 160 : 320;
  eng_rotatesprite(ENG_2D_VIEW,(w/2-1)<<16,(184-up)<<16,65536,0,3222,0,0,2,0,0,w-1,199-up);
- eng_rotatesprite(ENG_2D_VIEW,(w/2)<<16,(90-up/2)<<16,65536,0,2319,0,0,2,0,0,w-1,199-up);
+ if(!eng_crosshair())eng_rotatesprite(ENG_2D_VIEW,(w/2)<<16,(90-up/2)<<16,65536,0,2319,0,0,2,0,0,w-1,199-up);
+ else {
+  eng_rotatesprite(ENG_2D_VIEW|ENG_2D_BLEND50,(w/2)<<16,(90-up/2)<<16,65536,0,2319,0,0,2,0,0,w-1,199-up);
+  if(view->layout==GAME_LAYOUT_FULL) {
+   static const uint8_t white[4]={255,255,255,255},black[4]={0,0,0,255};
+   b64_draw2d_flush();
+   b64_gpu_tint(white,16,120,48,152); b64_gpu_tint(black,56,120,88,152);
+   /* the squares' centres (32, 136) and (72, 136): the view layer's rows
+    * are 1.2 engine rows (virtual 113.33) */
+   eng_rotatesprite(ENG_2D_VIEW|ENG_2D_BLEND50,32<<16,7427413,65536,0,2319,0,0,2,0,0,319,199);
+   eng_rotatesprite(ENG_2D_VIEW|ENG_2D_BLEND50,72<<16,7427413,65536,0,2319,0,0,2,0,0,319,199);
+  }
+ }
  eng_rotatesprite(ENG_2D_HUD_BOTTOM,34<<16,(187-up)<<16,65536,0,2201,16,0,74,0,0,w-1,199-up);
  for(i=0;i<3;++i)eng_rotatesprite(ENG_2D_HUD_BOTTOM,(8+9*(int32_t)i)<<16,(183-up)<<16,65536,0,
                                  2190+(int32_t)(i==0 ? n/100u : i==1 ? n/10u%10u : n%10u),0,0,10,0,0,w-1,199-up);

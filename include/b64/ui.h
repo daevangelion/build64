@@ -53,17 +53,20 @@ enum { B64_UI_IDLE, B64_UI_SAVING, B64_UI_LOADING, B64_UI_SAVED, B64_UI_SAVE_FAI
  * swapped (fire on R); turn, look 1..9 (default 5, the speed of
  * docs/controls.md; n scales it by n / 5); textures 0 SMOOTH (default),
  * 1 SHARP (b64_render_sharp); edge_x, edge_y 0..6 SCREEN EDGE X and Y
- * (default 0): the whole picture shown smaller on the television,
- * edge_x/60 of its width off the left and the right, edge_y/60 of its
- * height off the top and the bottom, step 6 10% (engine/core/sys.h
- * sys_display_set, set by the front with the resolution; the pictures
- * drawn are the same at every step); resolution 0 320x240 (default),
+ * (default 0): the HUD and the text moved in from the screen's edges by
+ * edge_x/60 of its width at the left and the right (at least
+ * B64_DRAW2D_MIN_X columns) and edge_y/60 of its height at the top and
+ * the bottom, step 6 10% (b64_draw2d_edge_x, _y; the 3D view does not
+ * move); resolution 0 320x240 (default),
  * 1 640x240, 2 640x400 interlaced (architecture D27: RESOLUTION, shown
  * with an Expansion Pak, b64_ui.pak; without one the screen is 320x240
- * whatever it holds). Kept in the settings record (b64_save_settings_*):
+ * whatever it holds); crosshair 0 OFF, 1 ON (CROSSHAIR, docs/specs/sw-view.md
+ * 11; default the game's, game_decl_t.crosshair; eng_crosshair). Kept in
+ * the settings record (b64_save_settings_*):
  * fx..edge_x as bytes 0..6 in this order, the resolution at
- * B64_UI_SETTINGS_RESOLUTION, edge_y at B64_UI_SETTINGS_EDGE_Y. */
-typedef struct { uint8_t fx, music, layout, turn, look, textures, edge_x, edge_y, resolution; } b64_ui_options_t;
+ * B64_UI_SETTINGS_RESOLUTION, edge_y at B64_UI_SETTINGS_EDGE_Y, crosshair
+ * at B64_UI_SETTINGS_CROSSHAIR. */
+typedef struct { uint8_t fx, music, layout, turn, look, textures, edge_x, edge_y, resolution, crosshair; } b64_ui_options_t;
 /* The MULTIPLAYER screen's match (docs/architecture.md D23), as
  * include/b64/game.h game_match_t: mode GAME_MODE_COOP..TEAMS, players
  * 2..4, episode and level in the game's table (BloodBath and teams: an
@@ -85,6 +88,11 @@ typedef struct {
  * edge_x and edge_y. */
 #define B64_UI_SETTINGS_EDGE_Y 9u
 #define B64_UI_SETTINGS_EDGE_Y_SET 0x80u
+/* The settings record's byte of CROSSHAIR: 0x80 | crosshair. A record
+ * written before it holds 0 there: the game's default
+ * (game_decl_t.crosshair). */
+#define B64_UI_SETTINGS_CROSSHAIR 10u
+#define B64_UI_SETTINGS_CROSSHAIR_SET 0x80u
 typedef struct {
  uint8_t state;                 /* B64_SAVE_EMPTY, _OK, _CORRUPT */
  uint8_t other;                 /* an OK save of another cart (its cart id is not this cart's): not loadable */

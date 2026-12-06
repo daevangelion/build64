@@ -38,6 +38,7 @@
 #include "b64/snd.h"
 #include "engine/net/qw_client.h"
 #include "engine/core/sys.h"
+#include "engine/core/frame.h"
 /* b64_ui.menu: the stack depth, the chosen episode, then per level the
  * menu id and its cursor; the server screen's field being edited (0 none,
  * 1 + its row). */
@@ -53,22 +54,27 @@ enum { SV_BROWSER, SV_ADDRESS, SV_NAME, SV_CONNECT, SV_COUNT };
  * the header (servers and REFRESH, the small font). */
 #define BR_STEP 12
 #define BR_ROWS 10u
-/* RESOLUTION last: listed only with an Expansion Pak (b64_ui.pak), so the
- * rows above keep their places either way. */
-enum { OPT_FX, OPT_MUSIC, OPT_LAYOUT, OPT_TURN, OPT_LOOK, OPT_TEXTURES, OPT_EDGE_X, OPT_EDGE_Y, OPT_RESOLUTION, OPT_COUNT };
+/* RESOLUTION is listed only with an Expansion Pak (b64_ui.pak), so the
+ * rows above it keep their places either way; CROSSHAIR
+ * (docs/specs/sw-view.md 11) is the last row, RESOLUTION's row without the
+ * Pak (opt_at). */
+enum { OPT_FX, OPT_MUSIC, OPT_LAYOUT, OPT_TURN, OPT_LOOK, OPT_TEXTURES, OPT_EDGE_X, OPT_EDGE_Y, OPT_RESOLUTION,
+       OPT_CROSSHAIR, OPT_COUNT };
 /* The MULTIPLAYER screen's rows (b64_ui.mp), START last. */
 enum { MP_MODE, MP_PLAYERS, MP_EPISODE, MP_LEVEL, MP_SKILL, MP_MONSTERS, MP_WEAPONS, MP_ITEMS, MP_RESPAWN, MP_FF, MP_KEYS,
        MP_DROP, MP_FRAGS, MP_MINUTES, MP_START, MP_COUNT };
 /* The record: the options up to SCREEN EDGE X as bytes 0.., DROP PACKS,
- * RESOLUTION, then SCREEN EDGE Y (settings_get, settings_put). */
+ * RESOLUTION, SCREEN EDGE Y, then CROSSHAIR (settings_get, settings_put). */
 typedef char front_drop_fits[B64_UI_SETTINGS_DROP==OPT_EDGE_Y && B64_UI_SETTINGS_RESOLUTION==B64_UI_SETTINGS_DROP+1u &&
                              B64_UI_SETTINGS_EDGE_Y==B64_UI_SETTINGS_RESOLUTION+1u &&
-                             sizeof(b64_ui_options_t)==OPT_COUNT && B64_UI_SETTINGS_EDGE_Y<B64_SAVE_SETTINGS_BYTES ? 1 : -1];
+                             B64_UI_SETTINGS_CROSSHAIR==B64_UI_SETTINGS_EDGE_Y+1u &&
+                             sizeof(b64_ui_options_t)==OPT_COUNT && B64_UI_SETTINGS_CROSSHAIR<B64_SAVE_SETTINGS_BYTES ? 1 : -1];
 /* One read-only table: the MIPS compiler puts const objects of 8 bytes or
  * less in .sdata, which a unit may not hold (writable sections stay
  * resident). The main menu's MULTIPLAYER is its last row, so that the
  * single-player rows keep their places. Options: label, lowest, highest
- * and default value. MP rows: label, lowest and highest value (episode,
+ * and default value (CROSSHAIR's default is the game's, options_whole).
+ * MP rows: label, lowest and highest value (episode,
  * level and skill bounds come from the game's table); the frag and minute
  * limits' steps. */
 enum { T_MAIN = 0, MAIN_ITEMS = 4, T_PAUSE = 4, PAUSE_ITEMS = 5, T_NAME = 9, T_LO = T_NAME + OPT_COUNT,
@@ -80,10 +86,10 @@ static const uint8_t table[T_END] = {
  S_NEW_GAME, S_LOAD_GAME, S_OPTIONS, S_MULTIPLAYER,
  S_RESUME, S_SAVE_GAME, S_LOAD_GAME, S_OPTIONS, S_QUIT,
  S_FX, S_MUSIC, S_CONTROLS, S_TURN, S_LOOK, S_TEXTURES, S_EDGE, S_EDGE, /* with X and Y: options() */
- 0, /* RESOLUTION's label is options()'s own */
- 0, 0, 0, 1, 1, 0, 0, 0, 0,
- 15, 15, 1, 9, 9, 1, 6, 6, 2,
- 12, 12, 0, 5, 5, 0, 0, 0, 0,
+ 0, 0, /* RESOLUTION's and CROSSHAIR's labels are options()'s own */
+ 0, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+ 15, 15, 1, 9, 9, 1, 6, 6, 2, 1,
+ 12, 12, 0, 5, 5, 0, 0, 0, 0, 0,
  0, S_SAVING, S_LOADING, S_SAVED, S_SAVE_FAILED, S_LOAD_FAILED,
  S_MODE, S_PLAYERS, S_EPISODE, S_MAP, S_SKILL, S_MONSTERS, S_WEAPONS, S_ITEMS, S_SPAWN, S_FF, S_KEYS, S_DROP_PACKS,
  S_FRAG_LIMIT, S_TIME_LIMIT, S_START,
@@ -156,7 +162,7 @@ static unsigned items(unsigned id)
  case MN_EPISODE: return episode_rows();
  case MN_SKILL: return b64_ui.skills;
  case MN_LOAD: case MN_SAVE: return B64_SAVE_SLOTS;
- case MN_OPTIONS: return b64_ui.pak>1u ? OPT_COUNT : OPT_RESOLUTION;
+ case MN_OPTIONS: return b64_ui.pak>1u ? OPT_COUNT : OPT_COUNT-1u;
  case MN_PAUSE: return PAUSE_ITEMS;
  case MN_MP: return MP_COUNT;
  case MN_SERVER: return SV_COUNT;
@@ -170,35 +176,42 @@ static uint8_t *option(unsigned i)
  b64_ui_options_t *o=&b64_ui.options;
  return i==OPT_FX ? &o->fx : i==OPT_MUSIC ? &o->music : i==OPT_LAYOUT ? &o->layout : i==OPT_TURN ? &o->turn :
         i==OPT_LOOK ? &o->look : i==OPT_TEXTURES ? &o->textures : i==OPT_EDGE_X ? &o->edge_x :
-        i==OPT_EDGE_Y ? &o->edge_y : &o->resolution;
+        i==OPT_EDGE_Y ? &o->edge_y : i==OPT_CROSSHAIR ? &o->crosshair : &o->resolution;
 }
+/* The option on row `row` of the options menu (RESOLUTION unlisted
+ * without the Pak). */
+static unsigned opt_at(unsigned row) { return b64_ui.pak<=1u && row>=OPT_RESOLUTION ? row+1u : row; }
+/* CROSSHAIR's default: the game's (game_decl_t.crosshair). */
+static uint8_t crosshair_default(void) { return (uint8_t)(b64_game_decl()->crosshair!=0u); }
 /* The options from the settings record's bytes, and back (front_drop_fits;
- * a record from before SCREEN EDGE Y: its one edge is both). */
+ * a record from before SCREEN EDGE Y: its one edge is both; from before
+ * CROSSHAIR: the game's default). */
 static void settings_get(b64_ui_options_t *o)
 {
- uint8_t y=b64_ui.settings[B64_UI_SETTINGS_EDGE_Y];
+ uint8_t y=b64_ui.settings[B64_UI_SETTINGS_EDGE_Y],c=b64_ui.settings[B64_UI_SETTINGS_CROSSHAIR];
  memcpy(o,b64_ui.settings,OPT_EDGE_Y); o->resolution=b64_ui.settings[B64_UI_SETTINGS_RESOLUTION];
  o->edge_y=y&B64_UI_SETTINGS_EDGE_Y_SET ? (uint8_t)(y&~B64_UI_SETTINGS_EDGE_Y_SET) : o->edge_x;
+ o->crosshair=c&B64_UI_SETTINGS_CROSSHAIR_SET ? (uint8_t)(c&~B64_UI_SETTINGS_CROSSHAIR_SET) : crosshair_default();
 }
 static void settings_put(void)
 {
  memcpy(b64_ui.settings,&b64_ui.options,OPT_EDGE_Y); b64_ui.settings[B64_UI_SETTINGS_RESOLUTION]=b64_ui.options.resolution;
  b64_ui.settings[B64_UI_SETTINGS_EDGE_Y]=(uint8_t)(B64_UI_SETTINGS_EDGE_Y_SET|b64_ui.options.edge_y);
+ b64_ui.settings[B64_UI_SETTINGS_CROSSHAIR]=(uint8_t)(B64_UI_SETTINGS_CROSSHAIR_SET|b64_ui.options.crosshair);
 }
 static void act(unsigned action,unsigned arg0,unsigned arg1)
 { b64_ui.action=(uint8_t)action; b64_ui.arg0=(uint8_t)arg0; b64_ui.arg1=(uint8_t)arg1; }
-/* RESOLUTION (architecture D27) and SCREEN EDGE X and Y: the platform's mode and
- * picture size, set here (the cart's change is code of this unit,
- * plat/n64/display.c); without a Pak the screen stays 320x240 whatever
- * the record holds (sys_display_set takes a mode not offered as 0). */
-static void display(void)
-{ if(sys_display_set)sys_display_set(b64_ui.options.resolution,b64_ui.options.edge_x,b64_ui.options.edge_y); }
+/* RESOLUTION (architecture D27): the platform's mode, set here (the cart's
+ * change is code of this unit, plat/n64/display.c); without a Pak the
+ * screen stays 320x240 whatever the record holds. */
+static void resolution(void)
+{ if(b64_ui.pak>1u && sys_display_set)sys_display_set(b64_ui.options.resolution); }
 static void step_option(unsigned i,int dir)
 {
  uint8_t *v=option(i); int n=*v+dir;
  if(n<table[T_LO+i] || n>table[T_HI+i])return;
  *v=(uint8_t)n; act(B64_UI_OPTIONS,0,0);
- if(i==OPT_RESOLUTION || i==OPT_EDGE_X || i==OPT_EDGE_Y)display();
+ if(i==OPT_RESOLUTION)resolution();
 }
 /* B64_UI_OP_OPTIONS: the options of the settings record's bytes when every
  * value is in its range, else every option its default (1); the bytes
@@ -208,9 +221,9 @@ static uint32_t options_whole(void)
  unsigned i; uint32_t r=0;
  settings_get(&b64_ui.options);
  for(i=0;i<OPT_COUNT && *option(i)>=table[T_LO+i] && *option(i)<=table[T_HI+i];++i) { }
- if(i<OPT_COUNT) { for(i=0;i<OPT_COUNT;++i)*option(i)=table[T_DEF+i]; r=1; }
+ if(i<OPT_COUNT) { for(i=0;i<OPT_COUNT;++i)*option(i)=i==OPT_CROSSHAIR ? crosshair_default() : table[T_DEF+i]; r=1; }
  settings_put();
- display();
+ resolution();
  return r;
 }
 static int loadable(unsigned slot)
@@ -450,7 +463,10 @@ static void choose(unsigned id,unsigned c)
   break;
  case MN_LOAD: if(loadable(c))act(B64_UI_LOAD,c,0); break;
  case MN_SAVE: if(b64_ui.has_medium)act(B64_UI_SAVE,c,0); break;
- case MN_OPTIONS: if(c==OPT_LAYOUT || c==OPT_TEXTURES)step_option(c,*option(c) ? -1 : 1); break;
+ case MN_OPTIONS:
+  c=opt_at(c);
+  if(c==OPT_LAYOUT || c==OPT_TEXTURES || c==OPT_CROSSHAIR)step_option(c,*option(c) ? -1 : 1);
+  break;
  case MN_MP: if(c==MP_START) { mp_keep(); push(MN_JOIN,0); } else mp_step(c,1); break;
 #if B64_PC
  case MN_SERVER:
@@ -558,7 +574,7 @@ static void input(void)
  }
  else if((id==MN_OPTIONS || id==MN_MP) && (p&(B64_PAD_LEFT|B64_PAD_RIGHT))) {
   (void)sound(SND_MOVE,SL_MOVE);
-  if(id==MN_OPTIONS)step_option(c,p&B64_PAD_LEFT ? -1 : 1); else mp_step(c,p&B64_PAD_LEFT ? -1 : 1);
+  if(id==MN_OPTIONS)step_option(opt_at(c),p&B64_PAD_LEFT ? -1 : 1); else mp_step(c,p&B64_PAD_LEFT ? -1 : 1);
  }
 }
 /* ---- drawing ---- */
@@ -580,22 +596,30 @@ static void heading(const look_t *l,const char *title)
  else banner(title);
 }
 /* The look's cursor picture beside the cursor's row, whose text's top-left
- * is (x, y) (n64-ui.md 6.2). */
-static void cursor_at(const look_t *l,int32_t x,int32_t y)
-{ if(l->cursor>=0)front_picture_at((unsigned)l->cursor,-1,x,y); }
+ * is (x, y) (n64-ui.md 6.2), moved with the row: by SCREEN EDGE Y by dy,
+ * across as front_text keeps a left-aligned text inside the inset. */
+static void cursor_at(const look_t *l,int32_t x,int32_t y,int32_t dy)
+{
+ int32_t e[4];
+ if(l->cursor<0)return;
+ b64_draw2d_inset(e);
+ front_picture_at((unsigned)l->cursor,-1,x<e[0] ? e[0] : x,y+dy);
+}
 /* A plain list under its title: the step shrinks to keep ITEM_ROWS rows' height
  * (on the 640x400 screen not below a row of text, b64_draw2d_rows). Rows
  * centred on x, or left-aligned at it; an episode's subtitle under its row. */
 static void list(unsigned id,unsigned title)
 {
- look_t l; int32_t step,rows=front_layout(L_ITEM_ROWS),y,x,h,room;
+ look_t l; int32_t step,rows=front_layout(L_ITEM_ROWS),y,x,h,room,e[4];
  unsigned i,n=items(id),left;
  look_of(id,&l,front_layout(L_ITEM_X),front_layout(L_ITEM_Y),front_layout(L_ITEM_STEP),0);
  step=l.step; y=l.y; x=l.x; h=front_height(l.item,0); left=(l.flags&MF_LEFT)!=0;
  heading(&l,front_string(title));
  if((int32_t)n>rows)step=step*rows/(int32_t)n;
  if(b64_draw2d_rows(h)>h && step<b64_draw2d_rows(h))step=b64_draw2d_rows(h);
- room=left ? B64_WIDTH-x-8 : 2*(x<160 ? x : 320-x)-16;
+ /* narrower inside SCREEN EDGE X's inset */
+ b64_draw2d_inset(e);
+ room=left ? B64_WIDTH-e[2]-x-8 : 2*(x<160 ? x-e[0] : 320-x-e[2])-16;
  for(i=0;i<n;++i) {
   const char *text=id==MN_MAIN ? front_string(i<MAIN_ITEMS ? table[T_MAIN+i] : S_JOIN_SERVER) :
                    id==MN_PAUSE ? front_string(table[T_PAUSE+i]) :
@@ -607,7 +631,7 @@ static void list(unsigned id,unsigned title)
    const char *sub=b64_ui_name(FRONT_NAME_SUBTITLE,episode_at(i),NULL,NULL,NULL);
    if(sub)front_text(l.sub,0,x,ry+l.sub_dy,sub,left ? FRONT_LEFT : FRONT_CENTRE);
   }
-  if(i==cursor())cursor_at(&l,left ? x : x-(front_width(s,front_width(s,0,text)>room,text)>>1),ry);
+  if(i==cursor())cursor_at(&l,left ? x : x-(front_width(s,front_width(s,0,text)>room,text)>>1),ry,front_edge_dy(ry,ry+h));
  }
 }
 /* Text built here is bounded: section strings are at most 40 characters
@@ -616,43 +640,49 @@ static char *mmss(char *p,uint32_t seconds)
 {
  p=front_number(p,seconds/60u,1); *p++=':'; return front_number(p,seconds%60u,2);
 }
-/* SCREEN EDGE's guide while its row is selected: a white frame one pixel
- * wide on the picture's outermost shown pixels, over everything drawn: the
- * option shrinks the whole picture (sys_display_set) until the frame is
- * whole on the television. The VI shows nothing in the first 8 and last 7
- * dots of its output area (measured on ares at steps 0, 3 and 6: up to 5
- * of the 320 columns, the 640-wide modes' layout the same), so the sides
- * are columns 5 and 314: shown at every step, the same frame at every
- * step. */
+/* SCREEN EDGE's guide while either of its rows is selected: a white frame
+ * one pixel wide at the inset edge of the whole screen (at 0, 0 columns 5
+ * and 314, rows 0 and 239: B64_DRAW2D_MIN_X), over everything drawn, for
+ * lining the HUD's edge up with the television's. */
 static void guide(void)
 {
- uint8_t white[4];
+ int32_t e[4],r,b; uint8_t white[4];
+ b64_draw2d_inset(e); r=B64_WIDTH-e[2]; b=B64_HEIGHT-e[3];
  memset(white,255,sizeof(white));
  b64_draw2d_flush();
- b64_gpu_tint(white,0,0,B64_WIDTH,1); b64_gpu_tint(white,0,B64_HEIGHT-1,B64_WIDTH,B64_HEIGHT);
- b64_gpu_tint(white,5,1,6,B64_HEIGHT-1); b64_gpu_tint(white,B64_WIDTH-6,1,B64_WIDTH-5,B64_HEIGHT-1);
+ b64_gpu_tint(white,e[0],e[1],r,e[1]+1); b64_gpu_tint(white,e[0],b-1,r,b);
+ b64_gpu_tint(white,e[0],e[1]+1,e[0]+1,b-1); b64_gpu_tint(white,r-1,e[1]+1,r,b-1);
 }
 static void options(void)
 {
- /* RESOLUTION's label and values (architecture D27): the cooked section
-  * has no strings for them (the 4 MiB carts' packs stay as they were);
-  * 640x400 interlaced ships as a plain value, unlabelled (user, D27) */
- static const char res_text[][12]={"RESOLUTION","320X240","640X240","640X400"};
- look_t l; int32_t y,step,vx; unsigned i,n=items(MN_OPTIONS),va;
+ /* RESOLUTION's label and values (architecture D27) and CROSSHAIR's label:
+  * the cooked section has no strings for them (the packs stay as they
+  * were; CROSSHAIR's values are the section's OFF and ON); 640x400
+  * interlaced ships as a plain value, unlabelled (user, D27) */
+ static const char res_text[][12]={"RESOLUTION","320X240","640X240","640X400","CROSSHAIR"};
+ look_t l; int32_t y,step,vx; unsigned row,n=items(MN_OPTIONS),va;
  look_of(MN_OPTIONS,&l,front_layout(L_OPT_LABEL_X),front_layout(L_ITEM_Y),front_layout(L_ITEM_STEP),front_layout(L_OPT_VALUE_X));
  y=l.y; step=l.step; vx=l.value_x; va=l.flags&MF_VALUES_LEFT ? FRONT_LEFT : FRONT_RIGHT;
  heading(&l,front_string(S_OPTIONS));
- for(i=0;i<n;++i,y+=step) {
-  unsigned s=row_style(i,1),v=*option(i); char num[12],label[40];
-  const char *name=i==OPT_RESOLUTION ? res_text[0] : front_string(table[T_NAME+i]);
+ /* every row with the Pak (RESOLUTION too) in the height of the rows
+  * without it, as list() (on the 640x400 screen not below a row of text) */
+ if(n>OPT_COUNT-1u) {
+  int32_t h=front_height(l.item,0);
+  step=step*(int32_t)(OPT_COUNT-1u)/(int32_t)n;
+  if(b64_draw2d_rows(h)>h && step<b64_draw2d_rows(h))step=b64_draw2d_rows(h);
+ }
+ for(row=0;row<n;++row,y+=step) {
+  unsigned i=opt_at(row),s=row_style(row,1),v=*option(i); char num[12],label[40];
+  const char *name=i==OPT_RESOLUTION ? res_text[0] : i==OPT_CROSSHAIR ? res_text[4] : front_string(table[T_NAME+i]);
   /* SCREEN EDGE X and Y: the section's SCREEN EDGE and the axis */
   if(i==OPT_EDGE_X || i==OPT_EDGE_Y) { front_copy(front_copy(label,name),i==OPT_EDGE_X ? " X" : " Y"); name=label; }
-  front_text(s,0,l.x,y,name,FRONT_LEFT);
-  if(i==OPT_LAYOUT)front_text(s,0,vx,y,front_string(v ? S_SWAPPED : S_STANDARD),va);
-  else if(i==OPT_TEXTURES)front_text(s,0,vx,y,front_string(v ? S_SHARP : S_SMOOTH),va);
-  else if(i==OPT_RESOLUTION)front_text(s,0,vx,y,res_text[1u+v],va);
-  else { front_number(num,v,1); front_text(s,0,vx,y,num,va); }
-  if(i==cursor())cursor_at(&l,l.x,y);
+  front_text(s,0,l.x,y,name,FRONT_LEFT|FRONT_STILL);
+  if(i==OPT_LAYOUT)front_text(s,0,vx,y,front_string(v ? S_SWAPPED : S_STANDARD),va|FRONT_STILL);
+  else if(i==OPT_TEXTURES)front_text(s,0,vx,y,front_string(v ? S_SHARP : S_SMOOTH),va|FRONT_STILL);
+  else if(i==OPT_CROSSHAIR)front_text(s,0,vx,y,front_string(v ? S_ON : S_OFF),va|FRONT_STILL);
+  else if(i==OPT_RESOLUTION)front_text(s,0,vx,y,res_text[1u+v],va|FRONT_STILL);
+  else { front_number(num,v,1); front_text(s,0,vx,y,num,va|FRONT_STILL); }
+  if(row==cursor())cursor_at(&l,l.x,y,0);
  }
  if(cursor()==OPT_EDGE_X || cursor()==OPT_EDGE_Y)guide();
 }
@@ -697,18 +727,21 @@ static void browser(void)
 {
  const b64_net_list_t *l=b64_ui.servers;
  const uint8_t panel[4]={0,0,0,176},lit[4]={255,255,255,40};
- int32_t left=16,right=B64_WIDTH-16,x0=left+6,xr=right-6,xp=xr-50,xm=xp-80,y,h;
+ int32_t e[4],left,right,x0,xm,xp,xr,y,h;
  unsigned i,n,c=cursor(),first,shown; char line[40];
  banner(front_string(S_BROWSER));
  if(!l || !l->done) {
   front_text(ST_BUSY,0,front_layout(L_ITEM_X),front_layout(L_BUSY_Y),front_string(S_SEARCHING),FRONT_CENTRE);
   return;
  }
+ /* the panel inside SCREEN EDGE's inset */
+ b64_draw2d_inset(e);
+ left=16+e[0]; right=B64_WIDTH-16-e[2]; x0=left+6; xr=right-6; xp=xr-50; xm=xp-80;
  n=l->count+1u;
  if(c>=n)c=n-1u;
  first=c>=BR_ROWS ? c-BR_ROWS+1u : 0u;
  shown=n-first<BR_ROWS ? n-first : BR_ROWS;
- y=front_layout(L_ITEM_Y)-10; h=front_height(ST_ITEM,1);
+ y=front_layout(L_ITEM_Y)-10+e[1]; h=front_height(ST_ITEM,1);
  /* the panel and the cursor's line under the text: the pictures so far first */
  b64_draw2d_flush();
  b64_gpu_tint(panel,left,y-4,right,y+BR_STEP*(int32_t)shown+h+4);
@@ -737,21 +770,22 @@ static void browser(void)
 }
 static void slots(int saving)
 {
- int32_t y=front_layout(L_SLOT_Y),x=front_layout(L_SLOT_TEXT_X); unsigned i; look_t l;
+ int32_t y=front_layout(L_SLOT_Y),x=front_layout(L_SLOT_TEXT_X),e[4]; unsigned i; look_t l;
  look_of(saving ? MN_SAVE : MN_LOAD,&l,0,0,0,0);
  heading(&l,front_string(saving ? S_SAVE_GAME : S_LOAD_GAME));
+ b64_draw2d_inset(e);
  for(i=0;i<B64_SAVE_SLOTS;++i,y+=front_layout(L_SLOT_STEP)) {
   const b64_ui_slot_t *s=&b64_ui.slot[i];
   unsigned st=row_style(i,b64_ui.has_medium && (saving || (s->state==B64_SAVE_OK && !s->other)));
   char num[12],line[96],*p; const char *m;
-  if(i==cursor())cursor_at(&l,front_layout(L_SLOT_NUM_X),y);
+  if(i==cursor())cursor_at(&l,front_layout(L_SLOT_NUM_X),y,front_edge_dy(y,y+front_height(st,0)));
   front_number(num,i+1u,1);
   front_text(st,0,front_layout(L_SLOT_NUM_X),y,num,FRONT_LEFT);
   if(s->state!=B64_SAVE_OK) {
    front_text(st,0,x,y,front_string(s->state==B64_SAVE_EMPTY ? S_EMPTY : S_DAMAGED),FRONT_LEFT);
    continue;
   }
-  front_text_fit(st,x,y,s->other ? front_string(S_OTHER_CART) : s->title,FRONT_LEFT,312-x);
+  front_text_fit(st,x,y,s->other ? front_string(S_OTHER_CART) : s->title,FRONT_LEFT,312-x-(e[2]>8 ? e[2]-8 : 0));
   /* The level by its own game's name for it (E1M1, CP01), not its place
    * in the combined episode list. */
   for(p=line,m=s->map;*m;++m)*p++=*m>='a' && *m<='z' ? (char)(*m-'a'+'A') : *m;
@@ -862,7 +896,7 @@ static void mp_join(void)
 static void match_end(void)
 {
  /* rows a line of text apart at least (b64_draw2d_rows: the 640x400 screen) */
- int32_t y=front_layout(L_STAT_Y),step=b64_draw2d_rows(front_layout(L_STAT_STEP)*3/4),h=front_height(ST_SELECT,0);
+ int32_t y=front_layout(L_STAT_Y),step=b64_draw2d_rows(front_layout(L_STAT_STEP)*3/4),h=front_height(ST_SELECT,0),e[4];
  int32_t prompt=front_layout(L_STAT_PROMPT_Y)+40; unsigned i; char line[56],*p;
  banner(front_string(S_MATCH_OVER));
  if(b64_ui.end_mode==GAME_MODE_TEAMS) {
@@ -885,9 +919,10 @@ static void match_end(void)
  }
  mmss(line,b64_ui.end_ticks<0 ? 0u : (uint32_t)b64_ui.end_ticks/30u);
  stat_row(y,S_TIME,line);
- /* the prompt below the time (on the 640x400 screen 2 teams and 4
-  * players reach it) */
- if(y+b64_draw2d_rows(h+2)>prompt)prompt=y+b64_draw2d_rows(h+2);
+ /* the prompt below the time even where SCREEN EDGE Y moves it up (on
+  * the 640x400 screen 2 teams and 4 players reach it) */
+ b64_draw2d_inset(e);
+ if(y+b64_draw2d_rows(h+2)+e[3]>prompt)prompt=y+b64_draw2d_rows(h+2)+e[3];
  front_text(ST_PROMPT,0,front_layout(L_ITEM_X),prompt,front_string(S_AGAIN),FRONT_CENTRE);
 }
 /* A custom map's progress (b64_qw_call, the bridge's MAPREADY): the phase,

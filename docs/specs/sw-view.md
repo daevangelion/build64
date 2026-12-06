@@ -525,3 +525,26 @@ picture (drawing changes the tables, 4.2), named in `manifest/pic.json`.
 4. The vertical model rule (`sw-cook.md` 5) is `[static]`: no fixture
    isolates a model whose pivot is off its middle by more than half a voxel
    (`voxel-shotgun` is 0.5).
+
+## 11. Crosshair
+
+Main, 2026-12-06 (GitHub issue #2). All facts [static] unless marked.
+
+- Tile 2326, shade 10, pal 0, zoom 65536, drawn after the world and the
+  weapon. The point given is the tile's **top-left corner** (corner placement,
+  no picanm offset), so the mark sits down and right of the centre by its
+  own size; scaled like every 320x200 element, not clipped to the status bar.
+- The point is the centre of the view window, in 320x200 units: x = (left +
+  right) / 2 and y = (top + bottom) / 2 of the window, recomputed when the
+  window changes size and at level start. It does not follow the look
+  value or auto-aim (an auto-aim crosshair exists in the source but is
+  compiled out).
+- Not drawn when: the option is off; the view is from outside the player
+  (third-person or a camera); the full-screen map is up; a demo or camera
+  test runs.
+- The original's option defaults to **on**.
+- N64 (user, 2026-12-06): one front-end row, CROSSHAIR OFF/ON, shared by
+  both games, default from the game's declaration (SW on, Blood off, as
+  each original). The mark is drawn alpha-blended at 50% over the view, in
+  place of the original's opaque draw, so it never hides a distant target.
+  It is a view-layer element: SCREEN EDGE does not move it.

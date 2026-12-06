@@ -464,52 +464,50 @@ POINT tiles (bake_unit.c `bakeable`), so SMOOTH frames are unchanged.
 POINT tiles and the 2D layer are the same in both settings.
 
 **Screen edge.** The options SCREEN EDGE X and SCREEN EDGE Y, 0..6 each
-(default 0), size the whole picture on the television, not what is
-drawn: the frame buffer (3D view, HUD, menus, messages, automap, split
-views, the stats and cutscene screens) is the same at every step, so
-every picture gate holds. The front end calls
-`sys_display_set(resolution, edge_x, edge_y)` (engine/core/sys.h) when
-an option steps and when it takes the settings record at boot (a record
-written before SCREEN EDGE Y gives its one SCREEN EDGE to both). On the
-cart (plat/n64/display.c) the VI's output area shrinks inside its
-640x480 virtual display (640x576 on PAL) by edge_x/60 of its width on the
-left and the right and edge_y/60 of its height at the top and the bottom,
-in whole dots, with `vi_set_borders`; a mode or filter change goes
-through `display_change` (whose own borders are none), and every frame's
-presentation (plat/n64/sys.c `sys_gpu_present`) sets the borders again
-where a change applied at a vblank put the SDK's over them. On NTSC a step
-takes 0, 10, 21, 32, 42, 53, 64 dots off each side across and 0, 8, 16,
-24, 32, 40, 48 lines down: at equal steps 640x480 dots at 0 and then
-620x464, 598x448, 576x432, 556x416, 534x400, 512x384 (step 6: 10% off
-each side), 4:3 to within 0.25%; the rest of the screen is black, where a
-CRT's overscan falls. The same in every display mode (D27's 640x240 and
-640x400 interlaced: the VI scales the buffer into the smaller area, the
-SDK moving the second field as before). With borders the VI resamples
-bilinearly (`FILTERS_RESAMPLE`): point sampling at those fractional
-scales repeats a row or column every few, uneven lines on a CRT. The
-filter is the VI's own work as it reads the buffer out: the CPU and RDP
-draw the same frame at every step (one `display_change` when the step
-changes); the VI's extra reads on real hardware are not measured. With
-the SDK's 320-wide unfiltered workaround (X scale forced to 0x201) the
-unfiltered VI would not even scale into the smaller area. Step 0 is the
-full area unfiltered (`FILTERS_DISABLED`, the
-NTSC 320-wide X scale 0x201 workaround), as before the option existed.
-On the M64 (a MiSTer-derived FPGA console) the core's HDMI output takes
-its blanking from VI_H_VIDEO and, in progressive modes, VI_V_VIDEO
-(fixed vertical bounds only while interlaced), and the scaler fills the
-screen with the active area: the borders are scaled away in 320x240 and
-640x240 there (user report, 2026-12-06; the core's `VI_videoout_async`
-bounds), while a console's analog output shows them.
-The fatal screen keeps the area the display last set. On the PC
-(plat/sdl/gl.c) the 4:3 picture in the window shrinks the same way. While
-either option's row is selected the options screen draws a white one-pixel
-frame on the picture's outermost shown pixels (rows 0 and 239, columns 5
-and 314: on ares the VI shows nothing in the first 8 and last 7 dots of
-its area, up to 5 columns at step 6): raise the step until the frame is
-whole on the television. Before m8-viedge one option SCREEN EDGE instead moved
-the 2D layer's edge-anchored pictures inward (4 pixels across, 3 down a
-step), leaving the 3D view and centred pictures cut; its settings byte is
-SCREEN EDGE X's.
+(default 0), move the HUD and the text in from the screen's edges, for
+televisions whose overscan hides them; the 3D view and the 2D view layer
+(weapon, flames, masks, full-screen pictures) stay full screen, and the
+VI always shows the whole picture (`FILTERS_DISABLED`). The inset is
+edge_x/60 of the 320 columns on the left and the right and edge_y/60 of
+the 240 rows at the top and the bottom (step 6: 32 columns, 24 rows), and
+across never less than `B64_DRAW2D_MIN_X` = 5 columns, also at 0/0: the
+VI shows nothing in the first 8 and last 7 dots of a line (measured on
+ares, NTSC: columns 0-3 of 320), where the message lines at the layout's
+column 1 lost half their first letter (issue #1). Insets apply toward
+the screen's outer edges only (a split view's edges between views take
+none; `b64_draw2d_inset`). Who moves what:
+
+- the games' pictures on the HUD layers (`eng_rotatesprite`, both games:
+  status bars, HUD items, their own text and subtitles): across by the
+  quarter of the view their centre lies in (left quarter right, right
+  quarter left, so corner groups move whole; the middle half stays; a
+  picture at least half the view wide, a status bar, keeps what is drawn
+  on its rows of its layer afterwards from moving across: Shadow
+  Warrior's bar and its numbers stay together), and down by the layer,
+  the top layer by the top inset, the bottom layer up by the bottom inset
+  (5/6 of it on the 200-row grid), the centred layer not (draw2d.c
+  `game_inset`). A game text line wider than half the view that crosses a
+  quarter boundary would part there; m8-screenedge-menu and
+  m8-screenedge-sw show none. The crosshair (`ENG_2D_BLEND50`, the view's
+  centre) does not move, on whatever layer it comes;
+- the message lines (engine/ui/msg.c, both games, the net and chat lines
+  too): their corner by the inset, a centred line kept inside it;
+- the front end's text (menus, pause, statistics, banners, prompts): each
+  whole line kept inside the inset across, and what lies within 40 rows
+  of the top or the bottom moved down or up (the options rows stay, they
+  reach the bottom zone); pictures at their own place likewise, the
+  cursor with its row; the lists narrow and the server browser's panel
+  moves in.
+
+While either option's row is selected the options screen draws a white
+one-pixel frame at the inset edge (at 0/0 columns 5 and 314, rows 0 and
+239). The settings record keeps X in the byte of the single SCREEN EDGE
+before it (byte 6) and Y as 0x80 | Y in byte 9 (a record without Y gives
+its edge to both; `n64-save.md` 4). History: the first SCREEN EDGE moved
+the HUD by 4 columns and 3 rows a step; m8-viedge shrank the whole
+picture with VI borders instead (softer, and on the M64's HDMI output the
+progressive modes' borders were scaled away); from m8-hudedge the HUD and
+text move again, per axis, with the minimum inset.
 
 ## 6. Back ends
 
@@ -647,6 +645,21 @@ about 44 us of CPU per call on the cart, 3 to 7 ms a frame.
 - **Read-ahead.** `docs/design/tile-cache.md` 3: the next two tiles after
   a multi-piece picture (a weapon's animation) are requested when the
   layer closes.
+- **Half blend (`ENG_2D_BLEND50`, the crosshair, `docs/specs/sw-view.md`
+  11).** One picture drawn as half itself and half what is behind it:
+  the material flags BLEND33 and BLEND66 together (`B64_GPU_BLEND50`). On
+  the cart it is the same blender mode as the two blend levels, the plain
+  alpha blend IN_RGB x FOG_ALPHA + MEMORY_RGB x (1 - FOG_ALPHA) with the
+  fog alpha fixed at 128 (85 and 170 for the levels): the two
+  coefficients sum to one, so the result lies between the picture's colour
+  and the frame's and cannot leave the range. Additive modes (a `ONE`
+  coefficient, libdragon's RDPQ_BLENDER_ADDITIVE) are excluded: the RDP's
+  sum does not saturate as expected and can wrap on the console (white
+  turns dark), and ares need not reproduce it. No path of the engine
+  blends additively (the tints use RDPQ_BLENDER_MULTIPLY, IN_RGB x IN_ALPHA
+  + MEMORY_RGB x (1 - IN_ALPHA)). The host takes (picture + frame + 1) / 2
+  per channel; it needs no lookup table and no pool memory, and works in
+  every screen mode and split view like any other rectangle.
 - **The 640x400 screen (architecture D27, Expansion Pak).** The VI
   stretches the 400 rows over the 4:3 picture (480 interlaced lines, a
   pixel 1.2 lines high). The 3D view is projected as everywhere in the

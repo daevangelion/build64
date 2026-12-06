@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+# CROSSHAIR (docs/specs/sw-view.md 11, GitHub issue #2) on Blood: title,
+# main menu, OPTIONS, up to CROSSHAIR (the last row: the cursor wraps;
+# with or without the Expansion Pak), A: ON (Blood's default is OFF), B
+# back (the settings record written), NEW GAME, the first episode and
+# skill: E1M1 played with the half-blended mark (tile 2319 at 160, 90).
+# Its negative control is xhair-off-e1m1.route (the same, CROSSHAIR left
+# OFF). B64_GAME=blood, a --game --ui pack, a fresh B64_SAVE_FILE on the
+# host.
+scene xhair-e1m1
+start boot
+map e1m1
+ticks 230
+seed 0
+game blood front
+observe pools
+at 10 pad 0x1000 0 0
+at 12 pad 0x0000 0 0
+at 14 pad 0x0400 0 0
+at 16 pad 0x0000 0 0
+at 18 pad 0x0400 0 0
+at 20 pad 0x0000 0 0
+at 22 pad 0x8000 0 0
+at 24 pad 0x0000 0 0
+at 26 pad 0x0800 0 0
+at 28 pad 0x0000 0 0
+at 30 pad 0x8000 0 0
+at 32 pad 0x0000 0 0
+at 36 shot options
+at 40 pad 0x4000 0 0
+at 42 pad 0x0000 0 0
+at 46 pad 0x0800 0 0
+at 48 pad 0x0000 0 0
+at 50 pad 0x0800 0 0
+at 52 pad 0x0000 0 0
+at 54 pad 0x8000 0 0
+at 56 pad 0x0000 0 0
+at 58 pad 0x8000 0 0
+at 60 pad 0x0000 0 0
+at 62 pad 0x8000 0 0
+at 64 pad 0x0000 0 0
+at 150 shot play-start
+at 160 pad 0x0000 0 60
+at 200 pad 0x0000 40 0
+at 206 pad 0x0000 0 0
+at 220 shot play-turned

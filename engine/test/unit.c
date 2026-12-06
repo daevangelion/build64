@@ -87,7 +87,7 @@ static int operation_rejected(int operation,const char *reason)
   case 30: code_loading_begin();code_load("test");planted=b64_unit_test;code_aside(unit_engine,1);break;
   case 31: code_loading_begin();code_aside(unit_engine,1);code_aside(unit_engine,1);break;
   case 32: code_map_log("e6m5",B64_BYTES_code/4096u+1u);break;
-  case 33: { game_decl_t blood={30u,GAME_PAD_BLOOD,0u,0u,NULL}; game_input_t gi; b64_rate_set(&blood);
+  case 33: { game_decl_t blood={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u}; game_input_t gi; b64_rate_set(&blood);
    b64_route_game_input(&packet_route,0,1,&gi); break; }
   /* The tile arena lent to engine/save: never inside a frame, before boot, or returned unlent. */
   case 26: { b64_gpu_view_t v; uint32_t n; v.horizon_q8=120*256; v.clear=1; b64_gpu_frame_begin(&v); (void)b64_tiles_borrow(&n); break; }
@@ -106,7 +106,7 @@ static int operation_rejected(int operation,const char *reason)
   /* The game's save unit (docs/architecture.md 6) runs beside no match:
    * refused while split is loaded; without it the run goes past the guard
    * (the planted fatal after it). */
-  case 34: case 35: { game_decl_t d={30u,GAME_PAD_BLOOD,0u,0u,"tgame_a"}; b64_rate_set(&d);
+  case 34: case 35: { game_decl_t d={30u,GAME_PAD_BLOOD,0u,0u,"tgame_a",0u}; b64_rate_set(&d);
    if(operation==34) { code_loading_begin(); code_load("split"); code_loading_end(); }
    (void)eng_code_run("tgame_a",0); sys_error("save unit ran"); break; }
 #endif
@@ -398,7 +398,7 @@ int b64_selftest(void)
   static const uint8_t pb[10]={0x01,0x00,0x00,0x00,0x7f,0x80,0x00,0x00,0x01,0x00}; /* 1 0 127 -128 65536 */
   static const uint8_t zero[GAME_PACKET_MAX];
   uint8_t *runs=g+B64_ROUTE_HEADER+B64_ROUTE_GAME_BLOCK; b64_route_t v; game_input_t gi;
-  game_decl_t saved=*b64_game_decl(),sw={40u,GAME_PAD_SW,B64_ROUTE_PACKET_BYTES,6144u,NULL};
+  game_decl_t saved=*b64_game_decl(),sw={40u,GAME_PAD_SW,B64_ROUTE_PACKET_BYTES,6144u,NULL,1u};
   uint32_t size=sizeof(g),k;
   memcpy(g,"B64R",4);wr(g+4,B64_ROUTE_VERSION_GAME);wr(g+8,size);wr(g+12,10);memcpy(g+32,"e1m1",5);
   memcpy(g+64,"sw",3);wr(g+80,2);wr(g+84,B64_ROUTE_GAME_PACKETS);
@@ -544,10 +544,11 @@ int b64_selftest(void)
    * game ticks, from 1 again after a restart, and the view fraction
    * repeats 21845, 43690, 0 (0 in a scene drawn after every game tick);
    * 2.3 and 2.4: GAME_PAD_SW, a press acts on the first game tick of an
-   * engine tick only. Blood's declaration is the control. */
-  static const game_decl_t sw={40u,GAME_PAD_SW,10u,6144u,NULL},blood={30u,GAME_PAD_BLOOD,0u,0u,NULL};
+   * engine tick only; without the front end the crosshair is the declared
+   * default (sw-view.md 11). Blood's declaration is the control. */
+  static const game_decl_t sw={40u,GAME_PAD_SW,10u,6144u,NULL,1u},blood={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u};
   b64_input_t p={0,0,0}; game_input_t gi; uint32_t n,k[6],sum=0;
-  b64_rate_set(&sw); b64_rate_single(0);
+  b64_rate_set(&sw); b64_rate_single(0); CHECK(eng_crosshair()==1);
   for(n=0;n<6;++n)k[n]=b64_rate_step();
   CHECK(k[0]==1 && k[1]==1 && k[2]==2 && k[3]==1 && k[4]==1 && k[5]==2 && eng_view_frac()==0);
   CHECK(b64_rate_step()==1 && eng_view_frac()==21845 && b64_rate_step()==1 && eng_view_frac()==43690);
@@ -578,6 +579,7 @@ int b64_selftest(void)
   p.x=5;p.y=6;b64_input_game(p,0,&gi);CHECK(!gi.turn && !gi.forward);
   p.x=p.y=0;
   b64_rate_set(&blood);
+  CHECK(eng_crosshair()==0);
   p.buttons=B64_PAD_A;b64_input_game(p,0,&gi);CHECK(gi.buttons==(GAME_IN_JUMP|GAME_IN_RUN));
   p.buttons=B64_PAD_UP;b64_input_game(p,0,&gi);CHECK(gi.buttons==(GAME_IN_PREVITEM|GAME_IN_RUN));
   b64_rate_restart(); for(n=0,sum=0;n<6;++n)sum+=b64_rate_step();

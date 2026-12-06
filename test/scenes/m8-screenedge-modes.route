@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
-# M8 (ViEdge, docs/design/render.md 6.3): SCREEN EDGE X and Y in each of
+# M8 (ViEdge, HudEdge: docs/design/render.md 6.3): SCREEN EDGE X and Y in each of
 # the Expansion Pak's display modes (architecture D27), on the options
 # menu (title, main menu, OPTIONS, down to RESOLUTION, up to SCREEN EDGE
 # X): per mode 320x240, 640x240, 640x400 interlaced the menu at X/Y 0/0,
 # 6/0 (X right 6) and 0/6 (X back, Y right 6), then Y back, RESOLUTION
-# right, up to SCREEN EDGE X. vi-edge: each picture's VI output area,
-# scales and filter (test/run/viedge-checks.py); test/run/vi-shots.sh
-# takes the VI's output beside them. Runs only with the Pak
+# right, up to SCREEN EDGE X: the guide frame and the text at the inset
+# on the 640-wide and 400-row screens too. hud-edge: each picture's
+# setting (test/run/hudedge-checks.py); test/run/vi-shots.sh takes the
+# VI's output beside them. Runs only with the Pak
 # (ARES_EXPANSION_PAK=true): without one there is no RESOLUTION row.
 # B64_GAME=blood, a --game --ui pack, a fresh B64_SAVE_FILE on the host.
 scene m8-screenedge-modes
@@ -16,7 +17,7 @@ ticks 478
 seed 0
 game blood front
 observe pools
-observe vi-edge 0 6/0 0/6 0 6/0 0/6 0 6/0 0/6
+observe hud-edge 0 6/0 0/6 0 6/0 0/6 0 6/0 0/6
 at 10 pad 0x1000 0 0
 at 12 pad 0x0000 0 0
 at 14 pad 0x0400 0 0

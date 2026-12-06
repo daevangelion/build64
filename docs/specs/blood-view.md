@@ -971,6 +971,10 @@ In drawing order after the world: [static]
 | messages | below | |
 | "PAUSED" | font 1, centred on x 160 at y 10, shade 0 | when paused |
 
+N64 (user, 2026-12-06, GitHub issue #2): the crosshair is the shared
+front-end row CROSSHAIR OFF/ON (`sw-view.md` 11), off by default for Blood,
+drawn alpha-blended at 50% instead of opaque; SCREEN EDGE does not move it.
+
 Tile 2101 is 26x37 with picanm offsets (-2, 19): its anchor is the bottom row, so each flame stands on y = 220 and rises 37 x
 zoom pixels (67 for the outermost). Tiles 2344 (73x88) and 2358 (95x59) are drawn with the corner origin, so their picanm
 offsets play no part; by the rules of 5.1 the placements are the tile in the top-left corner, its left-right mirror image

@@ -70,6 +70,11 @@ static struct {
   * HUD_BOTTOM moves down by `low`, HUD_CENTRE by half of it (0 on the
   * 200-row grid). */
  int32_t rows, ek, vx, vy, vw, vh, low;
+ /* SCREEN EDGE: per HUD layer (top, bottom, centre) the rows, on its
+  * virtual screen, of the pictures at least half the view wide drawn so
+  * far in this view (a status bar: what lies on it does not move across;
+  * y1 < y0: none) */
+ int16_t bar_y0[3], bar_y1[3];
  /* in the render items' scratch */
  entry_t *e; uint32_t *key; b64_gpu_rect_t *out; matkey_t *mk; uint8_t *mh; pmemo_t *pm;
  /* each entry's rectangle and overlap layer packed for the overlap scan,
@@ -102,6 +107,11 @@ static void carve(void)
  d2.pm=(pmemo_t *)(void *)(((uintptr_t)(d2.box+BATCH)+7u)&~(uintptr_t)7u);
  d2.mh=(uint8_t *)(d2.pm+PMEMO); d2.layer=d2.mh+MATS_HASH;
 }
+static void bars_reset(void)
+{
+ unsigned k;
+ for(k=0;k<3u;++k) { d2.bar_y0[k]=1; d2.bar_y1[k]=0; }
+}
 void b64_draw2d_begin(int32_t horizon_q8,int32_t clock)
 {
  if(d2.open)sys_error("draw2d: begin twice");
@@ -111,11 +121,13 @@ void b64_draw2d_begin(int32_t horizon_q8,int32_t clock)
  d2.rows=b64_gpu_rows2d();
  d2.ek=1200/d2.rows;
  d2.vx=d2.vy=0; d2.vw=B64_WIDTH; d2.vh=d2.rows; d2.low=d2.rows-200;
+ bars_reset();
 }
 void b64_draw2d_view(uint32_t count,uint32_t index)
 {
  if(!d2.open)sys_error("draw2d: view outside the layer");
  d2.view0=d2.n;
+ bars_reset();
  if(count<=1u) { d2.vx=d2.vy=0; d2.vw=B64_WIDTH; d2.vh=d2.rows; d2.low=d2.rows-200; return; }
  b64_render_viewport(count,index,&d2.vx,&d2.vy,&d2.vw,&d2.vh);
  /* on the 200-row grid its rows by 5/6 (120 rows: 100) */
@@ -164,6 +176,41 @@ void b64_draw2d_end(void)
  prefetch();
 }
 void b64_draw2d_flush(void) { flush(); }
+uint8_t b64_draw2d_edge_x,b64_draw2d_edge_y;
+/* SCREEN EDGE X and Y (render.md 6.3): edge_x/60 of the 320 columns off
+ * the left and the right, at least B64_DRAW2D_MIN_X (the VI shows nothing
+ * in the first and last few dots of a line), edge_y/60 of the 240 rows off
+ * the top and the bottom; toward the screen's outer edges only. */
+void b64_draw2d_inset(int32_t out[4])
+{
+ int32_t x=B64_WIDTH*b64_draw2d_edge_x/60,y=B64_HEIGHT*b64_draw2d_edge_y/60;
+ if(x<B64_DRAW2D_MIN_X)x=B64_DRAW2D_MIN_X;
+ out[0]=d2.vx ? 0 : x; out[1]=d2.vy ? 0 : y;
+ out[2]=d2.vx+d2.vw<B64_WIDTH ? 0 : x; out[3]=d2.vy+d2.vh<d2.rows ? 0 : y;
+}
+/* The inset for the games' HUD pictures (the top, bottom and centred
+ * layers; the view layer: weapon, flames, full-screen pictures, stays):
+ * across by where the picture's centre lies, cx (16.16 from the view's
+ * left), in the view's width: its left quarter moves right by the left
+ * inset, its right quarter left by the right inset, so the corner groups
+ * move whole; not across when it lies on a bar of its layer (wide, rows
+ * y0..y1 of the layer's virtual screen; Shadow Warrior's status bar and
+ * what it prints on it move together); down by the layer's anchor, the
+ * top layer by the top inset, the bottom layer up by the bottom inset (by
+ * 5/6 of it on the 200-row grid), the centred layer not. In grid pixels
+ * into d[0], d[1]. */
+static void game_inset(int32_t layer,int32_t cx,int32_t w,int32_t y0,int32_t y1,int32_t d[2])
+{
+ int32_t e[4],q=d2.vw<<14,k=layer-ENG_2D_HUD_TOP,ym=(y0+y1)/2;
+ b64_draw2d_inset(e);
+ if(2*w>=d2.vw) {
+  if(d2.bar_y1[k]<d2.bar_y0[k]) { d2.bar_y0[k]=(int16_t)y0; d2.bar_y1[k]=(int16_t)y1; }
+  else { if(y0<d2.bar_y0[k])d2.bar_y0[k]=(int16_t)y0; if(y1>d2.bar_y1[k])d2.bar_y1[k]=(int16_t)y1; }
+ }
+ d[0]=ym>=d2.bar_y0[k] && ym<=d2.bar_y1[k] ? 0 : cx<q ? e[0] : cx>3*q ? -e[2] : 0;
+ d[1]=layer==ENG_2D_HUD_TOP ? e[1] : layer==ENG_2D_HUD_BOTTOM ? -e[3] : 0;
+ d[1]=d[1]*5/d2.ek;
+}
 void r_draw2d_hold(int on)
 {
  if(d2.open || !on==!d2.held)sys_error("draw2d: hold %d",on);
@@ -369,9 +416,9 @@ static pmemo_t *memo_of(int32_t raw,unsigned pal)
 void eng_rotatesprite(int32_t layer,int32_t sx,int32_t sy,int32_t zoom,int32_t angle,int32_t picnum,int32_t shade,
                       int32_t pal,int32_t stat,int32_t cx1,int32_t cy1,int32_t cx2,int32_t cy2)
 {
- pic_t p; pmemo_t *m; unsigned i; int placed=layer&B64_DRAW2D_PLACED;
+ pic_t p; pmemo_t *m; unsigned i; int placed=layer&B64_DRAW2D_PLACED,half=layer&ENG_2D_BLEND50;
  if(!d2.open)sys_error("eng_rotatesprite outside game_draw_2d");
- layer&=~B64_DRAW2D_PLACED;
+ layer&=~(B64_DRAW2D_PLACED|ENG_2D_BLEND50);
  if(layer<ENG_2D_VIEW || layer>ENG_2D_HUD_CENTRE)sys_error("eng_rotatesprite: layer %ld",(long)layer);
  /* the engine's 320x240 layout (whole rows) on the 200-row grid: the
   * anchor's row by 5/6, down to a whole row (stacked lines keep their
@@ -380,6 +427,16 @@ void eng_rotatesprite(int32_t layer,int32_t sx,int32_t sy,int32_t zoom,int32_t a
  m=memo_of(picnum,(unsigned)pal&255u);
  r_got(m->pic);
  if(m->state!=1u || !zoom)return;
+ /* the games' HUD layers move in; the view layer and the half-blended
+  * crosshair (ENG_2D_BLEND50, the view's own centre, sw-view.md 11,
+  * blood-view.md 5.5) stay on whatever layer they come */
+ if(!placed && !half && layer!=ENG_2D_VIEW) {
+  /* the picture's width and rows on the layer's virtual screen */
+  int32_t d[2],w=(int32_t)((int64_t)m->w*zoom>>16),h=(int32_t)((int64_t)m->h*zoom>>16);
+  int32_t y0=(sy>>16)-(stat&16 ? 0 : (int32_t)((int64_t)(m->h/2+m->yofs)*zoom>>16));
+  game_inset(layer,sx+(stat&16 ? m->w/2 : -m->xofs)*zoom,w,y0,y0+h,d);
+  sx+=d[0]<<16; sy+=d[1]<<16; cx1+=d[0]; cx2+=d[0]; cy1+=d[1]; cy2+=d[1];
+ }
  picnum=m->pic; p.w=m->w; p.h=m->h;
  /* x moves to the viewport (as screen_y does y) */
  p.layer=layer; p.sx=sx+(d2.vx<<16); p.sy=sy; p.zoom=zoom; p.picnum=picnum; p.pal=pal; p.tile=&m->tile; p.memo=m;
@@ -396,7 +453,8 @@ void eng_rotatesprite(int32_t layer,int32_t sx,int32_t sy,int32_t zoom,int32_t a
  if(p.clip[0]>=p.clip[2] || p.clip[1]>=p.clip[3])return;
  p.rgb=b64_tiles_shade((unsigned)pal&255u)+4*clamp(shade,0,63);   /* the lookup's brightness of the level (n64-tiles.md 3) */
  p.flags=0;
- if(stat&1)p.flags|=stat&32 ? B64_GPU_BLEND66 : B64_GPU_BLEND33;
+ if(half)p.flags|=B64_GPU_BLEND50;
+ else if(stat&1)p.flags|=stat&32 ? B64_GPU_BLEND66 : B64_GPU_BLEND33;
  if((m->tile.flags&B64_TILE_MASKED) && !(stat&64))p.flags|=B64_GPU_CUTOUT;
  /* A multi-piece picture is an animation frame worth reading ahead of. */
  if(m->tile.pieces>1) {

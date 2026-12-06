@@ -96,8 +96,14 @@ uint32_t front_preload_frames(void);   /* the sequences' frames preloaded; the t
  * and before the first episode the name table marks match-only (kind 3,
  * n64-ui.md 6.3); the MULTIPLAYER screen lists it all the same. */
 int front_listed(unsigned e);
-/* front_text's alignment. */
-enum { FRONT_LEFT, FRONT_CENTRE, FRONT_RIGHT };
+/* front_text's alignment; or'ed with FRONT_STILL the text does not move
+ * down or up with SCREEN EDGE Y (a list's rows: the OPTIONS rows reach the
+ * bottom zone, where the edge would move one row onto the one above).
+ * Every text keeps inside SCREEN EDGE X's inset. */
+enum { FRONT_LEFT, FRONT_CENTRE, FRONT_RIGHT, FRONT_STILL = 4 };
+/* SCREEN EDGE Y's move for a screen's text or picture on rows top..bottom
+ * of the 320x240 layout (engine/ui/front_text.c). */
+int32_t front_edge_dy(int32_t top, int32_t bottom);
 /* Fatal (sys_error) unless b64_ui.section is a whole B64U section of this
  * version holding every id above. Every other call assumes it passed. */
 void front_check(void);

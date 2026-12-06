@@ -6,7 +6,7 @@
 init *engine/code/init.o *engine/res/init_*.o *engine/world/init_*.o *engine/test/init_*.o *engine/snd/init_*.o *engine/ui/init_*.o
 test *engine/code/test.o
 # The front end (engine/ui/front_*.c, with the cart's display change
-# plat/n64/display.c that only its RESOLUTION and SCREEN EDGE options call) and the save
+# plat/n64/display.c that only its RESOLUTION option calls) and the save
 # store and codec (engine/save/save_*.c, the cart medium plat/n64/save.c):
 # loaded by engine/ui on demand, within the frames a map start keeps free.
 front *engine/ui/front_*.o *plat/n64/display.o

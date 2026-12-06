@@ -61,6 +61,9 @@ extern FILE *host_2d_log;
 /* Called for every 2D call when set (blood-trace --view). */
 extern void (*host_2d_hook)(int32_t layer, int32_t sx, int32_t sy, int32_t zoom, int32_t angle,
     int32_t picnum, int32_t shade, int32_t pal, int32_t stat);
+/* eng_crosshair's answer (the front end's CROSSHAIR option): 0, Blood's
+ * default, unless a check sets it. */
+extern int32_t host_crosshair;
 /* The last eng_msg call and the count of calls. */
 extern char host_msg_text[128];
 extern int32_t host_msg_pal, host_msg_priority;

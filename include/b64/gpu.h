@@ -36,6 +36,9 @@ enum {
  B64_GPU_CUTOUT = 4,    /* texels with alpha 0 are not drawn */
  B64_GPU_BLEND33 = 8,   /* 1/3 surface + 2/3 behind; depth test, no depth write */
  B64_GPU_BLEND66 = 16,  /* 2/3 surface + 1/3 behind */
+ /* BLEND33 | BLEND66: 1/2 surface + 1/2 behind (the 2D layer's
+  * ENG_2D_BLEND50, b64/eng.h) */
+ B64_GPU_BLEND50 = 24,
  B64_GPU_NO_DEPTH = 32, /* background: neither depth test nor write */
  B64_GPU_DECAL = 64,    /* lies in another surface's plane: its depth is taken 1/128 nearer */
  /* The RDP's bilinear (three-texel) filter, texel centres at half texels;
@@ -126,7 +129,7 @@ void b64_gpu_target(uint16_t *pixels, int32_t horizon_q8);
  *   (floor((32 s + (x - x0) dsdx) / 1024), floor((32 t + (y - y0) dtdy) / 1024))
  * clamped to the piece, times (r, g, b) / 256 as a polygon's vertex colour.
  * The material: CI8 or CI4 texels with their palette, flags CUTOUT,
- * BLEND33 or BLEND66 (NO_DEPTH implied; no wrap, filter or decal). */
+ * BLEND33, BLEND66 or BLEND50 (NO_DEPTH implied; no wrap, filter or decal). */
 typedef struct {
  int16_t x0, y0, x1, y1; /* 2D grid pixels, 0 <= x0 < x1 <= width, 0 <= y0 < y1 <= b64_gpu_rows2d() */
  int16_t s, t;           /* texels * 32 at pixel (x0, y0), relative to the piece */

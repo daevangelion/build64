@@ -18,7 +18,7 @@ uint32_t b64_tick_due_us;
 extern void game_declare(game_decl_t *out) __attribute__((weak));
 /* The declaration (Blood's until b64_rate_boot), the engine ticks of the
  * clock and the view fraction's state. */
-static game_decl_t decl={30u,GAME_PAD_BLOOD,0u,0u,NULL};
+static game_decl_t decl={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u};
 #if B64_SW
 static uint32_t rate_n;
 static int rate_one;
@@ -44,7 +44,7 @@ void b64_rate_set(const game_decl_t *d)
 void b64_rate_boot(void)
 {
  static int booted;
- game_decl_t d={30u,GAME_PAD_BLOOD,0u,0u,NULL};
+ game_decl_t d={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u};
  if(booted)return;
  booted=1;
  if(game_declare)game_declare(&d);

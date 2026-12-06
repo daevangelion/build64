@@ -728,6 +728,42 @@ static void CheckHud(void)
     Check(bOn && !bOff, "health below 1 blinks with (clock & 16)");
 }
 
+/* The crosshair (blood-view.md 5.5 and its N64 note): with the front
+ * end's option on, tile 2319 at (160, 90), zoom 65536, angle 0, shade 0,
+ * pal 0, stat 2, blended at 50%, before the weapon; it stays at the
+ * default horizon while the player looks up. Off (Blood's default): no
+ * draw. Negative control: the same call opaque is not taken for it. */
+static bool IsCrosshair(const CALL2D *c)
+{
+    return c->layer == (ENG_2D_VIEW|ENG_2D_BLEND50) && c->picnum == 2319 && c->sx == 160<<16 && c->sy == 90<<16 &&
+        c->zoom == 65536 && c->angle == 0 && c->shade == 0 && c->pal == 0 && c->stat == 2;
+}
+
+static void CheckCrosshair(void)
+{
+    Start("E1M1");
+    Tick(NULL);
+    host_crosshair = 0;
+    Draw2D(&view);
+    Check(nCalls > 0 && !DrawnTile(2319), "crosshair off (Blood's default): tile 2319 not drawn (%d calls)", nCalls);
+    host_crosshair = 1;
+    Draw2D(&view);
+    int nMarks = 0;
+    for (int i = 0; i < nCalls && i < (int)ARRAY_SIZE(calls); i++)
+        nMarks += calls[i].picnum == 2319;
+    bool bFirst = nCalls > 1 && IsCrosshair(&calls[0]);
+    Check(bFirst && nMarks == 1, "crosshair on: one tile 2319 at (160, 90), zoom 65536, stat 2, ENG_2D_VIEW|ENG_2D_BLEND50, first of %d calls",
+        nCalls);
+    CALL2D opaque = calls[0];
+    opaque.layer = ENG_2D_VIEW;
+    Check(bFirst && !IsCrosshair(&opaque), "negative: the same call without ENG_2D_BLEND50 is not the crosshair");
+    p->q16horiz = fix16_from_int(-60);
+    game_view(0, GAME_LAYOUT_FULL, &view);
+    Draw2D(&view);
+    Check(nCalls > 0 && IsCrosshair(&calls[0]), "crosshair while looking up (horiz -60): still at (160, 90)");
+    host_crosshair = 0;
+}
+
 /* One run of CheckHashes in a child process: E1M1, N ticks of scripted
  * play; bDraw: game_view and game_draw_2d every tick, plus the seven
  * view-generator draws of a frame's shake; nPerturb: the tick at which a
@@ -823,6 +859,7 @@ int RunViewCheck(const char *pzData, int nPoolArg, int nGrowthArg)
     CheckDeath();
     CheckWeapons();
     CheckHud();
+    CheckCrosshair();
     CheckHashes();
     printf("view: %d of %d checks PASS\n", nChecks-nFailed, nChecks);
     return nFailed ? 1 : 0;

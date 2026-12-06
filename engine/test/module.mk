@@ -24,6 +24,9 @@ B64_SOURCES += engine/test/testgame.c engine/test/tgame_a.c engine/test/tgame_b.
 B64_CODE_UNIT_FRAGMENTS += engine/test/units.def
 # B64_TEST_RATE=40: the test game declares 40 game ticks a second (testgame.c).
 COMMON += $(if $(B64_TEST_RATE),-DB64_TEST_RATE=$(B64_TEST_RATE)u)
+# B64_TEST_XHAIR=1: the test game declares CROSSHAIR on and draws its
+# half-blend check (testgame.c game_draw_2d).
+COMMON += $(if $(B64_TEST_XHAIR),-DB64_TEST_XHAIR=1)
 endif
 # The build's pool table (include/b64/mem.h B64_POOLS_DEF; the size gate
 # reads B64_POOLS, test/run/scene.py picks it by B64_GAME): Shadow Warrior's

@@ -373,13 +373,6 @@ void sys_gpu_present(surface_t *surface)
  fr_frame(surface);
 #endif
  last=surface;display_show(surface);
- /* SCREEN EDGE's borders, again where a display_change applied its own
-  * (plat/n64/display.c); read from the SDK's copy of the registers */
- {
-  vi_borders_t b=vi_get_borders();
-  if(b.left!=sys_display_borders.left || b.right!=sys_display_borders.right || b.up!=sys_display_borders.up ||
-     b.down!=sys_display_borders.down)vi_set_borders(sys_display_borders);
- }
 }
 #ifdef B64_HWSHOT
 /* Diagnostic builds (make B64_HWSHOT=1): a scene's pictures on a console
@@ -439,14 +432,7 @@ int sys_shot(const char *path)
  }
 #endif
  if(!last || !th_present())return 1;
- th_screenshot(last->buffer,last->width,last->height,2);
- /* What the VI shows the picture as (SCREEN EDGE, plat/n64/display.c):
-  * its output area, scales and filter as the VI holds them now
-  * (test/run/viedge-checks.py). */
- log_printf("vi: h_video=%08lx v_video=%08lx x_scale=%03lx y_scale=%03lx aa=%lu\n",(unsigned long)*VI_H_VIDEO,
-            (unsigned long)*VI_V_VIDEO,(unsigned long)(*VI_X_SCALE&0xfffu),(unsigned long)(*VI_Y_SCALE&0xfffu),
-            (unsigned long)(*VI_CTRL>>8&3u));
- return 0;
+ th_screenshot(last->buffer,last->width,last->height,2); return 0;
 }
 int sys_shot_index(unsigned index) { (void)index; return sys_shot(NULL); }
 void sys_quit(int code)

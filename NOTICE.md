@@ -7,17 +7,27 @@
   Nuke.YKT, under the GNU General Public License version 2
   (`game/blood/LICENSE`). `test/oracle/patches/` are patches to NBlood
   under the same licence.
+- `game/sw/` is derived from the Shadow Warrior source code released by
+  3D Realms Entertainment in 2005 under the GNU General Public License
+  version 2 (`game/sw/LICENSE`); each file names the source file it comes
+  from. Files written from this repository's specifications say so on
+  their second line. `test/oracle/patches/sw/` are patches to that source
+  under the same licence.
 - The engine is not derived from Ken Silverman's Build engine or from any
   port of it. It implements the Build world model and programming
   interface from specifications (`docs/PROVENANCE.md`). "Build" is Ken
   Silverman's engine; this project is not affiliated with him.
-- No Blood code or data is in this repository. Players supply their own
-  copy; the cook tools convert it locally.
+- No Blood or Shadow Warrior game data is in this repository. Players
+  supply their own copy; the cook tools convert it locally.
 - The published shareware ROM contains data of Blood shareware v1.11
   (Monolith Productions, 1997), redistributed free of charge under the
   shareware's terms together with its original, unmodified installer
   (`docs/formats/src-sw-installer.md`). The ROM links libdragon
   (Unlicense) from the fork named in `docs/BUILDING.md`.
+- The published Shadow Warrior shareware ROM contains data of Shadow
+  Warrior shareware 1.2 (3D Realms Entertainment, 1997), redistributed free
+  of charge together with its original, unmodified archive `3dsw12.zip`
+  and its `LICENSE.TXT` (`docs/formats/src-sw-shareware.md`).
 - `tools/cook/blood/shareware.py` decodes PKWARE DCL streams following the
   public format description and Mark Adler's `blast.c` (zlib contrib,
   Copyright (C) 2003, 2012, 2013 Mark Adler, zlib licence).
@@ -28,5 +38,9 @@
 - Blood is a trademark of its owner. This project is not affiliated with
   or endorsed by Monolith Productions, Atari, Warner Bros. or Nightdive
   Studios.
+- Shadow Warrior, Twin Dragon and Wanton Destruction are trademarks of
+  their owners. This project is not affiliated with or endorsed by 3D
+  Realms, Apogee, Devolver Digital, Wylde Productions or Sunstorm
+  Interactive.
 
 See `docs/PROVENANCE.md`.

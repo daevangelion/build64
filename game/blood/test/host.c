@@ -402,6 +402,8 @@ void eng_rotatesprite(int32_t layer, int32_t sx, int32_t sy, int32_t zoom, int32
             (int)layer, (int)(sx>>16), (int)(((sx&0xffff)*10000)>>16), (int)(sy>>16), (int)(((sy&0xffff)*10000)>>16),
             (int)zoom, (int)angle, (int)picnum, (int)shade, (int)pal, (int)stat, (int)cx1, (int)cy1, (int)cx2, (int)cy2);
 }
+int32_t host_crosshair;
+int32_t eng_crosshair(void) { return host_crosshair; }
 
 /* Resources read on demand: the full QAV files of BLOOD.RFF. */
 uint32_t eng_res_read(uint32_t type, int32_t id, uint32_t offset, void *dst, uint32_t bytes)

@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: MIT
+# M8 (HudEdge, docs/design/render.md 6.3): SCREEN EDGE X and Y on the
+# Shadow Warrior cart's front end and HUD (one front end for both games):
+# logo, intro, title, main menu, OPTIONS down to SCREEN EDGE X at 0/0 and
+# X right 6, B, a new game on $BULLET; R + A (the run lock: the game's
+# centred message line) and the HUD at 6/0; the pause menu's OPTIONS to
+# 0/6, resumed, R + A: the HUD at 0/6; again to 0/0: the HUD at 0/0.
+# hud-edge: each picture's setting and message lines
+# (test/run/hudedge-checks.py); each picture is followed by 24 idle ticks
+# (test/run/vi-shots.sh's capture lag). Runs with the Expansion Pak
+# (ARES_EXPANSION_PAK=true). Run with a pack cooked by
+# `python3 -m tools.cook.shadow.cart --cart sw --ui` (as sw-front.route).
+scene m8-screenedge-sw
+start boot
+map $bullet
+ticks 986
+seed 0
+game sw front
+observe pools
+observe hud-edge 0 6/0 6/0 0/6 0
+observe hud-moved opt-00 opt-60
+at 8 pad 0x1000 0 0
+at 10 pad 0x0000 0 0
+at 14 pad 0x1000 0 0
+at 16 pad 0x0000 0 0
+at 28 pad 0x1000 0 0
+at 30 pad 0x0000 0 0
+at 36 pad 0x0400 0 0
+at 38 pad 0x0000 0 0
+at 44 pad 0x0400 0 0
+at 46 pad 0x0000 0 0
+at 52 pad 0x8000 0 0
+at 54 pad 0x0000 0 0
+at 60 pad 0x0400 0 0
+at 62 pad 0x0000 0 0
+at 68 pad 0x0400 0 0
+at 70 pad 0x0000 0 0
+at 76 pad 0x0400 0 0
+at 78 pad 0x0000 0 0
+at 84 pad 0x0400 0 0
+at 86 pad 0x0000 0 0
+at 92 pad 0x0400 0 0
+at 94 pad 0x0000 0 0
+at 100 pad 0x0400 0 0
+at 102 pad 0x0000 0 0
+at 136 pad 0x0100 0 0
+at 138 pad 0x0000 0 0
+at 144 pad 0x0100 0 0
+at 146 pad 0x0000 0 0
+at 152 pad 0x0100 0 0
+at 154 pad 0x0000 0 0
+at 160 pad 0x0100 0 0
+at 162 pad 0x0000 0 0
+at 168 pad 0x0100 0 0
+at 170 pad 0x0000 0 0
+at 176 pad 0x0100 0 0
+at 178 pad 0x0000 0 0
+at 212 pad 0x4000 0 0
+at 214 pad 0x0000 0 0
+at 220 pad 0x0800 0 0
+at 222 pad 0x0000 0 0
+at 228 pad 0x0800 0 0
+at 230 pad 0x0000 0 0
+at 236 pad 0x8000 0 0
+at 238 pad 0x0000 0 0
+at 248 pad 0x8000 0 0
+at 250 pad 0x0000 0 0
+at 260 pad 0x8000 0 0
+at 262 pad 0x0000 0 0
+at 440 pad 0x0010 0 0
+at 442 pad 0x8010 0 0
+at 445 pad 0x0010 0 0
+at 447 pad 0x0000 0 0
+at 486 pad 0x1000 0 0
+at 488 pad 0x0000 0 0
+at 498 pad 0x0400 0 0
+at 500 pad 0x0000 0 0
+at 506 pad 0x0400 0 0
+at 508 pad 0x0000 0 0
+at 514 pad 0x0400 0 0
+at 516 pad 0x0000 0 0
+at 522 pad 0x8000 0 0
+at 524 pad 0x0000 0 0
+at 530 pad 0x0400 0 0
+at 532 pad 0x0000 0 0
+at 538 pad 0x0400 0 0
+at 540 pad 0x0000 0 0
+at 546 pad 0x0400 0 0
+at 548 pad 0x0000 0 0
+at 554 pad 0x0400 0 0
+at 556 pad 0x0000 0 0
+at 562 pad 0x0400 0 0
+at 564 pad 0x0000 0 0
+at 570 pad 0x0400 0 0
+at 572 pad 0x0000 0 0
+at 578 pad 0x0200 0 0
+at 580 pad 0x0000 0 0
+at 586 pad 0x0200 0 0
+at 588 pad 0x0000 0 0
+at 594 pad 0x0200 0 0
+at 596 pad 0x0000 0 0
+at 602 pad 0x0200 0 0
+at 604 pad 0x0000 0 0
+at 610 pad 0x0200 0 0
+at 612 pad 0x0000 0 0
+at 618 pad 0x0200 0 0
+at 620 pad 0x0000 0 0
+at 626 pad 0x0400 0 0
+at 628 pad 0x0000 0 0
+at 634 pad 0x0100 0 0
+at 636 pad 0x0000 0 0
+at 642 pad 0x0100 0 0
+at 644 pad 0x0000 0 0
+at 650 pad 0x0100 0 0
+at 652 pad 0x0000 0 0
+at 658 pad 0x0100 0 0
+at 660 pad 0x0000 0 0
+at 666 pad 0x0100 0 0
+at 668 pad 0x0000 0 0
+at 674 pad 0x0100 0 0
+at 676 pad 0x0000 0 0
+at 682 pad 0x4000 0 0
+at 684 pad 0x0000 0 0
+at 690 pad 0x1000 0 0
+at 692 pad 0x0000 0 0
+at 702 pad 0x0010 0 0
+at 704 pad 0x8010 0 0
+at 707 pad 0x0010 0 0
+at 709 pad 0x0000 0 0
+at 748 pad 0x1000 0 0
+at 750 pad 0x0000 0 0
+at 760 pad 0x0400 0 0
+at 762 pad 0x0000 0 0
+at 768 pad 0x0400 0 0
+at 770 pad 0x0000 0 0
+at 776 pad 0x0400 0 0
+at 778 pad 0x0000 0 0
+at 784 pad 0x8000 0 0
+at 786 pad 0x0000 0 0
+at 792 pad 0x0400 0 0
+at 794 pad 0x0000 0 0
+at 800 pad 0x0400 0 0
+at 802 pad 0x0000 0 0
+at 808 pad 0x0400 0 0
+at 810 pad 0x0000 0 0
+at 816 pad 0x0400 0 0
+at 818 pad 0x0000 0 0
+at 824 pad 0x0400 0 0
+at 826 pad 0x0000 0 0
+at 832 pad 0x0400 0 0
+at 834 pad 0x0000 0 0
+at 840 pad 0x0400 0 0
+at 842 pad 0x0000 0 0
+at 848 pad 0x0200 0 0
+at 850 pad 0x0000 0 0
+at 856 pad 0x0200 0 0
+at 858 pad 0x0000 0 0
+at 864 pad 0x0200 0 0
+at 866 pad 0x0000 0 0
+at 872 pad 0x0200 0 0
+at 874 pad 0x0000 0 0
+at 880 pad 0x0200 0 0
+at 882 pad 0x0000 0 0
+at 888 pad 0x0200 0 0
+at 890 pad 0x0000 0 0
+at 896 pad 0x4000 0 0
+at 898 pad 0x0000 0 0
+at 904 pad 0x1000 0 0
+at 906 pad 0x0000 0 0
+at 916 pad 0x0010 0 0
+at 918 pad 0x8010 0 0
+at 921 pad 0x0010 0 0
+at 923 pad 0x0000 0 0
+at 108 shot opt-00
+at 184 shot opt-60
+at 454 shot hud-60
+at 716 shot hud-06
+at 930 shot hud-00

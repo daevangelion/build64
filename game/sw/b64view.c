@@ -509,7 +509,9 @@ game_draw_2d(const game_view_t *view)
     sw_panel_flush();
     sw_panel_direct = 0;
 
-    sw_2d_layer = ENG_2D_VIEW;
+    // the crosshair at the view window's centre, blended 50% over the view
+    // (sw-view.md 11); in a split view each view's own
+    sw_2d_layer = ENG_2D_VIEW | ENG_2D_BLEND50;
     DrawCrosshair(pp);
     sw_2d_layer = ENG_2D_HUD_TOP;
     DoPlayerDiveMeter(pp);

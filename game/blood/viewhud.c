@@ -51,8 +51,10 @@ int n2DLayout = GAME_LAYOUT_FULL;
 void viewRotateSprite(int nLayer, int32_t sx, int32_t sy, int32_t zoom, int32_t angle, int32_t picnum, int32_t shade,
     int32_t pal, int32_t stat, int32_t cx1, int32_t cy1, int32_t cx2, int32_t cy2, bool bAnchor)
 {
-    /* a split view: the code unit mp maps the call (viewMapSplit) */
-    if (n2DLayout != GAME_LAYOUT_FULL && !viewMapSplit(nLayer, &sx, &sy, &zoom, stat, &cx1, &cy1, &cx2, &cy2, bAnchor))
+    /* a split view: the code unit mp maps the call (viewMapSplit) by the
+     * layer without the blend flag */
+    if (n2DLayout != GAME_LAYOUT_FULL &&
+        !viewMapSplit(nLayer & ~ENG_2D_BLEND50, &sx, &sy, &zoom, stat, &cx1, &cy1, &cx2, &cy2, bAnchor))
         return;
     eng_rotatesprite(nLayer, sx, sy, zoom, angle, picnum, shade, pal, stat, cx1, cy1, cx2, cy2);
 }
@@ -653,9 +655,12 @@ static void viewDrawMapTitle(void)
 }
 
 /* viewDrawScreen after the 3D view, first person (view mode 3, view
- * position 0). Left out: the crystal ball lens (multiplayer only; needs
- * rendering to a tile), the messages (viewDisplayMessage: the engine draws
- * eng_msg's lines), the aimed player's name (off in the configuration's
+ * position 0, the only ones the port has). The crosshair (gAimReticle) is
+ * the front end's CROSSHAIR option (eng_crosshair; the engine's default,
+ * off, is Blood's), drawn blended at 50% (blood-view.md 5.5); a split view
+ * maps it like the weapon. Left out: the crystal ball lens (multiplayer
+ * only; needs rendering to a tile), the messages (viewDisplayMessage: the
+ * engine draws eng_msg's lines), the aimed player's name (off in the configuration's
  * defaults, and its hit scan writes the game's hit record) and the
  * spectated player's line (no spectators), the frame rate, and the palette
  * choice (UpdateDacs: game_view's palette and tint). M7: the view's
@@ -672,9 +677,9 @@ void game_draw_2d(const game_view_t *view)
     int nSectnum = f->nSectnum;
     int cX, cY;
 
-    if (gAimReticle)
+    if (eng_crosshair())
     {
-        viewRotateSprite(ENG_2D_VIEW, 160<<16, defaultHoriz<<16, 65536, 0, kCrosshairTile, 0, 0, 2, gViewX0, gViewY0, gViewX1, gViewY1, true);
+        viewRotateSprite(ENG_2D_VIEW|ENG_2D_BLEND50, 160<<16, defaultHoriz<<16, 65536, 0, kCrosshairTile, 0, 0, 2, gViewX0, gViewY0, gViewX1, gViewY1, true);
     }
     cX = (v4c<<8)+(160<<16);
     cY = (v48<<8)+(220<<16)+(zDelta<<9);

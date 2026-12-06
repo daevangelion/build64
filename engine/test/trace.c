@@ -653,6 +653,10 @@ void b64_trace_draw(const b64_route_t *route,uint32_t tick)
              (unsigned long)c->texture_uploads,(unsigned long)c->palette_uploads,(unsigned long)c->tints,
              (unsigned long)c->command_bytes);
   if(sys_shot_index(play.shots++)<0)sys_error("play: picture %lu failed",(unsigned long)play.shots-1u);
+  /* SCREEN EDGE (test/run/hudedge-checks.py): the setting and where the
+   * message lines began */
+  log_printf("hud: shot %lu edge=%u,%u msg_left=%ld\n",(unsigned long)play.shots-1u,(unsigned)b64_draw2d_edge_x,
+             (unsigned)b64_draw2d_edge_y,(long)b64_msg_left);
  }
  if(tick==route->ticks) {
   log_printf("play: ticks=%lu frames=%lu skipped=%lu worst_frame_us=%lu at_tick=%lu standins=%lu shots=%lu view=%ld,%ld,%ld sect=%ld "

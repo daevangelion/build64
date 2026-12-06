@@ -154,6 +154,54 @@ static void CaseInput(void)
     Check(gPlayer[0].pSprite->x != x || gPlayer[0].pSprite->y != y, "negative: pad 0's input moves player 0");
 }
 
+/* The crosshair in split views (blood-view.md 5.5, N64 note): one mark per
+ * view, blended, mapped like the weapon (the view layer at half scale):
+ * (160, 90) zoom 65536 becomes (160, 45) in a half view's 320x100 and
+ * (80, 45) in a quarter view's 160x100, zoom 32768. */
+static int nMarks, nMarksAt;
+static int32_t nMarkX, nMarkY;
+static void MarkHook(int32_t layer, int32_t sx, int32_t sy, int32_t zoom, int32_t angle, int32_t picnum, int32_t shade,
+    int32_t pal, int32_t stat)
+{
+    (void)angle; (void)shade; (void)pal;
+    if (picnum != 2319)
+        return;
+    nMarks++;
+    nMarksAt += layer == (ENG_2D_VIEW|ENG_2D_BLEND50) && sx == nMarkX<<16 && sy == nMarkY<<16 && zoom == 32768 && stat == 2;
+}
+
+static void CheckSplitCrosshair(void)
+{
+    host_crosshair = 1;
+    host_2d_hook = MarkHook;
+    for (int nLayout = GAME_LAYOUT_HALF; nLayout <= GAME_LAYOUT_QUARTER; nLayout++)
+    {
+        nMarks = nMarksAt = 0;
+        nMarkX = nLayout == GAME_LAYOUT_QUARTER ? 80 : 160, nMarkY = 45;
+        for (int p = 0; p < 4; p++)
+        {
+            game_view_t v;
+            game_view(p, nLayout, &v);
+            game_draw_2d(&v);
+        }
+        printf("mp-rules: crosshair on, %s views: %d marks, %d at (%d, 45) zoom 32768 blended\n",
+            nLayout == GAME_LAYOUT_QUARTER ? "quarter" : "half", nMarks, nMarksAt, (int)nMarkX);
+        Check(nMarks == 4 && nMarksAt == 4, nLayout == GAME_LAYOUT_QUARTER ?
+            "crosshair on: each quarter view's own mark at (80, 45), zoom 32768, blended" :
+            "crosshair on: each half view's own mark at (160, 45), zoom 32768, blended");
+    }
+    host_crosshair = 0;
+    nMarks = 0;
+    for (int p = 0; p < 4; p++)
+    {
+        game_view_t v;
+        game_view(p, GAME_LAYOUT_QUARTER, &v);
+        game_draw_2d(&v);
+    }
+    host_2d_hook = NULL;
+    Check(nMarks == 0, "crosshair off: no mark in any view");
+}
+
 /* Each view's camera is its player's; drawing every view in every layout
  * leaves the state hash as it was. */
 static void CaseViews(void)
@@ -185,6 +233,7 @@ static void CaseViews(void)
     printf("mp-rules: 2D calls for 4 views: full %u, half %u, quarter %u\n", (unsigned)nCalls[0], (unsigned)nCalls[1], (unsigned)nCalls[2]);
     Check(bCamera, "game_view(p, layout) gives player p's camera with its player and layout");
     Check(game_state_hash() == h0, "drawing 12 views changes no state");
+    CheckSplitCrosshair();
     /* SplitPerf's budget (each 2D call costs 35-70 us on the cart): at most
      * 10 calls per quarter view and 15 per half view. */
     Check(nCalls[2] <= 4*10 && nCalls[1] <= 4*15, "2D calls per view: quarter <= 10, half <= 15");

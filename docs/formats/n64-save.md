@@ -492,7 +492,7 @@ Record (big endian):
 | 4 | 1 | record version, 1 |
 | 5 | 1 | data bytes, 16 |
 | 6 | 2 | 0 |
-| 8 | 16 | data: fx, music, layout, turn, look, textures, SCREEN EDGE X (`b64_ui_options_t` in member order), DROP PACKS (0 off, 1 on: the MULTIPLAYER screen's, `B64_UI_SETTINGS_DROP`), RESOLUTION (`B64_UI_SETTINGS_RESOLUTION`), 0x80 \| SCREEN EDGE Y (`B64_UI_SETTINGS_EDGE_Y`; 0 in a record written before it: SCREEN EDGE X is both), then 6 zero bytes |
+| 8 | 16 | data: fx, music, layout, turn, look, textures, SCREEN EDGE X (`b64_ui_options_t` in member order), DROP PACKS (0 off, 1 on: the MULTIPLAYER screen's, `B64_UI_SETTINGS_DROP`), RESOLUTION (`B64_UI_SETTINGS_RESOLUTION`), 0x80 \| SCREEN EDGE Y (`B64_UI_SETTINGS_EDGE_Y`; 0 in a record written before it: SCREEN EDGE X is both), 0x80 \| CROSSHAIR (`B64_UI_SETTINGS_CROSSHAIR`; 0 in a record written before it: the game's default, `game_decl_t.crosshair`), then 5 zero bytes |
 | 24 | 44 | 0 |
 | 68 | 4 | cart id of the UI section that wrote it (`n64-ui.md` 2), as a save's info offset 68 |
 | 72 | 4 | 0 |

@@ -1851,13 +1851,16 @@ VOID DrawCrosshair(PLAYERp pp)
     extern int CrosshairX, CrosshairY;
     extern BOOL DemoMode,CameraTestMode;
 
-    if (!gs.Crosshair)
+    // b64: the option is the front end's shared CROSSHAIR row (SW's default
+    // on, game_declare), not gs.Crosshair (sw-view.md 11)
+    if (!eng_crosshair())
         return;
 
     if (DemoMode || CameraTestMode)
         return;
 
-    if (TEST(pp->Flags, PF_VIEW_FROM_OUTSIDE))
+    // b64: not from a camera either (sw-view.md 11)
+    if (TEST(pp->Flags, PF_VIEW_FROM_OUTSIDE|PF_VIEW_FROM_CAMERA))
         return;
 
     if (dimensionmode == 6)

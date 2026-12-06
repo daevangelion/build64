@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# The half blend (ENG_2D_BLEND50, docs/design/render.md 6.3) at its two
+# extremes, with the engine's synthetic test game built with CROSSHAIR on
+# (make B64_TEST=1 B64_GAME=test B64_TEST_XHAIR=1, engine/test/testgame.c):
+# its crosshair (tile 2319) half-blended at the view's centre and over a
+# white and a black square (engine pixels 16..47 and 56..87 by 120..151).
+# Over white every mark pixel must stay between the mark's colour and
+# white (no dark pixel: no wrap), over black between black and it. e1m1
+# walked, two pictures. Built without B64_TEST_XHAIR it is the control:
+# the opaque crosshair, no squares.
+scene xhair-test-e1m1
+start boot
+map e1m1
+ticks 90
+seed 0
+game test play
+observe pools
+at 0 pad 0 0 0
+at 20 pad 0 0 60
+at 50 pad 0 40 0
+at 60 pad 0 0 0
+at 40 shot walking
+at 80 shot turned
