@@ -8,7 +8,7 @@ bits (span), or a triangle seen on the screen has an affine (s, t) of rank
 under 2 (flat: one texel row or column across it).
 
     test/run/tc-check.py [--maps LIST] [--ticks N] [--jobs N] [--smooth]
-                         [--online] [ROUTE...]
+                         [--scale 0|1|2] [--online] [ROUTE...]
 
 One host build (BUILD_DIR/host: B64_TCCHECK=1, B64_SHARP=1 unless --smooth)
 plays each map of --maps (default all 68 of test/run/campaign.py) on its
@@ -19,6 +19,9 @@ test/scenes/mp-bb1-dm2.route). --online adds BB1 online: test/run/net.sh
 host with test/scenes/net-qw-n64-bb1.route (the front end's JOIN SERVER,
 then pad play) against b64-server on net-qw-server-bb1.route (its own
 builds under BUILD_DIR/online). Per run its last `tc-total:` line.
+--scale models the cart's screen at 320x240 (0, the default), 640x240
+(1) or 640x400 (2): the Expansion Pak's display modes (architecture D27,
+B64_TCSCALE).
 
 Env: BUILD_DIR (required), B64_PACK (required: a pack holding every map
 run; with --online, BB1 for the client and the server).
@@ -70,13 +73,14 @@ def main():
     ap.add_argument("--ticks", type=int, default=600)
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--smooth", action="store_true", help="TEXTURES SMOOTH (no B64_SHARP)")
+    ap.add_argument("--scale", type=int, choices=(0, 1, 2), default=0, help="screen 320x240, 640x240 or 640x400")
     ap.add_argument("--online", action="store_true", help="also BB1 online through test/run/net.sh host")
     ap.add_argument("routes", nargs="*", type=pathlib.Path)
     ns = ap.parse_args()
     build = pathlib.Path(os.environ["BUILD_DIR"]).resolve()
     pack = os.environ["B64_PACK"]
     maps = [] if ns.maps == "none" else ns.maps.split(",") if ns.maps else list(campaign_maps())
-    env = dict(os.environ, B64_GAME="blood", B64_PACK=pack, B64_TCCHECK="1")
+    env = dict(os.environ, B64_GAME="blood", B64_PACK=pack, B64_TCCHECK="1", B64_TCSCALE=str(ns.scale))
     env.pop("B64_SHARP", None)
     if not ns.smooth:
         env["B64_SHARP"] = "1"
@@ -129,7 +133,7 @@ def main():
               f"seen_range={c['seen_range']} span={c['span']} flat={c['flat']} move<={c['move']} lists tris={li['tris']} "
               f"range={li['range']} seen_range={li['seen_range']} span={li['span']} flat={li['flat']} move<={li['move']} exit={code}")
     print(f"tc-check: {'FAIL' if bad else 'PASS'} runs={sums['runs']} of {len(results)} flagged={sums['flagged']} "
-          f"({'smooth' if ns.smooth else 'sharp'})")
+          f"({'smooth' if ns.smooth else 'sharp'}, {('320x240', '640x240', '640x400')[ns.scale]})")
     return 1 if bad else 0
 
 

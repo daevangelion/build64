@@ -1,0 +1,2 @@
+# patches keep the CRLF lines of the sources they apply to (jfaudiolib fx_man.h)
+*.patch -text

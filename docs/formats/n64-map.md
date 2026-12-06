@@ -7,6 +7,9 @@ reader `engine/res/map.c`. Rules: `docs/architecture.md` 4.4 and D16. In
 the pack both sections of a map are stored compressed (`n64-pack.md` 4,
 CartFit 2026-11-18): the layout below is the bytes as used, after the
 loader's in-place decode; nothing here changed.
+Version 5 (SwCook3, 2026-12-06; Shadow Warrior, `docs/specs/sw-cook.md` 7)
+is version 4 with a 160-byte header carrying the sky's horizon scale; Blood
+packs stay version 4, byte for byte. The reader takes both.
 
 ## 1. Core section
 
@@ -33,6 +36,14 @@ Header, 144 bytes:
 | 100 | i16 x 16 | pskyoff[0..15] (unused entries 0) |
 | 132 | u32 x 2 | offset of linked surfaces, their count |
 | 140 | u32 | polygon count |
+
+Version 5 adds 16 bytes (header 160 bytes; the first part, the sectors,
+starts at 160):
+
+| Offset | Type | Field |
+|---:|---|---|
+| 144 | u32 | horizon scale of the sky, 16.16 (65536 = 1, version 4's value; Shadow Warrior 8192: the sky moves one eighth as far as the world when looking up or down, `sw-view.md` 6) |
+| 148 | 12 bytes | 0 |
 
 Parts, in this order:
 
@@ -111,6 +122,34 @@ used). 11 walls in 7 of the 69 maps: DM1 2322, 2362; E1M3 2269, 2273; E2M4
 The loader refuses a mirror whose wall is not in its sector; the table
 holds at most 2 * sectors + walls entries. The renderer draws nothing for
 the wall and draws the reflected view (`docs/design/render.md` 3).
+
+Shadow Warrior (`tools/cook/shadow/maps.py`, `docs/specs/sw-cook.md` 6,
+positions after the group shift of section 3.1 below): a wall whose
+`overpicnum` in the map file is 340, with `cstat` bit 5, a `nextsector`, and
+that sector's floor not parallaxed, is mirror k (ascending wall order; at
+run time the game gives it tile 6000 + k). A plain mirror is an entry of
+surface 2 as Blood's. A **window** (wall `lotag` 306, its camera sprite of
+`hitag` 1000 and `lotag` the wall's `hitag` with `extra` bit 6 clear) is an
+entry of **surface 3**: `sector` the wall's sector, `target` the wall (one
+of the sector's, as for surface 2), the u16 after the surface field the
+camera sprite's `sectnum` (the view's flood starts there, forced), dx and
+dy the camera's position minus the wall's midpoint (each coordinate the sum
+of the two ends divided by 2, truncated toward zero), dz 0; the view is not
+flipped. A TV camera (`extra` bit 6 set) has no entry (the game draws it).
+43 mirrors in 23 of the 76 map files: SW 6 plain, 5 windows, 5 TV; Twin
+Dragon's own maps 2 plain; Wanton Destruction 9, 11, 5.
+
+### 3.1 Shadow Warrior's group shift and loader rule
+
+The cook moves the marked sector groups as the game's map start does
+(`sw-cook.md` 2: walls, sprites and the start of every group reached from
+an offset marker, slots 0 to 31 in order) and clears `cstat` bits 4 and 5
+of every sprite whose alignment bits are both set (`sw-cook.md` 3). The
+markers stay in the sprite table, status 0, at their shifted positions:
+the game deletes them and applies no displacement. A map's tile list also
+names the tiles the game puts on its surfaces at map start (2356 and 2357
+when it names 341 or 342, 6000 + k per mirror) and the parental lock's
+replacements of its wall, floor and ceiling tiles (`sw-cook.md` 8).
 
 ## 4. Posed worlds
 

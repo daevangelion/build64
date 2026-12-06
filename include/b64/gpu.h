@@ -73,10 +73,6 @@ typedef struct {
  /* Cart: emulated microseconds from just after the back buffer is obtained
   * to the end of submission, and to RSP and RDP completion. Host: 0. */
  uint32_t submit_us, done_us;
- /* Cart: the most bytes of the RDP record buffer a frame held at once,
-  * and the times a frame of several views (b64_gpu_viewport) waited for
-  * the RDP to reuse it. Host: 0. */
- uint32_t record_bytes, record_syncs;
 } b64_gpu_counts_t;
 /* Boot only (the cart allocates its SDK buffers from the gpu pool here). */
 void b64_gpu_init(void);
@@ -89,9 +85,7 @@ void b64_gpu_poly(const b64_gpu_vertex_t *vertices, unsigned count);
  * in the viewport whose top left is (x0, y0): column = x0 + (160 + 160
  * side / depth) >> shift, row = y0 + (horizon - 153.6 up / depth) >>
  * shift, horizon_q8 in the view's own rows (shift 0 or 1); shift -1 turns
- * the viewport off (the frame's own projection). A frame that set a
- * viewport may fill the RDP record buffer more than once (it then waits
- * for the RDP, counted in record_syncs). */
+ * the viewport off (the frame's own projection). */
 void b64_gpu_viewport(int x0, int y0, int shift, int32_t horizon_q8);
 /* Pixels outside [left, right) x [top, bottom) are not written. The frame
  * starts with the whole screen. */
@@ -108,20 +102,33 @@ void b64_gpu_clear_depth(void);
  * The material: CI8 or CI4 texels with their palette, flags CUTOUT,
  * BLEND33 or BLEND66 (NO_DEPTH implied; no wrap, filter or decal). */
 typedef struct {
- int16_t x0, y0, x1, y1; /* screen pixels, 0 <= x0 < x1 <= width, 0 <= y0 < y1 <= height */
+ int16_t x0, y0, x1, y1; /* 2D grid pixels, 0 <= x0 < x1 <= width, 0 <= y0 < y1 <= b64_gpu_rows2d() */
  int16_t s, t;           /* texels * 32 at pixel (x0, y0), relative to the piece */
- int16_t dsdx, dtdy;     /* texels * 1024 per pixel to the right and per row down; negative mirrors */
+ int16_t dsdx, dtdy;     /* texels * 1024 per grid pixel to the right and per grid row down; negative mirrors */
  uint8_t r, g, b, a;     /* a: 255 */
 } b64_gpu_rect_t;
 void b64_gpu_rects(const b64_gpu_material_t *material, const b64_gpu_rect_t *rects, unsigned count);
+/* The rows of the 2D grid b64_gpu_rects draws in, in the frame open: 240
+ * (the engine's 320x240 pixels), or on the Expansion Pak's 640x400 screen
+ * (architecture D27) 200: Blood's 320x200 at exactly 2x, each grid pixel
+ * two screen pixels across and two down. Scissors, tints and viewports
+ * stay in the engine's 320x240 pixels. */
+int b64_gpu_rows2d(void);
 /* A rectangle [left, right) x [top, bottom) blended over everything drawn
  * so far: out = frame + a / 255 (C - frame), C = (rgba[0], rgba[1],
  * rgba[2]), a = rgba[3] (0 draws nothing); no depth, whatever the scissor
  * (blood-view.md 4.4: the whole screen, or a split view's viewport). */
 void b64_gpu_tint(const uint8_t rgba[4], int left, int top, int right, int bottom);
-/* Waits for the picture to be complete, presents it, returns the counts. */
+/* Waits for the picture to be complete, presents it, returns the counts.
+ * The cart with an Expansion Pak (architecture D27) does not wait: the
+ * picture is shown when the RDP has drawn it, and b64_gpu_finish waits
+ * for that. */
 void b64_gpu_frame_end(b64_gpu_counts_t *counts);
-/* 1 between frame_begin and frame_end. After frame_end the GPU has finished
- * the frame, so memory its texels came from may be reused. */
+/* Waits until the GPU has finished the last frame ended: then memory its
+ * texels came from may be reused. frame_begin calls it; so does anything
+ * that reuses memory a frame may read (the tile cache's next frame, its
+ * arena lent or reset). Nothing to wait for but on the cart with the Pak. */
+void b64_gpu_finish(void);
+/* 1 between frame_begin and frame_end. */
 int b64_gpu_in_frame(void);
 #endif

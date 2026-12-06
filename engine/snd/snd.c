@@ -137,6 +137,13 @@ static void poll_all(void)
 static int request(stream_t *s,slot_t *t,uint32_t piece)
 {
  uint32_t off=piece*s->piece_bytes,n=s->bytes-off; int result;
+ /* A slot holding data while a mix job waits to run (prefetch_to). */
+ if(t->valid && sys_snd_planned!=*sys_snd_done) {
+#ifdef B64_RCPPROF
+  ++G.pinned;
+#endif
+  G.need=1; return 0;
+ }
  if(n>s->piece_bytes)n=s->piece_bytes;
  n=ALIGN16(n);
  /* Reads spend a credit (b64_snd_tick). */
@@ -162,9 +169,15 @@ static int holds(const stream_t *s,const slot_t *t,uint32_t piece)
  * an effect stored at 11,025 Hz, 244 ms of one kept at 22,050) must cover
  * the longest stretch between two calls: measured 130-170 ms in play scenes
  * with the per-tick state hash. A slot whose read is in flight is never
- * reused, whatever sound it was for. Only a stream whose `plan` is raised
- * is looked at; it is lowered once all its wanted pieces are in or asked
- * for. */
+ * reused, whatever sound it was for, and no slot holding data while a mix
+ * job is queued but not yet executed (request; snd_sys.h sys_snd_done):
+ * the cart's RSP runs a job after it is planned, behind the graphics
+ * command it is in, and the piece the job ends with is no longer wanted
+ * once the plan has moved the stream past it, so the next piece's read
+ * could land in it first (a stretch of a later piece decoded in its
+ * place). That read waits for a later pump. Only a stream whose `plan` is
+ * raised is looked at; it is lowered once all its wanted pieces are in or
+ * asked for. */
 static void prefetch_to(stream_t *s,uint32_t depth)
 {
  uint32_t pieces=s->pieces,want[SLOTS],count=0,i,j,k,frames=(s->samples+15u)>>4,f;
@@ -189,7 +202,8 @@ static void prefetch_to(stream_t *s,uint32_t depth)
    for(k=0;k<count && !holds(s,s->slot+j,want[k]);++k) { }
    if(k==count)break;
   }
-  /* Nearest first: a refused read (allowance, queue) stops the rest. */
+  /* Nearest first: a refused read (allowance, queue, a slot still to be
+   * decoded from) stops the rest. */
   if(j==SLOTS || !request(s,s->slot+j,want[i]))return;
  }
  if(depth>=count)s->plan=0;

@@ -4,6 +4,13 @@
  * its layer and drawn over the finished 3D view in call order
  * (docs/design/render.md 6.3).
  *
+ * On the Expansion Pak's 640x400 screen (architecture D27) the layer draws
+ * on a 320x200 grid instead (b64_gpu_rows2d), each grid pixel 2x2 screen
+ * pixels: every layer maps the virtual screen 1:1 (no 1.2 rows, no
+ * HUD_BOTTOM or HUD_CENTRE move), as Blood drew it; the engine's own
+ * 320x240 layout (B64_DRAW2D_PLACED) has its anchors' rows scaled by 5/6
+ * to whole grid rows, its pictures still one grid pixel a texel.
+ *
  * Unrotated pictures of CI4 and CI8 tiles (all but a few of a frame's) are
  * texture rectangles: each piece's rectangle is clipped here and kept in a
  * batch; the batch is drawn sorted by overlap layer (a picture comes after
@@ -14,7 +21,8 @@
  * the RDP's range) is a quad per piece through the 3D back end at a
  * constant depth with no depth test, so the projection lands it on the
  * wanted pixels: column = 160 + 160 side / D, row = horizon - 153.6 up / D.
- * Integer arithmetic only. */
+ * (In the engine's 320x240 pixels: a grid row of the 200-row grid is 1.2
+ * of them.) Integer arithmetic only. */
 #include <string.h>
 #include "b64/eng.h"
 #include "b64/build.h"
@@ -55,10 +63,13 @@ typedef struct {
 #define PMEMO_PROBES 8u
 static struct {
  int open, held; int32_t horizon_q8, clock; uint8_t base;
- /* The view's viewport on the screen (b64_draw2d_view; the whole screen
-  * after begin) and its extra rows past the virtual screen's 1.2 scale:
-  * HUD_BOTTOM moves down by `low`, HUD_CENTRE by half of it. */
- int32_t vx, vy, vw, vh, low;
+ /* The grid's rows (b64_gpu_rows2d: 240, or 200 on the 640x400 screen)
+  * and the engine's 320x240 rows in 5 of its rows (ek: 5, or 6); the
+  * view's viewport on the grid (b64_draw2d_view; the whole screen after
+  * begin) and its extra rows past the virtual screen's 1.2 scale:
+  * HUD_BOTTOM moves down by `low`, HUD_CENTRE by half of it (0 on the
+  * 200-row grid). */
+ int32_t rows, ek, vx, vy, vw, vh, low;
  /* in the render items' scratch */
  entry_t *e; uint32_t *key; b64_gpu_rect_t *out; matkey_t *mk; uint8_t *mh; pmemo_t *pm;
  /* each entry's rectangle and overlap layer packed for the overlap scan,
@@ -97,14 +108,18 @@ void b64_draw2d_begin(int32_t horizon_q8,int32_t clock)
  d2.open=1; d2.horizon_q8=horizon_q8; d2.clock=clock;
  if(!d2.held) { carve(); batch_reset(); memo_reset(); d2.ahead=0; d2.base=0; }
  d2.view0=d2.n;
- d2.vx=d2.vy=0; d2.vw=B64_WIDTH; d2.vh=B64_HEIGHT; d2.low=40;
+ d2.rows=b64_gpu_rows2d();
+ d2.ek=1200/d2.rows;
+ d2.vx=d2.vy=0; d2.vw=B64_WIDTH; d2.vh=d2.rows; d2.low=d2.rows-200;
 }
 void b64_draw2d_view(uint32_t count,uint32_t index)
 {
  if(!d2.open)sys_error("draw2d: view outside the layer");
  d2.view0=d2.n;
- if(count<=1u) { d2.vx=d2.vy=0; d2.vw=B64_WIDTH; d2.vh=B64_HEIGHT; d2.low=40; return; }
+ if(count<=1u) { d2.vx=d2.vy=0; d2.vw=B64_WIDTH; d2.vh=d2.rows; d2.low=d2.rows-200; return; }
  b64_render_viewport(count,index,&d2.vx,&d2.vy,&d2.vw,&d2.vh);
+ /* on the 200-row grid its rows by 5/6 (120 rows: 100) */
+ d2.vy=d2.vy*5/d2.ek; d2.vh=d2.vh*5/d2.ek;
  /* a split view's virtual screen: its width, 100 rows (120 at 1.2) */
  d2.low=d2.vh-100;
 }
@@ -149,27 +164,6 @@ void b64_draw2d_end(void)
  prefetch();
 }
 void b64_draw2d_flush(void) { flush(); }
-uint8_t b64_draw2d_edge;
-void b64_draw2d_inset(int32_t out[4])
-{
- int32_t x=4*b64_draw2d_edge,y=3*b64_draw2d_edge;
- out[0]=d2.vx ? 0 : x; out[1]=d2.vy ? 0 : y;
- out[2]=d2.vx+d2.vw<B64_WIDTH ? 0 : x; out[3]=d2.vy+d2.vh<B64_HEIGHT ? 0 : y;
-}
-/* SCREEN EDGE for the game's HUD pictures (top and bottom layers; the view
- * layer and the centred titles stay): across by where the picture's centre
- * lies, cx (16.16 from the view's left), in the view's width: its left
- * quarter moves right by the left inset, its right quarter left by the
- * right inset, so the mini HUD's corner groups move whole; down by the
- * layer's anchor, the top layer by the top inset, the bottom layer up by
- * the bottom inset. In pixels into d[0], d[1]. */
-__attribute__((noinline,cold)) static void game_inset(int32_t layer,int32_t cx,int32_t d[2])
-{
- int32_t e[4],q=d2.vw<<14;
- b64_draw2d_inset(e);
- d[0]=cx<q ? e[0] : cx>3*q ? -e[2] : 0;
- d[1]=layer==ENG_2D_HUD_TOP ? e[1] : -e[3];
-}
 void r_draw2d_hold(int on)
 {
  if(d2.open || !on==!d2.held)sys_error("draw2d: hold %d",on);
@@ -182,13 +176,13 @@ void r_draw2d_palette(unsigned palette)
 {
  d2.base=(uint8_t)palette;
 }
-/* Virtual y (16.16, 320x200; a split view's 100 rows) to screen y (16.16)
- * by layer (5.6), from the viewport's top. */
+/* Virtual y (16.16, 320x200; a split view's 100 rows) to grid y (16.16)
+ * by layer (5.6), from the viewport's top: on the 200-row grid 1:1. */
 static int64_t screen_y(int32_t layer,int64_t y)
 {
  int64_t top=(int64_t)d2.vy<<16;
  switch(layer) {
- case ENG_2D_VIEW: return top+y*6/5;
+ case ENG_2D_VIEW: return top+y*(11-d2.ek)/5;
  case ENG_2D_HUD_BOTTOM: return top+y+((int64_t)d2.low<<16);
  case ENG_2D_HUD_CENTRE: return top+y+((int64_t)(d2.low/2)<<16);
  default: return top+y;
@@ -197,11 +191,12 @@ static int64_t screen_y(int32_t layer,int64_t y)
 static int32_t clamp(int32_t v,int32_t lo,int32_t hi) { return v<lo ? lo : v>hi ? hi : v; }
 /* The first pixel whose centre is at or past a 16.16 screen edge. */
 static int32_t pixel_of(int64_t edge) { return (int32_t)((edge+32767)>>16); }
-/* A screen point (16.16 pixels) as a back-end vertex at depth D. */
+/* A grid point (16.16 pixels) as a back-end vertex at depth D (the
+ * projection's rows are the engine's 320x240: 1.2 of a 200-row grid's). */
 static void vertex(b64_gpu_vertex_t *v,int32_t x,int32_t y,int32_t s,int32_t t,const uint8_t *rgb)
 {
  v->side=(int32_t)(((int64_t)x-((int64_t)(B64_WIDTH/2)<<16))/256);
- v->up=(int32_t)((((int64_t)d2.horizon_q8<<8)-y)*25/6144);
+ v->up=(int32_t)((((int64_t)d2.horizon_q8<<8)-(int64_t)y*d2.ek/5)*25/6144);
  v->depth=DEPTH_Q4; v->s=(int16_t)s; v->t=(int16_t)t;
  memcpy(&v->r,rgb,4);   /* R, G, B, 255 */
 }
@@ -276,7 +271,7 @@ static int rects(const pic_t *p)
  if(x0< -((int64_t)4096<<16) || x1>((int64_t)4096<<16))return 0;
  ds20=tile->width==p->w && p->zoom==65536 ? 1<<20 : ((int64_t)tile->width<<36)/((int64_t)p->w*p->zoom);
  dt20=tile->height==p->h && p->zoom==65536 ? 1<<20 : ((int64_t)tile->height<<36)/((int64_t)p->h*p->zoom);
- if(p->layer==ENG_2D_VIEW)dt20=dt20*5/6;
+ if(p->layer==ENG_2D_VIEW)dt20=dt20*5/(11-d2.ek);
  ds10=(ds20+512)>>10; dt10=(dt20+512)>>10;
  if(ds10>32767 || dt10>32767)return 0;
  xa=pixel_of(x0); xb=pixel_of(x1);
@@ -324,7 +319,8 @@ __attribute__((noinline,cold)) static void quads(const pic_t *p,int32_t angle)
  memset(&m,0,sizeof(m));
  m.flags=(uint8_t)(p->flags|B64_GPU_NO_DEPTH);
  m.width=tile->width; m.format=tile->format;
- b64_gpu_scissor(p->clip[0],p->clip[1],p->clip[2],p->clip[3]);
+ /* the clip's grid rows in the engine's, outward */
+ b64_gpu_scissor(p->clip[0],p->clip[1]*d2.ek/5,p->clip[2],(p->clip[3]*d2.ek+4)/5);
  for(piece=0;piece<tile->pieces;++piece) {
   b64_tile_piece_t got; int32_t c0=(int32_t)(piece*tile->rows),c1=c0+tile->rows,v[2],corner;
   if(c1>tile->height)c1=tile->height;
@@ -369,13 +365,12 @@ void eng_rotatesprite(int32_t layer,int32_t sx,int32_t sy,int32_t zoom,int32_t a
  if(!d2.open)sys_error("eng_rotatesprite outside game_draw_2d");
  layer&=~B64_DRAW2D_PLACED;
  if(layer<ENG_2D_VIEW || layer>ENG_2D_HUD_CENTRE)sys_error("eng_rotatesprite: layer %ld",(long)layer);
+ /* the engine's 320x240 layout (whole rows) on the 200-row grid: the
+  * anchor's row by 5/6, down to a whole row (stacked lines keep their
+  * spacing through b64_draw2d_rows), the clip's rows likewise */
+ if(placed && layer!=ENG_2D_VIEW) { sy=(sy>>16)*5/d2.ek*65536; cy1=cy1*5/d2.ek; cy2=(cy2+1)*5/d2.ek-1; }
  m=memo_of(picnum,(unsigned)pal&255u);
  if(m->state!=1u || !zoom)return;
- if(b64_draw2d_edge && !placed && (layer==ENG_2D_HUD_TOP || layer==ENG_2D_HUD_BOTTOM)) {
-  int32_t d[2];
-  game_inset(layer,sx+(stat&16 ? m->w/2 : -m->xofs)*zoom,d);
-  sx+=d[0]<<16; sy+=d[1]<<16; cx1+=d[0]; cx2+=d[0]; cy1+=d[1]; cy2+=d[1];
- }
  picnum=m->pic; p.w=m->w; p.h=m->h;
  /* x moves to the viewport (as screen_y does y) */
  p.layer=layer; p.sx=sx+(d2.vx<<16); p.sy=sy; p.zoom=zoom; p.picnum=picnum; p.pal=pal; p.tile=&m->tile; p.memo=m;

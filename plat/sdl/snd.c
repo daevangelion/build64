@@ -58,6 +58,8 @@ int sys_snd_pump(void)
  return 1;
 }
 void sys_snd_counters(uint32_t out[4]) { out[0]=out[1]=out[2]=out[3]=0; }
+uint32_t sys_snd_planned;
+volatile uint32_t *sys_snd_done=&sys_snd_planned;
 void sys_snd_report(void)
 {
  log_printf("snd-out: pc rate=%u frames=%lu device=%d backlogs_dropped=%lu\n",RATE,(unsigned long)written,device ? 1 : 0,

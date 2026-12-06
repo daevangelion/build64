@@ -71,6 +71,7 @@ static int compare(const uint8_t *batch,uint32_t bytes,int32_t horizon_q2,int co
  while(at<bytes) {
   uint32_t head=(uint32_t)get32(batch+at),nearest=(uint32_t)get32(batch+at+4),n=head&255u,i;
   const b64_gpu_vertex_t *v=(const b64_gpu_vertex_t *)(const void *)(batch+at+8);
+  if(!n) { at+=8u+8u*((head>>16)&255u); continue; }   /* RDP commands (rsp_gpu.S raw record) */
   if(n<3 || n>B64_GPU_POLY_MAX || nearest<B64_GPU_NEAR*8u || r+n>MAX_VERTS) { ++bad; return 0; }
   for(i=0;i<n;++i,++r) {
    int32_t cpu[5],rsp[5]; unsigned f;

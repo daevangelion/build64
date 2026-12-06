@@ -37,6 +37,12 @@ void sys_snd_report(void);
 /* The output's counters so far: AI underruns, buffers the interrupt mixed
  * itself (late), AI restarts, collisions (the cart's; 0 elsewhere). */
 void sys_snd_counters(uint32_t out[4]);
+/* Mix jobs (b64_snd_plan) handed to an executor: the sequence of the last
+ * one queued and (*sys_snd_done) of the last one executed (the cart's RSP;
+ * equal where every buffer is mixed at once). While they differ, no slot
+ * a queued job may decode from is read over (engine/snd/snd.c request). */
+extern uint32_t sys_snd_planned;
+extern volatile uint32_t *sys_snd_done;
 /* The mixer: `frames` stereo frames (interleaved int16) at sys_snd_rate(). */
 void b64_snd_mix(int16_t *out, uint32_t frames);
 /* The mixer in two halves (docs/formats/n64-snd.md section 6.1): b64_snd_plan

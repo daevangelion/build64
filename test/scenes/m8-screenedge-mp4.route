@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
-# M8 (TexFilter): SCREEN EDGE in a 4-player co-op match (the
+# M8 (TexFilter; ViEdge): SCREEN EDGE X in a 4-player co-op match (the
 # MULTIPLAYER menu's defaults otherwise): pictures at 0, then 3 and 6 set
-# from the pause menu's OPTIONS (a match greys SAVE and LOAD: one DOWN). Only the screen's outer edges are inset.
+# from the pause menu's OPTIONS (a match greys SAVE and LOAD: one DOWN).
+# The whole 4-view screen is sized by the VI (docs/design/render.md 6.3);
+# vi-edge: each picture's VI output area for its step.
 # B64_GAME=blood, a --game --ui shareware pack, a fresh B64_SAVE_FILE.
 scene m8-screenedge-mp4
 start boot
@@ -11,6 +13,7 @@ seed 0
 game blood front
 pads 15
 observe pools
+observe vi-edge 0 3/0 6/0
 at 10 pad 0x1000 0 0
 at 12 pad 0x0000 0 0
 at 14 pad 0x0400 0 0

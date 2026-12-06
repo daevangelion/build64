@@ -67,6 +67,17 @@ Record, 112 bytes (all zero for a model number with no resource):
 | 10 | 6 | 0 |
 | 16 + 12 k | 12 | view k: an 8-byte entry as TDIR's (`n64-tiles.md` 1: format CI8, CI4 or 3 empty; flags MASKED, POINT; offset of its first piece in TEXL / 16; the stand-in colour; bytes 6, 7 are 0), width in texels (u16), anchor x 16 (i16) |
 
+**Shadow Warrior** (`tools/cook/shadow/cart.py`, `docs/specs/sw-cook.md`
+5): the tile rows come from `SWVOXFIL.TXT`, whose 68 voxel numbers name 59
+distinct KVX files; the cook numbers the models itself, model k the k-th
+distinct file (upper case) in the order of first appearance, 0 to 58, and
+each tile row names its file's model (68 rows). The rows are placed by the
+pivot: offset 2 holds `zpivot / 256 * 16` (centred) and offset 4
+`2 * zpivot / 256 * 16` (not centred), both rounded; they equal Blood's
+values when `zpivot = zsiz / 2` (12 of the 59 models differ by 0.5 to 2
+voxels). Each model's pictures are judged under every `pal` the maps use
+with its tiles.
+
 The engine loads the section at boot into the `tiles` row, before the
 arena (7,424 bytes for Blood), and refuses it (fatal) for a wrong magic or
 version, more than 64 model numbers, a size other than

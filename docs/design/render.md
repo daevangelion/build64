@@ -454,19 +454,53 @@ move 9.90% of pixels differ (mean 1.29 of 255), today's path 9.71%
 POINT tiles (bake_unit.c `bakeable`), so SMOOTH frames are unchanged.
 POINT tiles and the 2D layer are the same in both settings.
 
-**Screen edge.** The option SCREEN EDGE 0..6 (`b64_draw2d_edge`, default
-0: the layout above) moves the 2D layer's edge-anchored pictures inward
-by 4 pixels across and 3 down per step, toward the screen's outer edges
-only (a split view's edges between views take none): the game's pictures
-on the top and bottom HUD layers by their layer (top down, bottom up) and
-across by the quarter of the view their centre lies in (left quarter
-right, right quarter left; the mini HUD's corner groups move whole); the
-message lines by their corner; the front end's titles, banners and
-prompts within 40 rows of the top or bottom, and its lists narrow to stay
-inside. The view layer (weapon, flames, masks, full-screen pictures),
-the centred HUD layer and the 3D view do not move. While the option's row
-is selected the options screen draws a white one-pixel frame at the inset
-edge.
+**Screen edge.** The options SCREEN EDGE X and SCREEN EDGE Y, 0..6 each
+(default 0), size the whole picture on the television, not what is
+drawn: the frame buffer (3D view, HUD, menus, messages, automap, split
+views, the stats and cutscene screens) is the same at every step, so
+every picture gate holds. The front end calls
+`sys_display_set(resolution, edge_x, edge_y)` (engine/core/sys.h) when
+an option steps and when it takes the settings record at boot (a record
+written before SCREEN EDGE Y gives its one SCREEN EDGE to both). On the
+cart (plat/n64/display.c) the VI's output area shrinks inside its
+640x480 virtual display (640x576 on PAL) by edge_x/60 of its width on the
+left and the right and edge_y/60 of its height at the top and the bottom,
+in whole dots, with `vi_set_borders`; a mode or filter change goes
+through `display_change` (whose own borders are none), and every frame's
+presentation (plat/n64/sys.c `sys_gpu_present`) sets the borders again
+where a change applied at a vblank put the SDK's over them. On NTSC a step
+takes 0, 10, 21, 32, 42, 53, 64 dots off each side across and 0, 8, 16,
+24, 32, 40, 48 lines down: at equal steps 640x480 dots at 0 and then
+620x464, 598x448, 576x432, 556x416, 534x400, 512x384 (step 6: 10% off
+each side), 4:3 to within 0.25%; the rest of the screen is black, where a
+CRT's overscan falls. The same in every display mode (D27's 640x240 and
+640x400 interlaced: the VI scales the buffer into the smaller area, the
+SDK moving the second field as before). With borders the VI resamples
+bilinearly (`FILTERS_RESAMPLE`): point sampling at those fractional
+scales repeats a row or column every few, uneven lines on a CRT. The
+filter is the VI's own work as it reads the buffer out: the CPU and RDP
+draw the same frame at every step (one `display_change` when the step
+changes); the VI's extra reads on real hardware are not measured. With
+the SDK's 320-wide unfiltered workaround (X scale forced to 0x201) the
+unfiltered VI would not even scale into the smaller area. Step 0 is the
+full area unfiltered (`FILTERS_DISABLED`, the
+NTSC 320-wide X scale 0x201 workaround), as before the option existed.
+On the M64 (a MiSTer-derived FPGA console) the core's HDMI output takes
+its blanking from VI_H_VIDEO and, in progressive modes, VI_V_VIDEO
+(fixed vertical bounds only while interlaced), and the scaler fills the
+screen with the active area: the borders are scaled away in 320x240 and
+640x240 there (user report, 2026-12-06; the core's `VI_videoout_async`
+bounds), while a console's analog output shows them.
+The fatal screen keeps the area the display last set. On the PC
+(plat/sdl/gl.c) the 4:3 picture in the window shrinks the same way. While
+either option's row is selected the options screen draws a white one-pixel
+frame on the picture's outermost shown pixels (rows 0 and 239, columns 5
+and 314: on ares the VI shows nothing in the first 8 and last 7 dots of
+its area, up to 5 columns at step 6): raise the step until the frame is
+whole on the television. Before m8-viedge one option SCREEN EDGE instead moved
+the 2D layer's edge-anchored pictures inward (4 pixels across, 3 down a
+step), leaving the 3D view and centred pictures cut; its settings byte is
+SCREEN EDGE X's.
 
 ## 6. Back ends
 
@@ -519,11 +553,17 @@ tiny3d's screen scale with it. So the cart back end does not use tiny3d:
   their edges, 0..4,096 for 8..64 units, 4,096..16,384 for 64..512,
   16,384..32,758 for 512..327,680 (one band per polygon, section 4.2):
   a usable depth step at every distance;
-- texture and palette changes are raw RDP records (sync, set image, load
-  block / load TLUT, set tile, tile size) in a 48 KiB per-frame buffer run
-  with `rdpq_exec` between triangles; render modes go through rdpq only
-  when the pass changes, the filter (one `rdpq_mode_filter`) when a
-  point-sampled material meets a filtered one. A filtered material's tile
+- texture and palette changes (sync, set image, load block / load TLUT,
+  set tile, tile size), a stand-in's flat colour (sync, PRIM) and the 2D
+  layer's texture rectangles are raw RDP commands in the polygon ring,
+  as records of vertex count 0 that `rsp_gpu.S` appends to the RDP's
+  dynamic buffer as they are (D27 (2) CpuDraw: until then a 48 KiB
+  per-frame buffer run with `rdpq_exec`, plus a batch command and rdpq
+  calls for every material; one material cost about 22 us of CPU on the
+  M64, the binds 40% of their time in I-fetch stalls); render modes go
+  through rdpq only when the pass changes, the filter (one
+  `rdpq_mode_filter`) when a point-sampled material meets a filtered one,
+  each after the ring's open batch is queued. A filtered material's tile
   size starts at 0.5 (10.2 value 2) in s and t and ends at size - 0.5; a
   filtered CI8 cut-out adds a one-entry LOAD_TLUT of its edge colour into
   TLUT entry 255 (32 bytes of records, counted as a palette upload);
@@ -598,6 +638,35 @@ about 44 us of CPU per call on the cart, 3 to 7 ms a frame.
 - **Read-ahead.** `docs/design/tile-cache.md` 3: the next two tiles after
   a multi-piece picture (a weapon's animation) are requested when the
   layer closes.
+- **The 640x400 screen (architecture D27, Expansion Pak).** The VI
+  stretches the 400 rows over the 4:3 picture (480 interlaced lines, a
+  pixel 1.2 lines high). The 3D view is projected as everywhere in the
+  engine's 320x240 pixels, x doubled and rows times 5/3 by the back end
+  (the RSP's y scale 1024 = 614.4 x 5/3), so on the television a circle
+  stays round. The 2D layer draws on a 320x200 grid (`b64_gpu_rows2d`),
+  each grid pixel 2x2 screen pixels: Blood's own 320x200 screen at
+  exactly 2x. A rectangle's corners are doubled and its steps halved, and
+  its start moves back a quarter step (s - dsdx/4, t - dtdy/4; also x on
+  the 640x240 screen), so a grid pixel's two screen pixels sample a
+  quarter step either side of the grid pixel's own sample and both take
+  its texel (from the unmoved pixel-centre start the second took the next
+  texel: every picture one screen pixel left and up, its first texel
+  column one pixel wide and its last, clamped, three). How the 320x240
+  layout maps to it:
+
+  | What | 320x240 (modes 0, 1) | 320x200 grid at 2x (mode 2) |
+  |---|---|---|
+  | game, `ENG_2D_VIEW` (weapons, full-screen pictures) | rows x 1.2 | 1:1 |
+  | game, `ENG_2D_HUD_TOP` | 1:1 from the top | 1:1 |
+  | game, `ENG_2D_HUD_BOTTOM` (status bar) | down 40 | 1:1 |
+  | game, `ENG_2D_HUD_CENTRE` | down 20 | 1:1 |
+  | split views (320x100, 160x100 virtual) | 120 rows: view x 1.2, bottom down 20, centre 10 | 100 grid rows, 1:1 |
+  | engine text and pictures (`B64_DRAW2D_PLACED`: menus, messages, banner) | laid out in 320x240 | anchor rows x 5/6, down to a whole row; glyphs 1:1 (1.2 times taller on the TV than at 320x240) |
+  | lines stacked by text height (messages, details, short steps) | n rows | `b64_draw2d_rows(n)` = ceil(6n/5) layout rows, at least n grid rows |
+  | scissors, tints, viewports | engine pixels | engine pixels (rows x 5/3 on the screen) |
+
+  The fatal screen's 3x5 font and QR symbol use a 320x200 layout at 2x
+  too (QR modules 2x2 grid pixels).
 
 ## 7. Counts
 

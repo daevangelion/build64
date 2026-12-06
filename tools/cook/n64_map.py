@@ -13,11 +13,13 @@ import struct
 from . import blood_map, build_map, triangulate
 
 VERSION = 4
+VERSION_HORIZON = 5       # version 4's header and a horizon scale (n64-map.md 1; Shadow Warrior)
 RECORDS_VERSION = 4       # the game records section (n64-map.md section 5)
 RECORDS_HEADER = struct.Struct(">4s8IiII")
 XSPRITE_GROWTH = 576      # extension records the game may add (M6Lead: in-tick peak 513 above the file on CPBB03)
 SPRITE_POOL = 2048        # architecture D16
 HEADER_BYTES = 144
+HEADER_BYTES_HORIZON = 160
 FLAG_WIDE = 1             # polygon entries are 16 bits
 POLYGON_MOST = 10         # corners of a floor polygon: the view volume's 6 cuts keep it within B64_GPU_POLY_MAX
 STAT_PARALLAX = 1
@@ -32,6 +34,10 @@ PAIRS = ((6, 7), (10, 9), (12, 11), (14, 13))
 # Surface field of a linked-surface entry (n64-map.md 3): floor, ceiling, or
 # a wall mirror (a wall whose picnum is the same picture, build-render.md 10).
 SURFACE_MIRROR = 2
+# A window (Shadow Warrior's magic mirror whose camera is not a TV camera):
+# the view through the wall from a displaced camera, unflipped, its flood
+# forced to start in the sector the entry's u16 names (n64-map.md 3).
+SURFACE_WINDOW = 3
 
 _BE = {r.name: struct.Struct(">" + r.struct.format[1:])
        for r in (build_map.SECTOR, build_map.WALL, build_map.SPRITE)}
@@ -161,13 +167,16 @@ class Usage:
         return sorted(self.pals)
 
 
-def core(m, usage, links=(), tileset=0, sprite_pool=SPRITE_POOL):
+def core(m, usage, links=(), tileset=0, sprite_pool=SPRITE_POOL, horizon=None):
     """The map's core section and a dict of its sizes. links: from
-    stack_links()."""
+    stack_links(), (sector, surface, target, dx, dy, dz[, u16 after the
+    surface field]). horizon: None for version 4 (scale 1), else the
+    horizon scale (16.16) of a version 5 header."""
     bm = m.map
     h = m.header
     if len(bm.sprites) > sprite_pool:
         raise ValueError(f"{m.label}: {len(bm.sprites)} sprites exceed the pool of {sprite_pool}")
+    header_bytes = HEADER_BYTES if horizon is None else HEADER_BYTES_HORIZON
     first, entries, polygons, triangles = [0], [], 0, 0
     wide = any(s.wallnum > 256 for s in bm.sectors)
     for index in range(len(bm.sectors)):
@@ -190,22 +199,24 @@ def core(m, usage, links=(), tileset=0, sprite_pool=SPRITE_POOL):
         struct.pack(f">{len(first)}H", *first),
         poly_bytes,
         struct.pack(f">{len(tile_list)}H", *tile_list),
-        b"".join(LINK.pack(sector, target, ceiling, 0, dx, dy, dz) for sector, ceiling, target, dx, dy, dz in links),
+        b"".join(LINK.pack(link[0], link[2], link[1], link[6] if len(link) > 6 else 0, *link[3:6]) for link in links),
         b"".join(_BE["Sprite"].pack(*p) for p in bm.sprites),
     ]
-    offsets, at = [], HEADER_BYTES
+    offsets, at = [], header_bytes
     for part in parts:
         offsets.append(at)
         at += len(_pad(part))
     sky = list(m.sky) + [0] * (16 - len(m.sky))
     head = struct.pack(
-        ">4s11I5i8I16h3I", b"B64M", VERSION, at, FLAG_WIDE if wide else 0,
+        ">4s11I5i8I16h3I", b"B64M", VERSION if horizon is None else VERSION_HORIZON, at, FLAG_WIDE if wide else 0,
         len(bm.sectors), len(bm.walls), len(bm.sprites), sprite_pool,
         h.visibility & 0xFFFFFFFF, h.parallaxtype, h.pskybits, tileset,   # visibility: i32 in the file, read as one
         h.posx, h.posy, h.posz, h.ang, h.cursectnum,
         offsets[0], offsets[1], offsets[6], offsets[2], offsets[3], len(entries), offsets[4], len(tile_list),
         *sky[:16], offsets[5], len(links), polygons)
     assert len(head) == HEADER_BYTES, len(head)
+    if horizon is not None:
+        head += struct.pack(">I12x", horizon)
     data = head + b"".join(_pad(p) for p in parts)
     assert len(data) == at
     sizes = {"sectors": len(bm.sectors), "walls": len(bm.walls), "sprites": len(bm.sprites),

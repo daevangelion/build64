@@ -32,18 +32,20 @@
  * run time (engine/render/flatcut.c, flatlive.c: 7.6 KB of cold text),
  * Main's decision (reserve 30 -> 22) -> 704: the fatal screen's QR crash
  * record (libdragon crashqr: about 5 KB of resident code), Main's decision
- * (reserve 22 -> 14).
+ * (reserve 22 -> 14); gpu 192 -> 144, its 48 KiB to tiles 1008 -> 1056:
+ * C1 frees the 48 KiB record buffer, gpu measured 143,568 B, all at boot,
+ * Main's decision.
  * Tools parse this file: keep one B64_POOL per line, decimal KiB. */
 B64_POOL(image,     704, IMAGE)
 B64_POOL(stack,      64, FIXED)
 B64_POOL(fb,        300, FIXED)
 B64_POOL(zbuf,      150, FIXED)
 B64_POOL(code,      128, CARVE)
-B64_POOL(gpu,       192, CARVE)
+B64_POOL(gpu,       144, CARVE)
 B64_POOL(audio,     128, CARVE)
 B64_POOL(libheap,     4, CARVE)
 B64_POOL(map,       664, CARVE)
-B64_POOL(tiles,    1008, CARVE)
+B64_POOL(tiles,    1056, CARVE)
 B64_POOL(lists,     128, CARVE)
 B64_POOL(render,    196, CARVE)
 B64_POOL(state,     256, CARVE)

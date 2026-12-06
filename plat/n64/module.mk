@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # plat/n64: the cart back end of include/b64/gpu.h (rdpq triangles; docs/design/render.md 6).
-B64_CART_SOURCES += plat/n64/gpu.c plat/n64/rsp_gpu.S
+B64_CART_SOURCES += plat/n64/gpu.c plat/n64/rsp_gpu.S plat/n64/display.c
 # plat/n64/fmt-sdk.c: no FILE streams but stdout and stderr on the cart, so
 # newlib's stream machinery (setvbuf, fflush, the stream table) and abort's
 # signal path stay out of the image.
@@ -111,6 +111,15 @@ COMMON += $(if $(filter 1,$(B64_HWSHOT)),-DB64_HWSHOT=1)
 # Diagnostic builds only: online play's frames into a ring in the SC64's
 # SDRAM above the cart, frozen by START (plat/n64/sys.c, tools/net/fbring.py).
 COMMON += $(if $(filter 1,$(B64_FBRING)),-DB64_FBRING=1)
+# Test and measurement builds only (architecture D27): with an Expansion
+# Pak the screen starts in mode B64_PAK_MODE (0 320x240, 1 640x240, 2
+# 640x400 interlaced; plat/n64/surfaces.c) instead of 320x240, for scenes
+# with no front end (scripted timing routes, the fatal screen's probes).
+# The RESOLUTION option, when a front end applies it, still decides.
+ifneq ($(filter-out 0 1 2,$(B64_PAK_MODE)),)
+$(error B64_PAK_MODE must be 0, 1 or 2, not '$(B64_PAK_MODE)')
+endif
+COMMON += $(if $(B64_PAK_MODE),-DB64_PAK_MODE=$(B64_PAK_MODE))
 # Opt-in PC-sampling probe (plat/n64/pc-profile.c; measurement builds only):
 #   B64_PCPROF=game|frame B64_PCPROF_FIRST=N B64_PCPROF_LAST=M
 #   [B64_PCPROF_PERIOD_US=500] [B64_PCPROF_SAMPLES=4096]

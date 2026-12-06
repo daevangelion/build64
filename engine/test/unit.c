@@ -130,9 +130,9 @@ int b64_selftest(void)
  }
  /* docs/architecture.md section 4.1, row by row. */
  CHECK(B64_BYTES_image==704u*1024u && B64_BYTES_code==128u*1024u && B64_BYTES_stack==64u*1024u);
- CHECK(B64_BYTES_fb==300u*1024u && B64_BYTES_zbuf==150u*1024u && B64_BYTES_gpu==192u*1024u);
+ CHECK(B64_BYTES_fb==300u*1024u && B64_BYTES_zbuf==150u*1024u && B64_BYTES_gpu==144u*1024u);
  CHECK(B64_BYTES_audio==128u*1024u && B64_BYTES_libheap==4u*1024u && B64_BYTES_map==664u*1024u);
- CHECK(B64_BYTES_tiles==1008u*1024u && B64_BYTES_lists==128u*1024u);
+ CHECK(B64_BYTES_tiles==1056u*1024u && B64_BYTES_lists==128u*1024u);
  CHECK(B64_BYTES_state==256u*1024u && B64_BYTES_io==48u*1024u);
  CHECK(B64_BYTES_gameres==112u*1024u && B64_BYTES_render==196u*1024u);
  CHECK(B64_MEM_COUNT==15 && total==4082u*1024u && B64_RDRAM_BYTES-total==14u*1024u);

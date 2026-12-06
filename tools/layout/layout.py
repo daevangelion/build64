@@ -19,6 +19,10 @@
       sections of MAP that hold none of OBJECTS' objects, in link order
   layout.py dtrace XTRACE OUT                 -> OUT: XTRACE's data records as dsplit's
       TRACE (line | 1 for a write; repeats of one line merged)
+  layout.py lists PACK...                     -> exit 0 when every PACK holds a static
+      lists section (n64-pack.md 7, cooked with --lists), else name the ones that
+      do not and exit 1: a frame traced without lists trains the window on code
+      the cart's maps do not run (static sectors drawn today's way)
 
 Traces: the cache-trace ares's B64_XTRACE (or B64_ITRACE) streams,
 0xffffffff starts a frame.
@@ -35,6 +39,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("hotcheck", os.path.join(HERE, "../../test/run/hot-check.py"))
 hc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(hc)
+_spec = importlib.util.spec_from_file_location("restab", os.path.join(HERE, "../restab/restab.py"))
+restab = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(restab)
+LISTS = range(0x4000, 0x4100)   # map m's static lists: section 0x4000 + m (tools/cook/n64_pack.py)
 GCCPREFIX = os.environ.get("N64_GCCPREFIX", os.path.join(os.path.expanduser("~"), "sdks/mips64-toolchain"))
 NM = os.environ.get("NM", os.path.join(GCCPREFIX, "bin/mips64-elf-nm"))
 OBJDUMP = os.environ.get("OBJDUMP", os.path.join(GCCPREFIX, "bin/mips64-elf-objdump"))
@@ -343,6 +351,25 @@ def dtrace(xtrace, out):
     print("%s: %d records, %d frames" % (out, len(recs), recs.count(0xffffffff)))
 
 
+def lists(packs):
+    """1 (and the packs named) when a pack holds no static lists section."""
+    bad = []
+    for path in packs:
+        with open(path, "rb") as f:
+            head = f.read(restab.HEADER)
+            if len(head) < restab.HEADER:
+                raise SystemExit(f"layout: {path}: not a pack")
+            size = struct.unpack_from(">I", head, 12)[0]
+            table = head + f.read(size - len(head))
+        _, rows = restab.parse(table)
+        if not any(r[0] in LISTS for r in rows):
+            bad.append(path)
+    for path in bad:
+        print(f"layout: {path} has no static lists (cook it with --lists): its frames would draw every static "
+              "sector today's way and train the window on code the cart's maps do not run", file=sys.stderr)
+    return 1 if bad else 0
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "prep2" and "--" in argv[4:]:
@@ -360,6 +387,8 @@ def main(argv):
         rest(argv[2], argv[3])
     elif cmd == "dtrace" and len(argv) == 4:
         dtrace(argv[2], argv[3])
+    elif cmd == "lists" and len(argv) >= 3:
+        sys.exit(lists(argv[2:]))
     else:
         raise SystemExit(__doc__)
 

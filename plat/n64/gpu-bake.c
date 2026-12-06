@@ -25,10 +25,15 @@ void bake_gpu_publish(const void *p,uint32_t bytes) { data_cache_hit_writeback(p
 void bake_gpu_kick(void) { b64_gpu_flush(); rspq_flush(); }
 void bake_gpu_view(const bake_view_t *v)
 {
+ int sx;
  if(!ready)sys_error("bake: overlay not registered");
  b64_gpu_flush();
- rspq_write(ovl,CMD_VIEW,(uint32_t)(uint16_t)v->horizon_q2,(uint32_t)v->cosine<<16|(uint16_t)v->sine,swap16(v->far_q4+1),
-            swap16(v->fog_q4),(uint32_t)(uint16_t)v->fog_k,(uint32_t)v->xk_q16,(uint32_t)v->yk_q16,(uint32_t)(uint16_t)v->xoff_q2);
+ /* the view's screen scale and place on a 640-wide screen doubled, on the
+  * 400-row one rows times 5/3 (architecture D27) */
+ sx=b64_gpu_wide();
+ rspq_write(ovl,CMD_VIEW,(uint32_t)(uint16_t)b64_gpu_rows(v->horizon_q2),(uint32_t)v->cosine<<16|(uint16_t)v->sine,swap16(v->far_q4+1),
+            swap16(v->fog_q4),(uint32_t)(uint16_t)v->fog_k,(uint32_t)(v->xk_q16*(1+sx)),(uint32_t)b64_gpu_rows(v->yk_q16),
+            (uint32_t)(uint16_t)(v->xoff_q2*(1+sx)));
 }
 void bake_gpu_draw(const bake_draw_t *d)
 {

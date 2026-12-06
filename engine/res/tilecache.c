@@ -75,8 +75,10 @@ static void reset_arena(void)
 {
  uint32_t i;
  /* A request's block is forgotten here: no read may still be landing in
-  * the arena, and a finished one must not be published into it later. */
+  * the arena, and a finished one must not be published into it later;
+  * nor may the GPU still be reading the last frame's pieces. */
  if(b64_io_pending())sys_error("tiles: arena reset while reads are pending");
+ b64_gpu_finish();
  for(i=0;i<REQUESTS;++i)tc.req[i].state=B64_IO_IDLE;
  for(i=0;i<MEMO;++i)memo[i].tile=-1;
  for(i=0;i<BUCKETS;++i)tc.buckets[i]=NIL;
@@ -344,6 +346,8 @@ static void arrived(uint16_t i)
 void b64_tiles_frame(uint32_t frame)
 {
  unsigned i;
+ /* pieces the last frame drew may be evicted from now on (b64_gpu_finish) */
+ b64_gpu_finish();
  tc.frame=frame;
  tc.stats.hits=tc.stats.misses=tc.stats.evictions=tc.stats.denied=0;
  tc.stats.frame_bytes=0;
@@ -391,21 +395,26 @@ static const uint8_t *small_palette(int32_t tile,unsigned version,unsigned pal,c
  }
  sys_error("tiles: more than %u small palettes in one frame",TLUTS);
 }
-static void fill(const memo_t *m,unsigned pal,const block_t *b,b64_tile_piece_t *out)
+/* m: the tile's memo entry, or NULL (looked up for a ramp's ends only). */
+static void fill(int32_t tile,const b64_tile_t *t,const memo_t *m,unsigned pal,const block_t *b,b64_tile_piece_t *out)
 {
- const uint8_t *data=tc.arena+b->offset; int masked=(m->t.flags&B64_TILE_MASKED)!=0;
- int rect=(m->t.flags&(B64_TILE_MASKED|B64_TILE_WRAPS))==B64_TILE_MASKED;
- switch(m->t.format) {
+ const uint8_t *data=tc.arena+b->offset; int masked=(t->flags&B64_TILE_MASKED)!=0;
+ int rect=(t->flags&(B64_TILE_MASKED|B64_TILE_WRAPS))==B64_TILE_MASKED;
+ switch(t->format) {
  case B64_TILE_CI4:
-  out->tlut=small_palette(m->tile,m->version,pal,data,16,masked); out->texels=data+head_of(&m->t);
+  out->tlut=small_palette(tile,t->version,pal,data,16,masked); out->texels=data+head_of(t);
   if(rect)out->rect=data+16;
   break;
  case B64_TILE_CI8:
   out->tlut=palette(pal); out->texels=data;
-  if(masked) { out->edge=small_palette(m->tile,m->version,pal,data,1,1); out->texels=data+16; }
+  if(masked) { out->edge=small_palette(tile,t->version,pal,data,1,1); out->texels=data+16; }
   if(rect)out->rect=data+8;
   break;
- default: { uint8_t ends[2]; ends[0]=m->lo; ends[1]=m->hi; out->tlut=small_palette(m->tile,m->version,pal,ends,2,0); out->texels=data; }
+ default: {
+  uint8_t ends[2];
+  if(!m)m=lookup(tile,t->version);
+  ends[0]=m->lo; ends[1]=m->hi; out->tlut=small_palette(tile,t->version,pal,ends,2,0); out->texels=data;
+ }
  }
 }
 /* The section a store offset lies in: the cart's TEXL, or past ext_base a
@@ -441,14 +450,13 @@ static int request(const memo_t *m,int32_t tile,unsigned key,unsigned piece,int 
  ++tc.stats.total_requests; tc.stats.total_bytes+=bytes;
  return (int)slot;
 }
-int b64_tile_use(int32_t tile,unsigned version,unsigned piece,unsigned pal,b64_tile_piece_t *out)
+/* b64_tile_use past the lookup: `t` the tile's description, `m` its memo
+ * entry or NULL (then looked up only for what needs it: a ramp's ends, a
+ * missing piece's read). */
+static int use(int32_t tile,const b64_tile_t *t,const memo_t *m,unsigned piece,unsigned pal,b64_tile_piece_t *out)
 {
- const memo_t *m; uint16_t i; unsigned key;
- if(out)out->texels=out->tlut=out->edge=out->rect=NULL;
- if(tc.borrowed) { ++tc.stats.denied; return 0; }
- m=lookup(tile,version);
- if(!m || piece>=m->t.pieces)return 0;
- key=version ? SECOND_PIECE : piece;
+ uint16_t i; unsigned key=t->version ? SECOND_PIECE : piece;
+ if(piece>=t->pieces)return 0;
  if((uint32_t)tile<tc.count)gotpic[tile>>3]|=(uint8_t)(1u<<(tile&7));
  i=find(tile,key);
  if(i!=NIL) {
@@ -460,12 +468,26 @@ int b64_tile_use(int32_t tile,unsigned version,unsigned piece,unsigned pal,b64_t
    else { ++tc.stats.misses; ++tc.stats.total_misses; }
   }
   if(b->state!=READY)return 0;
-  if(out)fill(m,pal,b,out);
+  if(out)fill(tile,t,m,pal,b,out);
   return 1;
  }
  ++tc.stats.misses; ++tc.stats.total_misses;
- (void)request(m,tile,key,piece,0);
+ if(m || (m=lookup(tile,t->version))!=NULL)(void)request(m,tile,key,piece,0);
  return 0;
+}
+int b64_tile_use(int32_t tile,unsigned version,unsigned piece,unsigned pal,b64_tile_piece_t *out)
+{
+ const memo_t *m;
+ if(out)out->texels=out->tlut=out->edge=out->rect=NULL;
+ if(tc.borrowed) { ++tc.stats.denied; return 0; }
+ m=lookup(tile,version);
+ return m ? use(tile,&m->t,m,piece,pal,out) : 0;
+}
+int b64_tile_use_info(int32_t tile,const b64_tile_t *t,unsigned piece,unsigned pal,b64_tile_piece_t *out)
+{
+ if(out)out->texels=out->tlut=out->edge=out->rect=NULL;
+ if(tc.borrowed) { ++tc.stats.denied; return 0; }
+ return use(tile,t,NULL,piece,pal,out);
 }
 int b64_tile_use_now(int32_t tile,unsigned version,unsigned piece,unsigned pal,b64_tile_piece_t *out)
 {

@@ -38,6 +38,8 @@ decode in place when it is stored compressed (section 4).
 | 36 | B64G game resource QAV (`--game`) | directory at boot (`gameres` row); bodies by byte range on request | as used | `n64-game.md` |
 | 37 | B64G game resource INI (`--game`) | boot, resident (`gameres` row) | compressed | `n64-game.md` |
 | 38 | B64U UI section: front-end look and message lines (`n64_pack.py --ui`) | game scene boot, resident (engine/ui's own 8 KiB buffer; 1,104 B for Blood) | as used (fixed buffer) | `n64-ui.md` |
+| 39 | B64V cutscenes (Shadow Warrior, `tools/cook/shadow/cart.py`): one row per animation in the game's animation order 0..3 (SW.ANM, SWEND.ANM, SUMOCINM.ANM, ZFCIN.ANM) | rows at boot; frames by byte range while playing | as used | `tools/cook/n64_cuts.py` |
+| 40..42 | B64G game resources PALETTE, PLOCK, EDITION (Shadow Warrior) | boot, resident (`gameres` row) | as used | `n64-game.md` |
 | 256 + 2m | map m core | map load, `map` row | compressed | `n64-map.md` |
 | 257 + 2m | map m game records | map load, `map` row, handed to `game_map_start` | compressed | `n64-map.md` 5 |
 | 0x4000 + m | map m static lists (`n64_pack.py --lists`; `B64_BAKE=1`, the default, architecture D25) | header and directory at map load (`map` row); a sector's stream by byte range when the flood reaches it, into the lists cache (`lists` row) | as used (each sector's stream compressed) | section 7 |

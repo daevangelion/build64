@@ -9,6 +9,10 @@ test/run/scene.py --checks.
                         levels is at least 9. Drawn from lists baked with
                         the wrong u, v the lid is one colour (6.1, the
                         dither and an edge; today's path 12.2).
+                        An Expansion Pak screen (640x240, 640x400;
+                        architecture D27) is measured in the engine's
+                        320x240 pixels: each sampled at the screen pixel
+                        its top left falls in.
 """
 BOX = (105, 152, 145, 170)
 MIN_ACTIVITY = 9.0
@@ -25,15 +29,21 @@ def grey(path):
             end += 1
         parts.append(data[at:end])
         at = end
-    width = int(parts[1])
+    width, height = int(parts[1]), int(parts[2])
+    if (width, height) not in ((320, 240), (640, 240), (640, 400)):
+        raise ValueError(f"{path.name}: a {width}x{height} picture")
     pixels = data[at + 1:]
-    return width, lambda x, y: sum(pixels[3 * (y * width + x):3 * (y * width + x) + 3]) / 3
+
+    def at_engine(x, y):
+        i = 3 * (y * height // 240 * width + x * width // 320)
+        return sum(pixels[i:i + 3]) / 3
+    return at_engine
 
 
 def observe_bakedflat(ctx, args):
     if not ctx["shots"]:
         raise ValueError("no pictures")
-    width, at = grey(ctx["shots"][0])
+    at = grey(ctx["shots"][0])
     x0, y0, x1, y1 = BOX
     acc = n = 0
     for y in range(y0, y1):

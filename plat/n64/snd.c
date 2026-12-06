@@ -17,8 +17,9 @@
  * B64_SND_RSP (plat/n64/module.mk): the frame loop plans each premixed
  * buffer (b64_snd_plan) and the RSP decodes and mixes it (rsp_snd.S, a
  * high-priority rspq command, so it does not wait behind the frame's
- * graphics); the RSP writes the job's sequence number to `done` when the
- * buffer is in RDRAM, and the interrupt waits for it before the copy. A
+ * graphics); the RSP writes the job's sequence number to `sys_snd_done`
+ * when the buffer is in RDRAM, and the interrupt waits for it before the
+ * copy (and engine/snd/snd.c reads over no slot while one waits). A
  * frame loop that finds the ring empty plans the next buffer with
  * interrupts off and queues it too. Buffers the interrupt mixes itself
  * (the ring empty in a long tick) stay on the CPU: the executors are
@@ -59,8 +60,9 @@ static rsp_ucode_t ucode;
 static uint32_t overlay;
 static b64_snd_job_t *job[PREMIX];
 static uint32_t seq[PREMIX];                    /* 0: mixed on the CPU */
-static volatile uint32_t *done;                 /* uncached: the RSP's last sequence */
-static uint32_t next_seq;
+/* snd_sys.h: the RSP's last sequence (uncached) and the last queued. */
+volatile uint32_t *sys_snd_done;
+uint32_t sys_snd_planned;
 static b64_snd_dec_t *dec; static uint32_t dec_bytes;
 static uint32_t rsp_buffers,cpu_buffers,rsp_waited,rsp_wait_us,rsp_wait_us_max,job_bytes_max;
 #if B64_SND_RSP==2
@@ -73,9 +75,9 @@ static uint64_t check_signal,check_error;
 static void mix_wait(uint32_t s)
 {
  uint32_t began=TICKS_READ(),us;
- if((int32_t)(*done-s)>=0)return;
+ if((int32_t)(*sys_snd_done-s)>=0)return;
  ++rsp_waited;
- while((int32_t)(*done-s)<0) {
+ while((int32_t)(*sys_snd_done-s)<0) {
   /* plat/n64/gpu.c kick(): a halted RSP with SIG_MORE set has unread commands. */
   if((*SP_STATUS&(SP_STATUS_HALTED|SP_STATUS_SIG_MORE))==(SP_STATUS_HALTED|SP_STATUS_SIG_MORE))
    *SP_STATUS=SP_WSTATUS_SET_SIG_MORE|SP_WSTATUS_CLEAR_HALT|SP_WSTATUS_CLEAR_BROKE;
@@ -119,7 +121,7 @@ static void check(const b64_snd_job_t *j,const int16_t *out,uint32_t n)
 static void rsp_submit(uint32_t slot)
 {
  b64_snd_job_t *j=job[slot];
- j->seq=++next_seq;
+ j->seq=++sys_snd_planned;
  (void)b64_snd_plan(j,frames_n);
  if(j->bytes>job_bytes_max)job_bytes_max=j->bytes;
  data_cache_hit_writeback(j,j->bytes);
@@ -130,7 +132,7 @@ static void rsp_submit(uint32_t slot)
  memcpy(dec_before,dec,dec_bytes);
 #endif
  rspq_highpri_begin();
- rspq_write(overlay,0,frames_n,PhysicalAddr(j),PhysicalAddr(premix[slot]),PhysicalAddr(done));
+ rspq_write(overlay,0,frames_n,PhysicalAddr(j),PhysicalAddr(premix[slot]),PhysicalAddr(sys_snd_done));
  rspq_highpri_end();
  seq[slot]=j->seq; ++rsp_buffers;
 #if B64_SND_RSP==2
@@ -186,18 +188,18 @@ void *sys_snd_boot(uint32_t bytes)
   size_t size=0; pi_addr_t rom=rompak_search_ext(".b64rsp",&size);
   uint32_t *blob=memalign(16,(size+15u)&~15u);
   for(i=0;i<PREMIX;++i)job[i]=memalign(16,B64_SND_JOB_BYTES);
-  done=memalign(16,16);
+  sys_snd_done=memalign(16,16);
 #if B64_SND_RSP==2
   check_out=memalign(16,frames_n*4u);
 #endif
-  if(!rom || !blob || !done || !job[PREMIX-1u])sys_error("snd: RSP mixer");
+  if(!rom || !blob || !sys_snd_done || !job[PREMIX-1u])sys_error("snd: RSP mixer");
   data_cache_hit_writeback_invalidate(blob,(size+15u)&~15u);
   dma_read(blob,rom,(size+15u)&~15u);
   if(blob[0]!=0x42363452u || 16u+((blob[1]+15u)&~15u)+blob[2]>size)sys_error("snd: RSP microcode");
   ucode.code=(uint8_t *)(blob+4); ucode.code_end=ucode.code+blob[1];
   ucode.data=ucode.code+((blob[1]+15u)&~15u); ucode.data_end=ucode.data+blob[2]; ucode.name="rsp_snd";
-  data_cache_hit_writeback_invalidate((void *)done,16);
-  done=UncachedAddr(done); *done=0;
+  data_cache_hit_writeback_invalidate((void *)sys_snd_done,16);
+  sys_snd_done=UncachedAddr(sys_snd_done); *sys_snd_done=0;
  }
 #endif
  sys_heap_boot_pool_end();
@@ -295,6 +297,11 @@ int sys_snd_pump(void)
  return 1;
 }
 void sys_snd_counters(uint32_t out[4]) { out[0]=underruns; out[1]=late; out[2]=restarts; out[3]=collisions; }
+#if !B64_SND_RSP
+/* Every buffer mixed at once: nothing queued. */
+uint32_t sys_snd_planned;
+volatile uint32_t *sys_snd_done=&sys_snd_planned;
+#endif
 void sys_snd_report(void)
 {
  log_printf("snd-out: cart rate=%d buffers=%lu frames=%lu ai_underruns=%lu late=%lu late_ticking=%lu collisions=%lu "

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# tools/layout: the console timing set's e6m9 campaign session (README "Route frames"),
+# one render per tick, for the window anneal's route: traces.
+scene route-e6m9
+start boot
+map e6m9
+ticks 2552
+seed 0
+game blood play input input/camp-e6m9.txt
+session 4 god give1800 noexit
+render every-tick
+hash every 0
+observe pools

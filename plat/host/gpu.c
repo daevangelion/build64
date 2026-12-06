@@ -323,6 +323,13 @@ static void triangle(const point_t *a,const point_t *b,const point_t *c)
  * every 30 frames and after each frame that flagged one. */
 #define TC_AREA 4.0
 #define TC_LOG 40u
+/* The screen modelled (B64_TCSCALE, architecture D27): x doubled at 640
+ * wide, y times 5/3 at 400 high, as plat/n64/gpu.c's screen scale. */
+#ifndef B64_TCSCALE
+#define B64_TCSCALE 0
+#endif
+#define TC_SX (B64_TCSCALE>=1 ? 2.0 : 1.0)
+#define TC_SY (B64_TCSCALE==2 ? 5.0/3.0 : 1.0)
 int b64_tc_lists;
 static struct { uint32_t frame,tris[2],range[2],span[2],flat[2],seen_range[2],move_max[2],logged,bad; } tc;
 static int32_t tc_sat16(int64_t v) { return v>32767 ? 32767 : v<-32768 ? -32768 : (int32_t)v; }
@@ -346,7 +353,7 @@ static void tc_point_poly(b64_gpu_vertex_t *v,uint8_t *held,unsigned count)
  float x[B64_GPU_POLY_MAX],y[B64_GPU_POLY_MAX],area=0.0f,ds,dt; unsigned i,b=1; int32_t slo,shi,tlo,thi;
  for(i=0;i<count;++i) {
   float inverse=1.0f/(float)(uint32_t)v[i].depth;
-  x[i]=(float)B64_GPU_FOCAL_X*(float)v[i].side*inverse; y[i]=-153.6f*(float)v[i].up*inverse;
+  x[i]=(float)(B64_GPU_FOCAL_X*TC_SX)*(float)v[i].side*inverse; y[i]=-153.6f*(float)TC_SY*(float)v[i].up*inverse;
  }
  for(i=1;i+1u<count;++i) {
   float a=(x[i]-x[0])*(y[i+1u]-y[0])-(x[i+1u]-x[0])*(y[i]-y[0]);
@@ -436,8 +443,8 @@ static void tc_poly(const b64_gpu_vertex_t *in,unsigned count)
    v[i].up=in[i].up>>vp_shift;
   }
   depth=(double)(uint32_t)v[i].depth;
-  qx[i]=tc_sat16((int64_t)tc_floor(640.0+640.0*v[i].side/depth));
-  qy[i]=tc_sat16((int64_t)tc_floor(view.horizon_q8/64.0-614.4*v[i].up/depth));
+  qx[i]=tc_sat16((int64_t)tc_floor(TC_SX*(640.0+640.0*v[i].side/depth)));
+  qy[i]=tc_sat16((int64_t)tc_floor(TC_SY*(view.horizon_q8/64.0-614.4*v[i].up/depth)));
   moved[i]=v[i];
  }
  if(point && !lists)tc_point_poly(moved,held,count);
@@ -460,8 +467,8 @@ static void tc_poly(const b64_gpu_vertex_t *in,unsigned count)
   }
   span=hi_s-lo_s>32767 || hi_t-lo_t>32767;
   area=tc_jac(x,y,s,tt,j);
-  seen=area>TC_AREA && 4.0*area*area>=tc_edge2(x,y) && (x[0]>0 || x[1]>0 || x[2]>0) && (x[0]<W || x[1]<W || x[2]<W) &&
-       (y[0]>0 || y[1]>0 || y[2]>0) && (y[0]<H || y[1]<H || y[2]<H);
+  seen=area>TC_AREA && 4.0*area*area>=tc_edge2(x,y) && (x[0]>0 || x[1]>0 || x[2]>0) && (x[0]<W*TC_SX || x[1]<W*TC_SX || x[2]<W*TC_SX) &&
+       (y[0]>0 || y[1]>0 || y[2]>0) && (y[0]<H*TC_SY || y[1]<H*TC_SY || y[2]<H*TC_SY);
   if(seen) {
    if(move>tc.move_max[lists])tc.move_max[lists]=move;
    tc_jac(x,y,s0,t0,j0);
@@ -616,3 +623,5 @@ void b64_gpu_frame_end(b64_gpu_counts_t *out)
 /* 1 between b64_gpu_frame_begin and b64_gpu_frame_end (engine/save may not
  * take the tile arena then: b64_tiles_borrow). */
 int b64_gpu_in_frame(void) { return in_frame; }
+void b64_gpu_finish(void) { }
+int b64_gpu_rows2d(void) { return B64_HEIGHT; }

@@ -249,8 +249,11 @@ uint8_t b64_render_sharp;
 uint8_t b64_hw_variant;
 #endif
 /* Bind piece `piece` of the surface (or its stand-in): 0 when the piece is
- * not to be drawn. Its rectangle is then again.rect. */
-static int bind(const rsurf_t *s,unsigned piece)
+ * not to be drawn. Its rectangle is then again.rect. known: s->tile was
+ * described this frame (every surface of the renderer's own; not the
+ * lists', whose descriptions are kept across frames), so the tile cache
+ * takes it instead of looking the tile up again. */
+static int bind(const rsurf_t *s,unsigned piece,int known)
 {
  b64_tile_piece_t got; b64_gpu_material_t m; unsigned rows_here; uint32_t began=r_item_ticks(); int ok=1;
  int cutout=s->pass==PASS_CUTOUT || (s->pass==PASS_BLEND && (s->tile.flags&B64_TILE_MASKED));
@@ -275,7 +278,7 @@ static int bind(const rsurf_t *s,unsigned piece)
   rf.bind_ticks+=r_item_ticks()-began;
   return again.ok;
  }
- if(b64_tile_use(s->picnum,s->tile.version,piece,s->pal,&got)) {
+ if(known ? b64_tile_use_info(s->picnum,&s->tile,piece,s->pal,&got) : b64_tile_use(s->picnum,s->tile.version,piece,s->pal,&got)) {
 #if (defined(B64_ST_LOG) || defined(B64_TCCHECK)) && defined(B64_HOST)
   { extern int32_t b64_gpu_diag_pic; b64_gpu_diag_pic=s->picnum; }
 #endif
@@ -303,7 +306,7 @@ static int bind(const rsurf_t *s,unsigned piece)
  return ok;
 }
 #ifdef B64_BAKE
-int r_bind(const rsurf_t *s,unsigned piece) { return bind(s,piece); }
+int r_bind(const rsurf_t *s,unsigned piece) { return bind(s,piece,0); }
 int r_bound_standin(void) { return again.standin; }
 #endif
 #ifdef B64_BAKE_COOK
@@ -332,7 +335,7 @@ void r_draw_end(const rsurf_t *s)
  for(i=0;i<pieces;++i) {
   piece=start+i<pieces ? start+i : start+i-pieces;
   if(head[piece]==NIL)continue;
-  if(bind(s,piece))
+  if(bind(s,piece,1))
    for(k=head[piece];k!=NIL;k=strips[k].next) { b64_gpu_poly(&strip_v[strips[k].first],strips[k].n); ++rf.polygons; }
   head[piece]=NIL;
  }
@@ -384,7 +387,7 @@ static void whole(const cpoly_t *c,const rsurf_t *s,int32_t ubase,int32_t vbase)
   return;
  }
 #endif
- if(whole_bound<0)whole_bound=bind(s,0);
+ if(whole_bound<0)whole_bound=bind(s,0,1);
  if(!whole_bound)return;
  bright=lookup_of(s);
  flat=s->flat_depth ? level_rgb(s->depth_q4,s,bright) : NULL;
@@ -470,7 +473,7 @@ __attribute__((noinline)) static int pieces_quad(const rvert_t *v,const rsurf_t 
  for(i=0;i<pieces;++i) {
   unsigned p=start+i<pieces ? start+i : start+i-pieces;
   int32_t top=(int32_t)p*rows,bottom=p+1u==pieces ? height : top+rows,x0=0,y0=top,x1=w,y1=bottom,t0,t1,b0,b1;
-  if(!has_piece(s,p) || !bind(s,p))continue;
+  if(!has_piece(s,p) || !bind(s,p,1))continue;
   if(again.rect) {
    const uint8_t *r=again.rect;
    x0=r[0]<<8|r[1]; y0=r[2]<<8|r[3]; x1=r[4]<<8|r[5]; y1=r[6]<<8|r[7];
@@ -504,7 +507,7 @@ int r_draw_quad(const rvert_t *v,const rsurf_t *s)
 {
  if(!quad_fits(v,s,0,s->tile.height*256))return 0;
  if(s->tile.pieces>1)return pieces_quad(v,s);
- if(bind(s,0))quad_put(v,s,0);
+ if(bind(s,0,1))quad_put(v,s,0);
  return 1;
 }
 /* The point of edge p-q where v equals `value`: the fraction from the end

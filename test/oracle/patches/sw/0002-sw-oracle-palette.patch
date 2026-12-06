@@ -1,0 +1,183 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle exporters for JFShadowWarrior befcdd01afe5151cac2f1dabf0a7256c42537284
+(submodules: jfbuild:40a98be571e359a70fc60476899e4650e285dbca jfmact:731c0cc4aabd3cc0f510c9322825f1b61b2e47b3 jfaudiolib:68be97f6d33d7be2421a6bea437f21c60d70f8bb).
+On top of 0001: palette exports for the cook (docs/specs/sw-data.md 2 and 3).
+Job commands `palookup` (every palette lookup table the game built at boot,
+SWPL layout), `transluc` (the engine's 65,536-byte translucency table) and
+`shaderow` (the palette row the classic renderer picks for a far wall at a
+range of shades). Applied in the vault by test/oracle/sw/build.sh (patch -p1).
+build64's own work under GPL-2.0-only; context lines are 0001's.
+
+--- a/src/oracle.c
++++ b/src/oracle.c
+@@ -30,6 +30,7 @@
+ #include "mytypes.h"
+ #include "oracle.h"
+ 
++#include <math.h>
+ #include <stdarg.h>
+ #include <stdint.h>
+ #include <stdio.h>
+@@ -40,6 +41,7 @@
+ extern int g_oracleHeadless;   // sdlayer2.c: totalclock frozen, frames not presented
+ extern int oracle_spritepool;  // engine.c: initspritelists chains this many slots
+ extern int hitscangoalx, hitscangoaly, clipmoveboxtracenum;  // engine.c globals without a header
++extern unsigned char *transluc;  // engine.c: the translucency table loaded from PALETTE.DAT
+ 
+ // game globals and functions used here
+ extern BOOL NewGame, FinishedLevel, DemoMode, DemoPlaying, DemoRecording, DemoInitOnce;
+@@ -593,6 +595,126 @@
+     fclose(f);
+ }
+ 
++// ---------------------------------------------------------------- palette lookups
++
++// Every palette lookup table the game has built (SWPL layout): magic, u16 rows,
++// u16 table count, then per table u16 pal number and rows x 256 bytes, row 0 first.
++static void DoPalookup(const char *name)
++{
++    FILE *f = OpenOut(name, ".bin", "wb");
++    int i, n = 0;
++    for (i = 0; i < MAXPALOOKUPS; i++) n += palookup[i] != NULL;
++    if (numpalookups < 1 || numpalookups > 64 || !n) OFAIL("palookup: %d rows, %d tables", numpalookups, n);
++    fwrite("SWPL", 1, 4, f);
++    W16(f, numpalookups);
++    W16(f, n);
++    for (i = 0; i < MAXPALOOKUPS; i++)
++        if (palookup[i])
++        {
++            W16(f, i);
++            fwrite(palookup[i], 1, numpalookups << 8, f);
++        }
++    fclose(f);
++}
++
++static void DoTransluc(const char *name)
++{
++    FILE *f;
++    if (!transluc) OFAIL("transluc: the engine holds no translucency table");
++    f = OpenOut(name, ".bin", "wb");
++    fwrite(transluc, 1, 65536, f);
++    fclose(f);
++}
++
++// ---------------------------------------------------------------- shade rows
++// The palette row the renderer picks for a far one-sided wall: from player 0's
++// eye, the farthest solid wall hit by a level ray (no sprite in the way, not
++// animated) is drawn with its tile filled with one colour, once per shade given;
++// the pixel at the screen centre (the wall, on the ray) is read back and the
++// rows of the wall's lookup table that give that colour are reported.
++
++static int SectorOfWall(int w)
++{
++    int s;
++    for (s = 0; s < numsectors; s++)
++        if (w >= sector[s].wallptr && w < sector[s].wallptr + sector[s].wallnum) return s;
++    return -1;
++}
++
++static void DoShadeRow(const char *name, int color, const int *shades, int nshades)
++{
++    const PLAYER *pp = &Player[0];
++    int a, k, bestang = -1, bestw = -1, bestd = -1, hx = 0, hy = 0, hz = 0, pal, pic, ws, x, y;
++    int sizex, sizey, rows[64], nrows;
++    FILE *f;
++    for (a = 0; a < 2048; a += 8)
++    {
++        short hsect, hwall, hspr;
++        int ex, ey, ez, d;
++        hitscan(pp->posx, pp->posy, pp->posz, pp->cursectnum, sintable[(a + 512) & 2047], sintable[a], 0,
++            &hsect, &hwall, &hspr, &ex, &ey, &ez, (256 << 16) | 64);
++        if (hwall < 0 || hspr >= 0 || wall[hwall].nextsector != -1) continue;
++        if ((picanm[wall[hwall].picnum] & 63) || (wall[hwall].cstat & 8)) continue;  // animated, x-flipped
++        d = (int)sqrt((double)(ex - pp->posx) * (ex - pp->posx) + (double)(ey - pp->posy) * (ey - pp->posy));
++        if (d > bestd) { bestd = d; bestang = a; bestw = hwall; hx = ex; hy = ey; hz = ez; }
++    }
++    if (bestw < 0) OFAIL("shaderow: no solid wall around the player");
++    pal = wall[bestw].pal;
++    pic = wall[bestw].picnum;
++    ws = SectorOfWall(bestw);
++    if (!palookup[pal]) OFAIL("shaderow: wall %d has pal %d, not built", bestw, pal);
++    if (color < 0)
++    {
++        // the colour whose rows differ most: the drawn value then names few rows
++        int c, best = -1;
++        for (c = 1; c < 255; c++)
++        {
++            unsigned char seen[256];
++            int distinct = 0, r;
++            memset(seen, 0, sizeof(seen));
++            for (r = 0; r < numpalookups; r++)
++                if (!seen[palookup[pal][(r << 8) + c]]++) distinct++;
++            if (distinct > best) { best = distinct; color = c; }
++        }
++    }
++    loadtile(pic);
++    if (!waloff[pic]) OFAIL("shaderow: tile %d did not load", pic);
++    walock[pic] = 255;
++    sizex = tilesizx[pic];
++    sizey = tilesizy[pic];
++    memset((void *)waloff[pic], color, sizex * sizey);
++
++    f = OpenOut(name, ".shaderow", "w");
++    fprintf(f, "level %d\nmapfile %s\n", Level, LevelName);
++    fprintf(f, "camera %d %d %d ang %d horiz 100 sect %d\n", pp->posx, pp->posy, pp->posz, bestang, pp->cursectnum);
++    fprintf(f, "wall %d sector %d picnum %d pal %d shade %d sector_visibility %d\n", bestw, ws, pic, pal,
++        wall[bestw].shade, ws >= 0 ? sector[ws].visibility : -1);
++    fprintf(f, "visibility %d\nnumpalookups %d\nscreen %d %d\n", visibility, numpalookups, xdim, ydim);
++    fprintf(f, "hit %d %d %d distance %d\n", hx, hy, hz, bestd);
++    fprintf(f, "color %d\n", color);
++    fprintf(f, "rows_of_color");
++    for (k = 0; k < numpalookups; k++) fprintf(f, " %d", palookup[pal][(k << 8) + color]);
++    fprintf(f, "\n");
++    x = xdim >> 1;
++    y = ydim >> 1;
++    for (k = 0; k < nshades; k++)
++    {
++        int drawn, r;
++        wall[bestw].shade = (signed char)shades[k];
++        setview(0, 0, xdim - 1, ydim - 1);
++        drawrooms(pp->posx, pp->posy, pp->posz, bestang, 100, pp->cursectnum);
++        drawn = ((unsigned char *)frameplace)[ylookup[y] + x];
++        nrows = 0;
++        for (r = 0; r < numpalookups; r++)
++            if (palookup[pal][(r << 8) + color] == drawn) rows[nrows++] = r;
++        fprintf(f, "shade %d drawn %d rows", shades[k], drawn);
++        if (!nrows) fprintf(f, " none");
++        for (r = 0; r < nrows; r++) fprintf(f, "%c%d", r ? ',' : ' ', rows[r]);
++        fprintf(f, "\n");
++    }
++    fclose(f);
++}
++
+ // ---------------------------------------------------------------- simulation
+ 
+ static void PinClock(void)
+@@ -868,6 +990,26 @@
+             NeedMap(cmd);
+             DoInfo(NeedStr(&s, cmd));
+         }
++        else if (!strcmp(cmd, "palookup"))
++        {
++            DoPalookup(NeedStr(&s, cmd));
++        }
++        else if (!strcmp(cmd, "transluc"))
++        {
++            DoTransluc(NeedStr(&s, cmd));
++        }
++        else if (!strcmp(cmd, "shaderow"))
++        {
++            const char *nm;
++            int color, shades[32], n = 0;
++            char *t;
++            NeedMap(cmd);
++            nm = NeedStr(&s, cmd);
++            color = NeedInt(&s, cmd);
++            while ((t = Tok(&s)) && n < 32) shades[n++] = atoi(t);
++            if (!n) OFAIL("shaderow: no shades");
++            DoShadeRow(nm, color, shades, n);
++        }
+         else
+             OFAIL("job line %d: unknown command %s", lineno, cmd);
+     }

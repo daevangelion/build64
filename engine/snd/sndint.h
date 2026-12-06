@@ -109,6 +109,9 @@ typedef struct {
  uint32_t plays,unknown,dangling,stolen,refused,ended,stopped,peak,underruns,waits,latency_max;
  uint32_t music_starts,music_changes,music_loops,music_underruns,music_missing,music_latency,music_latency_max;
  uint32_t reads,deferred,busy,tick_peak,clipped,loops_taken,ambient_starts,ambient_stops;
+ /* Measurement builds: reads put off while a mix job not yet executed
+  * might decode from their slot (prefetch_to). */
+ uint32_t pinned;
  uint64_t read_bytes,mix_frames;
  /* Profile ticks since the last tick: mixes (wherever they ran) and the
   * frame loop's pump calls without their mixes. */

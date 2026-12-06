@@ -79,6 +79,11 @@ void b64_tiles_frame(uint32_t frame);
  * Returns 1 when resident, 0 when the caller draws the stand-in. With
  * `out` NULL it only marks and requests (no palette is made). */
 int b64_tile_use(int32_t tile, unsigned version, unsigned piece, unsigned pal, b64_tile_piece_t *out);
+/* b64_tile_use(tile, t->version, ...) for a caller holding the tile's
+ * description `t` from b64_tile_info in this frame (the renderer's
+ * surfaces): the same result and accounting, without the directory
+ * lookup on the way to a resident piece. */
+int b64_tile_use_info(int32_t tile, const b64_tile_t *t, unsigned piece, unsigned pal, b64_tile_piece_t *out);
 /* b64_tile_use for the 2D layer, which has no stand-in: an absent piece is
  * read now and drawn this frame when it fits the frame's tile read budget
  * and what the frame may still read from the cart, and room is found

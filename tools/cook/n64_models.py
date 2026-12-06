@@ -80,10 +80,13 @@ def render(mip, k):
     return pixels, -umin
 
 
-def section(models, tile_map, store, pals_of=lambda model: (0,)):
+def section(models, tile_map, store, pals_of=lambda model: (0,), pivot_rows=False):
     """models: {model number: src_kvx.Model}; tile_map: tile -> model
     number (-1 none, as voxel.dat). Cooks every view into store and returns
-    (section bytes, report)."""
+    (section bytes, report). pivot_rows: the record's rows are placed by
+    the pivot (Shadow Warrior, specs/sw-cook.md 5): centred zpivot * 16,
+    not centred 2 * zpivot * 16; else Blood's zsiz * 8 and
+    (zsiz / 2 + zpivot) * 16."""
     count = max(models) + 1 if models else 0
     rows = sorted((int(tile), int(model)) for tile, model in enumerate(tile_map) if model >= 0)
     for tile, model in rows:
@@ -102,8 +105,11 @@ def section(models, tile_map, store, pals_of=lambda model: (0,)):
         mip = model.mips[0]
         xs, ys, zs = mip.size
         need(not np.any(mip.voxels == n64_tiles.TRANSPARENT), "voxel colour 255 (transparent in a tile)", number)
-        middle = zs * 8
-        out += MODEL.pack(zs, middle, middle + round(mip.pivot[2] / 16.0), xs, ys)
+        if pivot_rows:
+            out += MODEL.pack(zs, round(mip.pivot[2] / 16.0), round(mip.pivot[2] / 8.0), xs, ys)
+        else:
+            middle = zs * 8
+            out += MODEL.pack(zs, middle, middle + round(mip.pivot[2] / 16.0), xs, ys)
         views = []
         for k in range(VIEWS):
             pixels, anchor = render(mip, k)

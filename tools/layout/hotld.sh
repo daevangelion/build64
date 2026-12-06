@@ -22,6 +22,17 @@
 #   LAYOUT_SPLIT  "split-bb1-4:100 split-bb1-2:250" (split frames of local
 #                 matches, tools/layout/NAME.route, game build; trace.sh)
 #   LAYOUT_SPLIT_WEIGHT 1, LAYOUT_SPLIT_PACK (default MEASURE_PACK)
+#   LAYOUT_ROUTES "route-cp03:120,200 route-cp05:1200,1270 route-e6m9:2500,2550"
+#                 (one-view play frames of the M64 timing set's sessions,
+#                 tools/layout/NAME.route, game build with MEASURE_PACK; trace.sh)
+#   LAYOUT_ROUTE_WEIGHT 3
+#   LAYOUT_M64_STALL  (optional) a console's I-fetch stall per section
+#                 (m64weights.py stall): the window anneal weights each
+#                 section's misses by it (README "Weighting by the cart's samples")
+#   LAYOUT_KEEP   "gpu.o(.text.raw_close) gpu.o(.text.texture) gpu.o(.text.b64_gpu_material)
+#                 tilecache.o(.text.b64_tile_use_info) tilecache.o(.text.use)" (the
+#                 window entries the anneal never drops, put in when absent:
+#                 place.c PLACE_KEEP; the draw's material and tile-use path)
 #   LAYOUT_TICKS  "cp05:1269 e4m5:590 e2m4:747 e6m9:2561" (late heavy ticks; a tick is
 #                 2-4M I-line records, about ten render frames: anneal time grows with them)
 #                 (campaign game ticks, 0-based, game build: game_tick to
@@ -29,8 +40,9 @@
 #   LAYOUT_TICK_WEIGHT 1 (a tick's misses count as a campaign frame's)
 #   LAYOUT_PACKS  OUT/packs (posed packs, cooked by TREE's cook when missing)
 #   LAYOUT_PLAY_SNAP  $B64_WORK/content/layout/t2070.snap
-# Required for the trace step when LAYOUT_CAMP, LAYOUT_TICKS or LAYOUT_SPLIT
-# is not empty (no defaults; README "The campaign pack and host reference"):
+# Required for the trace step when LAYOUT_CAMP, LAYOUT_TICKS, LAYOUT_SPLIT or
+# LAYOUT_ROUTES is not empty (no defaults; README "The campaign pack and host
+# reference"; both packs must hold static lists, layout.py lists):
 #   MEASURE_PACK  the campaign pack (the 68 maps, cooked in the pinned venv)
 #   MEASURE_REF   the campaign host reference (blood-host/camp of make blood-camp)
 # Optional:
@@ -50,6 +62,7 @@ HOT=$TREE/plat/n64/hot.ld
 CAMP=${LAYOUT_CAMP-cp03:4,13 cp05:315,335 e4m5:119,551}
 POSED=${LAYOUT_POSED-e1m1:20,180,220 cp09:20,60,140 e2m7:20 play:20}
 SPLIT=${LAYOUT_SPLIT-split-bb1-4:100 split-bb1-2:250}
+ROUTES=${LAYOUT_ROUTES-route-cp03:120,200 route-cp05:1200,1270 route-e6m9:2500,2550}
 TICKS=${LAYOUT_TICKS-cp05:1269 e4m5:590 e2m4:747 e6m9:2561}
 PACKS=${LAYOUT_PACKS:-$OUT/packs}
 export TMPDIR=$OUT/t
@@ -57,17 +70,20 @@ mkdir -p "$OUT/bin" "$TMPDIR"
 STEPS=" ${LAYOUT_STEPS:-trace i d} "
 step() { [[ $STEPS == *" $1 "* ]]; }
 # Checked before anything is traced: the campaign scenes run after the posed ones.
-if step trace && [[ -n $CAMP$TICKS$SPLIT ]]; then
+if step trace && [[ -n $CAMP$TICKS$SPLIT$ROUTES ]]; then
  export LAYOUT_SPLIT_PACK=${LAYOUT_SPLIT_PACK:-${MEASURE_PACK:-}}
  need() {
   [[ -n ${!1:-} ]] && test "$2" "${!1}" && return 0
   echo "hotld: set $1 to $3 (now '${!1:-}'): MEASURE_PACK and MEASURE_REF are required when LAYOUT_CAMP," \
-   "LAYOUT_TICKS or LAYOUT_SPLIT is not empty (tools/layout/README.md, \"The campaign pack and host reference\")" >&2
+   "LAYOUT_TICKS, LAYOUT_SPLIT or LAYOUT_ROUTES is not empty (tools/layout/README.md, \"The campaign pack and host" \
+   "reference\")" >&2
   exit 2
  }
  need MEASURE_PACK -f "the campaign pack file"
  need MEASURE_REF -d "the campaign host reference directory (blood-host/camp of make blood-camp)"
  need LAYOUT_SPLIT_PACK -f "a pack file holding the BloodBath maps (default MEASURE_PACK)"
+ python3 "$HERE/layout.py" lists "$MEASURE_PACK" "$LAYOUT_SPLIT_PACK" ||
+  { echo "hotld: cook the measure packs with --lists (README \"The campaign pack and host reference\")" >&2; exit 2; }
 fi
 cp "$HOT" "$OUT/hot-before-${LAYOUT_STEPS:-trace i d}.ld"
 cc -O2 -std=c99 -Wall -o "$OUT/bin/place" "$HERE/place.c" -lm
@@ -81,6 +97,7 @@ if step trace; then
  for s in $POSED; do specs+=("posed:$s"); done
  for s in $CAMP; do specs+=("camp:$s"); done
  for s in $SPLIT; do specs+=("split:$s"); done
+ for s in $ROUTES; do specs+=("route:$s"); done
  for s in $TICKS; do specs+=("tick:$s"); done
  rm -rf "$OUT/camp"
  TRACE_REPORT=0 LAYOUT_PACKS=$PACKS "$HERE/trace.sh" "$TREE" "$OUT" "${specs[@]}"
@@ -96,9 +113,18 @@ if step i; then
  for s in $POSED; do traces+=("1*${LAYOUT_POSED_WEIGHT:-3}:$(xname "$s")"); done
  maps=("$OUT/camp/base-0/build64.map" "$OUT/b/e1m1/build64.map")
  for s in $SPLIT; do traces+=("${#maps[@]}*${LAYOUT_SPLIT_WEIGHT:-1}:$(xname "$s")"); maps+=("$OUT/b/${s%%:*}/build64.map"); done
+ for s in $ROUTES; do traces+=("${#maps[@]}*${LAYOUT_ROUTE_WEIGHT:-3}:$(xname "$s")"); maps+=("$OUT/b/${s%%:*}/build64.map"); done
  $L prep2 "$HOT" "$lay" "${maps[@]}" -- "${traces[@]}"
+ if [[ -n ${LAYOUT_M64_STALL:-} ]]; then
+  # each section's modelled misses a frame at the window as it is, then its weight
+  PLACE_SECTIONS="$lay/misses.txt" "$OUT/bin/place" "$lay" 0 1 >/dev/null 2>"$lay/place-misses.log"
+  python3 "$HERE/m64weights.py" weights "$LAYOUT_M64_STALL" "$lay" "$lay/misses.txt"
+ fi
  seeds=${LAYOUT_SEEDS:-31 32 33 34}
- for seed in $seeds; do "$OUT/bin/place" "$lay" "${LAYOUT_ITERS:-150000}" $seed >"$lay/order$seed.txt" 2>"$lay/place$seed.log" & done
+ keep=${LAYOUT_KEEP-gpu.o(.text.raw_close) gpu.o(.text.texture) gpu.o(.text.b64_gpu_material) tilecache.o(.text.b64_tile_use_info) tilecache.o(.text.use)}
+ for seed in $seeds; do
+  PLACE_KEEP=$keep "$OUT/bin/place" "$lay" "${LAYOUT_ITERS:-150000}" $seed >"$lay/order$seed.txt" 2>"$lay/place$seed.log" &
+ done
  wait
  grep -h "^start\|^best" "$lay"/place*.log
  best=$(for seed in $seeds; do echo "$(awk '/^best/{print $3}' "$lay/place$seed.log") $seed"; done | sort -n | head -1 | awk '{print $2}')

@@ -1,0 +1,483 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle sound probes for JFShadowWarrior
+befcdd01afe5151cac2f1dabf0a7256c42537284 (after patches 0001-0019).
+Adds src/oracle_audio.c: job commands `sound`, `soundlog`, `teleport` and
+`voiceprobe` (test/oracle/sw/USAGE.txt), a call-site log of the game's
+FX_SoundActive queries, and a tick-clocked output for the SDL driver (the
+mixer advanced by MixRate/40 frames after every tick instead of by SDL's
+real-time thread). Without a `sound` command the oracle behaves exactly as
+before (effects off; the fixtures are unchanged). Used by
+test/oracle/sw/audio.py for docs/specs/sw-audio.md.
+Regenerate with
+  MKPATCH_FILES="src/oracle.c src/oracle_audio.c src/oracle_audio.h src/sounds.c Makefile jfaudiolib/include/fx_man.h jfaudiolib/src/fx_man.c jfaudiolib/src/driver_sdl.c jfaudiolib/src/driver_sdl.h" \
+    test/oracle/sw/mkpatch.sh <edited tree> 0020-sw-oracle-audio.patch
+Applied in the vault by test/oracle/sw/build.sh (patch -p1). The added files
+are build64's own work under GPL-2.0-only; the context lines are jfsw's
+(GPL-2.0, see its GPL.TXT) and JFAudioLib's (GPL-2.0).
+
+--- a/src/oracle.c
++++ b/src/oracle.c
+@@ -29,6 +29,7 @@
+ #include "net.h"
+ #include "mytypes.h"
+ #include "oracle.h"
++#include "oracle_audio.h"
+ 
+ #include <math.h>
+ #include <stdarg.h>
+@@ -744,6 +745,7 @@
+     gs.Talking = FALSE;
+     gs.PlayCD = FALSE;
+     gs.Messages = FALSE;
++    OracleAudioStartMap();  // patch 0020: the job's `sound` settings
+ 
+     memset(&gNet, 0, sizeof(gNet));
+     gNet.AutoAim = gs.AutoAim;
+@@ -817,11 +819,13 @@
+         RecPut(p, &pk);
+     }
+     PinClock();
++    OracleAudioBeforeTick(gTick);
+     {
+         int const before = movefifoplc;
+         domovethings();
+         if (movefifoplc != before + 1) OFAIL("tick %d: the game did not consume its input", gTick);
+     }
++    OracleAudioAfterTick(gTick);
+     gTick++;
+     PinClock();
+     if (ExitLevel)
+@@ -1735,6 +1739,8 @@
+     return gJobPath && *gJobPath;
+ }
+ 
++const char *OracleOutDir(void) { return gOutDir; }
++
+ void OracleMain(void)
+ {
+     FILE *f = fopen(gJobPath, "r");
+@@ -1880,12 +1886,15 @@
+         else
+         if (ViewCommand(cmd, &s))
+             ;
++        else if (OracleAudioCommand(cmd, s, gMapLoaded))
++            ;
+         else
+             OFAIL("job line %d: unknown command %s", lineno, cmd);
+     }
+     fclose(f);
+     TraceClose();
+     RecClose();
++    OracleAudioClose();
+     fflush(NULL);
+     _Exit(0);
+ }
+--- /dev/null
++++ b/src/oracle_audio.c
+@@ -0,0 +1,256 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle sound probes for JFShadowWarrior (not part of jfsw).
++// Applied in the vault by build64's test/oracle/sw/build.sh (patch 0020).
++//
++// The default oracle runs with sound effects off. These job commands turn
++// them on and choose what drives the mixer, so that the game's sound queries
++// (FX_SoundActive) can be logged and compared:
++//   sound <fx 0|1> <ambient 0|1> <wall|tick>   before `map`
++//       wall: SDL's dummy output thread consumes the mix in real time;
++//       tick: the output is paused and the oracle mixes exactly MixRate/40
++//             output frames after every tick (a deterministic clock).
++//   soundlog <name> / endsoundlog              <name>.sndlog, text (below)
++//   teleport <actor picnum> <dist>             player 0 to <dist> units in front
++//                                              of the first live actor of that id, facing it
++//   voiceprobe <first id> <last id> <max ticks> (tick clock only) play each table
++//                                              entry at the listener alone and count the
++//                                              ticks of output until the voice ends
++// Log lines (tick = ticks done before the current one; -1 = map start):
++//   req <tick> <id> <flags>                    a PlaySound request that got past Prediction
++//   play <tick> <id> <flags> <dist> <angle> <pitch> <priority> <handle>
++//   active <tick> <file>:<line> <handle> <answer>
++//   end <tick> <id> <handle> <start tick>      the voice was gone after tick <tick>'s mix
++//   probe <id> <pitch> <handle> <ticks>        voiceprobe result (-1 ticks: still playing)
++#define B64_FX_MAN_IMPL
++#include "build.h"
++#include "names2.h"
++#include "panel.h"
++#include "game.h"
++#include "mytypes.h"
++#include "fx_man.h"
++#include "config.h"
++#include "sounds.h"
++#include "player.h"
++#include "oracle_audio.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++extern void SDLDrv_PCM_SetManualClock(int on);
++extern void SDLDrv_PCM_Advance(int bytes);
++extern VOID DoPlayerTeleportToSprite(PLAYERp pp, SPRITEp sp);
++extern VOC_INFO voc[];
++
++static int aFx, aAmb, aClock;   // aClock 0 wall, 1 tick
++static int aTick = -1;
++static long long aMixTicks, aFrames;
++static FILE *aLog;
++static int aLastPitch;
++
++#define AMAXOPEN 512
++static struct { int handle, num, start; } aOpen[AMAXOPEN];
++static int aNOpen;
++
++static void AFail(const char *msg)
++{
++    char path[BMAX_PATH + 32];
++    FILE *f;
++    snprintf(path, sizeof(path), "%s/FAILED.txt", OracleOutDir());
++    if ((f = fopen(path, "w"))) { fprintf(f, "%s\n", msg); fclose(f); }
++    fprintf(stderr, "oracle: %s\n", msg);
++    _Exit(1);
++}
++
++static const char *Base(const char *p)
++{
++    const char *s = strrchr(p, '/');
++    return s ? s + 1 : p;
++}
++
++// one tick of output through the mixer (tick clock only)
++static void MixOneTick(void)
++{
++    long long target;
++    int frames;
++    aMixTicks++;
++    target = (long long)MixRate * aMixTicks / 40;
++    frames = (int)(target - aFrames);
++    aFrames = target;
++    SDLDrv_PCM_Advance(frames * NumChannels * (NumBits / 8));
++}
++
++static void CheckEnds(int tick)
++{
++    int i = 0;
++    while (i < aNOpen)
++    {
++        if (!FX_SoundActive(aOpen[i].handle))
++        {
++            if (aLog) fprintf(aLog, "end %d %d %d %d\n", tick, aOpen[i].num, aOpen[i].handle, aOpen[i].start);
++            aOpen[i] = aOpen[--aNOpen];
++        }
++        else
++            i++;
++    }
++}
++
++void OracleAudioStartMap(void)
++{
++    gs.FxOn = aFx;
++    gs.Ambient = aAmb;
++    gs.Talking = aFx;
++    aTick = -1;
++    aNOpen = 0;
++}
++
++void OracleAudioBeforeTick(int tick)
++{
++    aTick = tick;
++}
++
++void OracleAudioAfterTick(int tick)
++{
++    if (aFx && aClock == 1) MixOneTick();
++    CheckEnds(tick);
++}
++
++void OracleSoundRequest(int num, int flags)
++{
++    if (aLog) fprintf(aLog, "req %d %d %d\n", aTick, num, flags);
++}
++
++void OracleSoundPlayed(int num, int flags, int dist, int angle, int pitch, int priority, int handle)
++{
++    aLastPitch = pitch;
++    if (aLog) fprintf(aLog, "play %d %d %d %d %d %d %d %d\n", aTick, num, flags, dist, angle, pitch, priority, handle);
++    if (handle > 0 && aNOpen < AMAXOPEN)
++    {
++        aOpen[aNOpen].handle = handle;
++        aOpen[aNOpen].num = num;
++        aOpen[aNOpen].start = aTick;
++        aNOpen++;
++    }
++}
++
++int OracleSoundActive(int handle, const char *file, int line)
++{
++    int r = FX_SoundActive(handle);
++    if (aLog) fprintf(aLog, "active %d %s:%d %d %d\n", aTick, Base(file), line, handle, r);
++    return r;
++}
++
++static void Teleport(int id, int dist)
++{
++    int i;
++    for (i = 0; i < MAXSPRITES; i++)
++    {
++        SPRITE tmp;
++        if (sprite[i].statnum >= MAXSTATUS || !User[i] || User[i]->ID != id) continue;
++        tmp = sprite[i];
++        tmp.x += mulscale14(dist, sintable[NORM_ANGLE(tmp.ang + 512)]);
++        tmp.y += mulscale14(dist, sintable[tmp.ang]);
++        tmp.ang = NORM_ANGLE(tmp.ang + 1024);
++        DoPlayerTeleportToSprite(Player, &tmp);
++        DoPlayerResetMovement(Player);
++        UpdatePlayerSprite(Player);
++        if (aLog) fprintf(aLog, "teleport %d sprite %d to %d %d %d sector %d\n", aTick, i, Player->posx, Player->posy, Player->posz, Player->cursectnum);
++        return;
++    }
++    AFail("teleport: no live actor with that id");
++}
++
++static void VoiceProbe(int first, int last, int maxticks)
++{
++    int num, zero = 0;
++    if (aClock != 1 || !aFx) AFail("voiceprobe needs `sound 1 x tick`");
++    for (num = first; num <= last; num++)
++    {
++        int h, t;
++        FX_StopAllSounds();
++        CheckEnds(aTick);
++        if (!voc[num].name[0])
++        {
++            // an entry without a file name: playing it ends the game (its read of "" fails)
++            if (aLog) fprintf(aLog, "probe %d noname\n", num);
++            continue;
++        }
++        if (voc[num].voc_flags & vf_loop)
++        {
++            if (aLog) fprintf(aLog, "probe %d loop\n", num);
++            continue;
++        }
++        aLastPitch = 0;
++        h = PlaySound(num, &zero, &zero, &zero, v3df_none);
++        if (h <= 0)
++        {
++            if (aLog) fprintf(aLog, "probe %d %d %d none\n", num, aLastPitch, h);
++            continue;
++        }
++        for (t = 1; t <= maxticks; t++)
++        {
++            MixOneTick();
++            if (!FX_SoundActive(h)) break;
++        }
++        if (aLog) fprintf(aLog, "probe %d %d %d %d\n", num, aLastPitch, h, t <= maxticks ? t : -1);
++    }
++    FX_StopAllSounds();
++    CheckEnds(aTick);
++}
++
++int OracleAudioCommand(const char *cmd, const char *args, int mapLoaded)
++{
++    char a[BMAX_PATH], b[64];
++    int x, y, z;
++    if (!strcmp(cmd, "sound"))
++    {
++        if (mapLoaded) AFail("sound after map");
++        if (sscanf(args, "%d %d %63s", &x, &y, b) != 3) AFail("sound: <fx> <ambient> <wall|tick>");
++        aFx = !!x;
++        aAmb = !!y;
++        if (!strcmp(b, "wall")) aClock = 0;
++        else if (!strcmp(b, "tick")) aClock = 1;
++        else AFail("sound: clock must be wall or tick");
++        SDLDrv_PCM_SetManualClock(aClock);
++        return 1;
++    }
++    if (!strcmp(cmd, "soundlog"))
++    {
++        char path[BMAX_PATH * 2];
++        if (sscanf(args, "%1023s", a) != 1) AFail("soundlog: <name>");
++        if (aLog) fclose(aLog);
++        snprintf(path, sizeof(path), "%s/%s.sndlog", OracleOutDir(), a);
++        if (!(aLog = fopen(path, "w"))) AFail("soundlog: cannot write");
++        fprintf(aLog, "# fx %d ambient %d clock %s mixrate %d channels %d bits %d voices %d\n",
++                aFx, aAmb, aClock ? "tick" : "wall", (int)MixRate, (int)NumChannels, (int)NumBits, (int)NumVoices);
++        return 1;
++    }
++    if (!strcmp(cmd, "endsoundlog"))
++    {
++        if (aLog) fclose(aLog);
++        aLog = NULL;
++        return 1;
++    }
++    if (!strcmp(cmd, "teleport"))
++    {
++        if (!mapLoaded) AFail("teleport before map");
++        if (sscanf(args, "%d %d", &x, &y) != 2) AFail("teleport: <actor id> <dist>");
++        Teleport(x, y);
++        return 1;
++    }
++    if (!strcmp(cmd, "voiceprobe"))
++    {
++        if (!mapLoaded) AFail("voiceprobe before map");
++        if (sscanf(args, "%d %d %d", &x, &y, &z) != 3) AFail("voiceprobe: <first> <last> <max ticks>");
++        if (x < 0 || y >= DIGI_MAX || x > y) AFail("voiceprobe: id range");
++        VoiceProbe(x, y, z);
++        return 1;
++    }
++    return 0;
++}
++
++void OracleAudioClose(void)
++{
++    if (aLog) fclose(aLog);
++    aLog = NULL;
++}
+--- /dev/null
++++ b/src/oracle_audio.h
+@@ -0,0 +1,17 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle sound probes for JFShadowWarrior (not part of jfsw).
++// Applied in the vault by build64's test/oracle/sw/build.sh (patch 0020).
++#ifndef ORACLE_AUDIO_H
++#define ORACLE_AUDIO_H
++
++const char *OracleOutDir(void);  // oracle.c: the job's current `out` directory
++
++int OracleAudioCommand(const char *cmd, const char *args, int mapLoaded);
++void OracleAudioStartMap(void);
++void OracleAudioBeforeTick(int tick);
++void OracleAudioAfterTick(int tick);
++void OracleAudioClose(void);
++void OracleSoundRequest(int num, int flags);
++void OracleSoundPlayed(int num, int flags, int dist, int angle, int pitch, int priority, int handle);
++
++#endif
+--- a/src/sounds.c
++++ b/src/sounds.c
+@@ -48,6 +48,7 @@
+ #include "text.h"
+ #include "rts.h"
+ #include "menus.h"
++#include "oracle_audio.h"
+ 
+ #include <math.h>
+ 
+@@ -884,6 +885,8 @@
+     if (Prediction)
+         return(-1);
+ 
++    OracleSoundRequest(num, flags);  // build64 oracle patch 0020
++
+     if (!gs.FxOn)
+         return(-1);
+ 
+@@ -1106,6 +1109,7 @@
+     if (flags & v3df_init)
+         v3p->flags ^= v3df_init;        // Turn init off now
+ 
++    OracleSoundPlayed(num, flags, sound_dist, angle, pitch, priority, voice);  // build64 oracle patch 0020
+     return(voice);
+     }
+ 
+--- a/Makefile
++++ b/Makefile
+@@ -149,6 +149,7 @@
+ 	$(SRC)/zilla.$o \
+ 	$(SRC)/zombie.$o \
+ 	$(SRC)/oracle.$o \
++	$(SRC)/oracle_audio.$o \
+ 	$(SRC)/saveable.$o
+ 
+ GAMEOBJS+= \
+--- a/jfaudiolib/include/fx_man.h
++++ b/jfaudiolib/include/fx_man.h
+@@ -110,6 +110,11 @@
+        int right, int priority, unsigned int callbackval );
+ int FX_Pan3D( int handle, int angle, int distance );
+ int FX_SoundActive( int handle );
++#ifndef B64_FX_MAN_IMPL
++// build64 oracle patch 0020: the game's sound-state queries are logged with their call site
++int OracleSoundActive( int handle, const char *file, int line );
++#define FX_SoundActive( handle ) OracleSoundActive( ( handle ), __FILE__, __LINE__ )
++#endif
+ int FX_SoundsPlaying( void );
+ int FX_StopSound( int handle );
+ int FX_PauseSound( int handle, int pauseon );
+--- a/jfaudiolib/src/fx_man.c
++++ b/jfaudiolib/src/fx_man.c
+@@ -30,6 +30,7 @@
+ 
+ #include <stdlib.h>
+ #include <string.h>
++#define B64_FX_MAN_IMPL  // build64 oracle patch 0020: the real FX_SoundActive
+ #include "sndcards.h"
+ #include "drivers.h"
+ #include "multivoc.h"
+--- a/jfaudiolib/src/driver_sdl.c
++++ b/jfaudiolib/src/driver_sdl.c
+@@ -68,6 +68,7 @@
+ static int MixBufferCurrent = 0;
+ static int MixBufferUsed = 0;
+ static void ( *MixCallBack )( void ) = 0;
++static int ManualClock = 0;  // build64 oracle patch 0020: the job mixes per tick
+ 
+ static void fillData(void * userdata, Uint8 * ptr, int remaining)
+ {
+@@ -313,13 +314,45 @@
+     // prime the buffer
+     MixCallBack();
+ 
+-    SDL_PauseAudio(0);
++    SDL_PauseAudio(ManualClock ? 1 : 0);
+     
+     Playing = 1;
+     
+     return SDLErr_Ok;
+ }
+ 
++// build64 oracle patch 0020: output clocked by the job instead of SDL's thread.
++// On: SDL's output thread is paused and SDLDrv_PCM_Advance consumes `bytes` of
++// mixed output (mixing as the thread would) from the caller's thread.
++// Turning it on also starts a fresh mix block: the thread ran in real time
++// until then, so the position inside the block it left is not repeatable.
++void SDLDrv_PCM_SetManualClock(int on)
++{
++    ManualClock = on;
++    if (Initialised && Playing) {
++        SDL_PauseAudio(on ? 1 : 0);
++        if (on) {
++            SDL_LockAudio();
++            MixBufferUsed = MixBufferSize;
++            SDL_UnlockAudio();
++        }
++    }
++}
++
++void SDLDrv_PCM_Advance(int bytes)
++{
++    static Uint8 scratch[4096];
++
++    if (!ManualClock || !Playing || !MixCallBack) {
++        return;
++    }
++    while (bytes > 0) {
++        int n = bytes < (int)sizeof(scratch) ? bytes : (int)sizeof(scratch);
++        fillData(NULL, scratch, n);
++        bytes -= n;
++    }
++}
++
+ void SDLDrv_PCM_StopPlayback(void)
+ {
+     if (!Initialised || !Playing) {
+--- a/jfaudiolib/src/driver_sdl.h
++++ b/jfaudiolib/src/driver_sdl.h
+@@ -27,6 +27,8 @@
+ int  SDLDrv_PCM_BeginPlayback(char *BufferStart, int BufferSize,
+                  int NumDivisions, void ( *CallBackFunc )( void ) );
+ void SDLDrv_PCM_StopPlayback(void);
++void SDLDrv_PCM_SetManualClock(int on);  // build64 oracle patch 0020
++void SDLDrv_PCM_Advance(int bytes);      // build64 oracle patch 0020
+ void SDLDrv_PCM_Lock(void);
+ void SDLDrv_PCM_Unlock(void);
+ 

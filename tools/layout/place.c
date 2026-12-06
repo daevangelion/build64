@@ -16,25 +16,31 @@
  * build<k>.txt (hex base, count; then index size align in link order),
  * lists.txt (prefix and window as indices), trace.bin ((index, offset) u32
  * pairs; (0xffffffff, k | weight << 8) starts a frame of build k whose
- * misses count weight times, 0 meaning 1). ITERATIONS 0 prints the misses
- * of the window as given (unweighted, per frame). Deterministic for a
- * given SEED (rand()). */
+ * misses count weight times, 0 meaning 1), and optionally weights.txt
+ * (index weight: a miss on that section's lines costs weight, default 1;
+ * m64weights.py from the cart's PC samples). ITERATIONS 0 prints the misses
+ * of the window as given (unweighted, per frame); with PLACE_SECTIONS=FILE
+ * it also writes each section's misses a frame (index misses) to FILE.
+ * PLACE_KEEP="TEXT ...": the entries whose hot.ld name contains one of the
+ * texts are put in the window (at its end) when the given window lacks them
+ * and are never dropped from it (only moved).
+ * Deterministic for a given SEED (rand()). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include <math.h>
 #define MAXU 16384
-#define MAXB 4
+#define MAXB 8
 #define MAXF 256
-static int nu, nb, hits[MAXU], late[MAXU];
+static int nu, nb, hits[MAXU], late[MAXU], keep[MAXU];
 static uint32_t base[MAXB], start[MAXB][MAXU];
 static int nrow[MAXB], *row[MAXB], size[MAXB][MAXU], align_[MAXB][MAXU];
 static int npre, pre[MAXU], inpre[MAXU];
 static int nwin, win[MAXU], inwin[MAXU], nearly, save[MAXU], bestwin[MAXU], nbest;
 static int cand[MAXU], ncand;
 static uint32_t *ru, *ro;
-static long nrec, fmiss[MAXF];
+static long nrec, fmiss[MAXF], fw[MAXU], smiss[MAXU];
 static int nframes;
 static uint32_t put(int b, int u, uint32_t a)
 {
@@ -51,23 +57,27 @@ static void place(void)
   for(i=0;i<nrow[b];++i)if(!inpre[row[b][i]] && !inwin[row[b][i]])a=put(b,row[b][i],a);
  }
 }
+/* The weighted misses (weights.txt, counted in 256ths, times the frame's
+ * weight; returned in misses, so the anneal's temperatures keep their
+ * scale); perframe: the misses (unweighted) into fmiss and smiss, their
+ * total returned. */
 static long cost(int perframe)
 {
- static uint32_t tag[512]; long miss=0,k,f0=0,w=1,wmiss=0; int b=0,f=-1;
+ static uint32_t tag[512]; long miss=0,k,f0=0,w=1,wmiss=0,fsum=0; int b=0,f=-1;
  place();
  for(k=0;k<nrec;++k) {
   uint32_t l;
   if(ru[k]==0xffffffffu) {
    if(perframe && f>=0 && f<MAXF)fmiss[f]=miss-f0;
-   wmiss+=w*(miss-f0);
-   ++f; f0=miss; b=(int)(ro[k]&255u); w=ro[k]>>8 ? (long)(ro[k]>>8) : 1; memset(tag,0xff,sizeof(tag)); continue;
+   wmiss+=w*fsum;
+   ++f; f0=miss; fsum=0; b=(int)(ro[k]&255u); w=ro[k]>>8 ? (long)(ro[k]>>8) : 1; memset(tag,0xff,sizeof(tag)); continue;
   }
   l=(start[b][ru[k]]+ro[k])>>5;
-  if(tag[l&511]!=l) { tag[l&511]=l; ++miss; }
+  if(tag[l&511]!=l) { tag[l&511]=l; ++miss; fsum+=fw[ru[k]]; if(perframe)++smiss[ru[k]]; }
  }
  if(perframe && f>=0 && f<MAXF)fmiss[f]=miss-f0;
  nframes=f+1;
- return perframe ? miss : wmiss+w*(miss-f0);
+ return perframe ? miss : (wmiss+w*fsum+128)>>8;
 }
 /* The window's entries a build lacks follow the others: [0,nearly) are
  * entries every build has, [nearly,nwin) the rest. */
@@ -88,14 +98,27 @@ static FILE *open_in(const char *dir, const char *name, const char *mode)
 }
 int main(int argc,char **argv)
 {
- char line[4096],word[16],mask[16]; FILE *f; long it,iters,cur,best; int i,b,u,n;
+ char line[4096],word[16],mask[16]; FILE *f; long it,iters,cur,best; int i,b,u,n,at;
+ const char *keeps=getenv("PLACE_KEEP");
  double t0=argc>5 ? atof(argv[4]) : 300.0, t1=argc>5 ? atof(argv[5]) : 0.3;
  if(argc<4) { fprintf(stderr,"usage: place DIR ITERATIONS SEED [T0 T1]\n"); return 2; }
  iters=atol(argv[2]); srand((unsigned)atoi(argv[3]));
  f=open_in(argv[1],"entries.txt","r"); if(!f)return 1;
  while(fgets(line,sizeof(line),f)) {
-  if(sscanf(line,"%d %d %15s",&u,&n,mask)!=3 || u<0 || u>=MAXU)return 1;
+  at=0;
+  if(sscanf(line,"%d %d %15s %n",&u,&n,mask,&at)!=3 || u<0 || u>=MAXU)return 1;
   hits[u]=n; late[u]=strchr(mask,'0')!=NULL; if(u+1>nu)nu=u+1; nb=(int)strlen(mask);
+  if(keeps) {
+   char name[4096]; const char *k=keeps; size_t len;
+   snprintf(name,sizeof(name),"%s",line+at); name[strcspn(name,"\n")]=0;
+   while(*k) {
+    char text[512];
+    k+=strspn(k," "); len=strcspn(k," ");
+    if(!len)break;
+    if(len<sizeof(text)) { memcpy(text,k,len); text[len]=0; if(name[0] && strstr(name,text))keep[u]=1; }
+    k+=len;
+   }
+  }
  }
  fclose(f);
  if(nb<1 || nb>MAXB)return 1;
@@ -117,11 +140,19 @@ int main(int argc,char **argv)
   }
  }
  fclose(f);
+ for(u=0;u<nu;++u)if(keep[u] && !inwin[u] && !inpre[u] && size[0][u]>=0) { int lo,hi; range_of(u,&lo,&hi); insert(u,hi); }
  f=open_in(argv[1],"trace.bin","rb"); if(!f)return 1;
  fseek(f,0,SEEK_END); nrec=ftell(f)/8; fseek(f,0,SEEK_SET);
  ru=malloc((size_t)nrec*4); ro=malloc((size_t)nrec*4); if(!ru || !ro)return 1;
  for(it=0;it<nrec;++it) { uint32_t r[2]; if(fread(r,4,2,f)!=2)return 1; ru[it]=r[0]; ro[it]=r[1]; }
  fclose(f);
+ for(u=0;u<nu;++u)fw[u]=256;
+ f=open_in(argv[1],"weights.txt","r");
+ if(f) {
+  double x;
+  while(fscanf(f,"%d %lf",&u,&x)==2)if(u>=0 && u<nu && x>0.0)fw[u]=lround(256.0*x);
+  fclose(f);
+ }
  for(u=0;u<nu;++u)if(hits[u]>0 && !inpre[u] && size[0][u]>=0)cand[ncand++]=u;
  cur=best=cost(0); nbest=nwin; memcpy(bestwin,win,sizeof(int)*(size_t)nwin);
  if(!iters && getenv("PLACE_DUMP")) {
@@ -131,6 +162,12 @@ int main(int argc,char **argv)
  }
  fprintf(stderr,"builds %d records %ld candidates %d\n",nb,nrec,ncand);
  report("start",cur);
+ if(!iters && getenv("PLACE_SECTIONS")) {
+  FILE *o=fopen(getenv("PLACE_SECTIONS"),"w");
+  if(!o)return 1;
+  for(u=0;u<nu;++u)if(smiss[u])fprintf(o,"%d %.3f\n",u,(double)smiss[u]/(nframes ? nframes : 1));
+  fclose(o);
+ }
  for(it=0;it<iters;++it) {
   double t=t0*pow(t1/t0,(double)it/iters); int nsave=nwin,esave=nearly,move=rand()%12,a,c,lo,hi,len,k; long next;
   memcpy(save,win,sizeof(int)*(size_t)nwin);
@@ -144,7 +181,7 @@ int main(int argc,char **argv)
    for(k=len-1;k>=0;--k)insert(blk[k],c);
   }
   else if(move<11 && ncand) { k=cand[rand()%ncand]; if(inwin[k])continue; range_of(k,&lo,&hi); insert(k,lo+rand()%(hi-lo+1)); }
-  else if(move==11 && nwin>1) { (void)take(rand()%nwin); }
+  else if(move==11 && nwin>1) { a=rand()%nwin; if(keep[win[a]])continue; (void)take(a); }
   else continue;
   next=cost(0);
   if(next<=cur || exp((double)(cur-next)/t)>(double)rand()/RAND_MAX) {

@@ -5,9 +5,11 @@ records, the structural rules every map obeys, and loop geometry.
 Source: docs/formats/src-map.md sections 8 (records, flag bits, loops) and
 12 (rules and irregular data). Nothing here knows a game: the file that
 carries the records (signature, obfuscation, extension records) belongs to
-the game front end (blood_map.py)."""
+the game front end (blood_map.py), except the plain version-7 file the
+other Build games store (read_plain)."""
 import struct
 from collections import namedtuple
+from dataclasses import dataclass
 
 from .strict import SourceError
 
@@ -84,6 +86,66 @@ WALL_BUILD_BITS = 0x03FF
 SPRITE_ALIGN_SHIFT = 4          # bits 4..5: 0 face, 1 wall, 2 floor
 SPRITE_BUILD_BITS = 0x83FF
 
+# The plain map file (public Build format, version 7; checked on every map of
+# Shadow Warrior, Twin Dragon and Wanton Destruction: the counts and records
+# end exactly at the end of the file): i32 version, i32 posx, posy, posz,
+# i16 ang, i16 cursectnum, then u16 numsectors and the sectors, u16 numwalls
+# and the walls, u16 numsprites and the sprites. No sky offsets, visibility
+# or parallax type: the game sets those.
+PLAIN_HEAD = struct.Struct('<iiiihh')
+PlainHeader = namedtuple('PlainHeader', 'version posx posy posz ang cursectnum')
+
+
+@dataclass(frozen=True, eq=False)
+class PlainMap:
+    header: PlainHeader
+    map: 'BuildMap'
+    label: str
+    irregular: list      # what validate() allows
+    breach: str          # with strict=False: the first rule validate() refuses, else None
+
+
+def read_plain(data, label='map', strict=True):
+    """A plain version-7 map; every byte must belong to a field. With
+    strict=False a breach of the structural rules (validate) is returned in
+    `breach` instead of raised: three Shadow Warrior maps have one ($YAMATO:
+    a wall whose point2 repeats another's; Wanton Destruction's $BATH and
+    $AUTO: a nextwall whose end points are not the wall's reversed)."""
+    data = bytes(data)
+    if len(data) < PLAIN_HEAD.size + 6:
+        raise SourceError(f'{label}: {len(data)} bytes is too short for a map')
+    header = PlainHeader._make(PLAIN_HEAD.unpack_from(data))
+    if header.version != 7:
+        raise SourceError(f'{label}: version {header.version}, expected 7')
+    pos = PLAIN_HEAD.size
+    tables = []
+    for record, what in ((SECTOR, 'sector'), (WALL, 'wall'), (SPRITE, 'sprite')):
+        if pos + 2 > len(data):
+            raise SourceError(f'{label}: {what} count past the end of the file')
+        count = int.from_bytes(data[pos:pos + 2], 'little')
+        pos += 2
+        if pos + record.size * count > len(data):
+            raise SourceError(f'{label}: {count} {what}s run past the end of the file')
+        tables.append([record.unpack(data, pos + record.size * i) for i in range(count)])
+        pos += record.size * count
+    if pos != len(data):
+        raise SourceError(f'{label}: {len(data) - pos} unexplained bytes after the last sprite')
+    bmap = BuildMap(*tables, label)
+    try:
+        return PlainMap(header, bmap, label, bmap.validate(), None)
+    except SourceError as e:
+        if strict:
+            raise
+        return PlainMap(header, bmap, label, [], str(e))
+
+
+def write_plain(header, sectors, walls, sprites):
+    """The plain version-7 file of the tables (tests)."""
+    out = bytearray(PLAIN_HEAD.pack(*header))
+    for record, rows in ((SECTOR, sectors), (WALL, walls), (SPRITE, sprites)):
+        out += len(rows).to_bytes(2, 'little') + b''.join(record.pack(r) for r in rows)
+    return bytes(out)
+
 
 class BuildMap:
     """Sector, wall and sprite tables as stored, plus derived geometry."""
@@ -145,6 +207,25 @@ class BuildMap:
         return irregular
 
     # -- derived tables -------------------------------------------------------
+    def wall_defects(self):
+        """The breaches of validate's wall rules, all of them, without
+        raising: ('unreferenced', wall) for every wall of a sector that no
+        point2 of the sector names (a stray wall beside the loop that does),
+        ('nextwall end points', wall) for a wall whose nextwall's end points
+        are not its own reversed."""
+        out, walls = [], self.walls
+        for sector in self.sectors:
+            span = range(sector.wallptr, sector.wallptr + sector.wallnum)
+            named = {walls[w].point2 for w in span if 0 <= w < len(walls)}
+            out.extend(('unreferenced', w) for w in span if w not in named)
+        for w, wall in enumerate(walls):
+            nw = wall.nextwall
+            if 0 <= nw < len(walls) and 0 <= wall.point2 < len(walls) and 0 <= walls[nw].point2 < len(walls):
+                end, other_end = walls[wall.point2], walls[walls[nw].point2]
+                if (wall.x, wall.y, end.x, end.y) != (other_end.x, other_end.y, walls[nw].x, walls[nw].y):
+                    out.append(('nextwall end points', w))
+        return out
+
     def wall_sectors(self):
         """Sector that owns each wall."""
         owner = []

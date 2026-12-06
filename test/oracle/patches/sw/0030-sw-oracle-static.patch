@@ -1,0 +1,347 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle static-sector measurement for JFShadowWarrior
+befcdd01afe5151cac2f1dabf0a7256c42537284 (after patches 0001-0029).
+Adds src/oracle_static.c: job commands `watch`/`endwatch` (every sector and
+wall field the engine draws compared after every tick), `drawwatch`/
+`enddrawwatch` (the same at every drawrooms call of the pictures of patch
+0010, through a hook at the start of the engine's drawrooms) and `triggerall`
+(every effect the map's tags can start, through the game's own functions);
+file layouts in src/oracle_static.c and docs/specs/sw-static.md 4. Without
+these commands the oracle behaves exactly as before (the hook is set only
+inside a drawwatch; the fixtures are unchanged). Used by
+test/oracle/sw/static.py for docs/specs/sw-static.md.
+Regenerate with
+  MKPATCH_FILES="src/oracle.c src/oracle_static.c jfbuild/src/engine.c" \
+    test/oracle/sw/mkpatch.sh <edited tree> 0030-sw-oracle-static.patch
+Applied in the vault by test/oracle/sw/build.sh (patch -p1). The added files
+are build64's own work under GPL-2.0-only; the context lines are jfsw's
+(GPL-2.0, see its GPL.TXT) and JFBuild's (BUILDLIC.TXT).
+
+--- a/src/oracle.c
++++ b/src/oracle.c
+@@ -806,6 +806,8 @@
+     gMapLoaded = 1;
+ }
+ 
++static void StaticAfterTick(void);  // oracle_static.c (patch 0030)
++
+ static void DoTick(void)
+ {
+     int p;
+@@ -828,6 +830,7 @@
+     OracleAudioAfterTick(gTick);
+     gTick++;
+     PinClock();
++    StaticAfterTick();
+     if (ExitLevel)
+     {
+         // a level exit (or a death restart) is counted and ignored: the run stays on its map
+@@ -1721,6 +1724,7 @@
+ static void NoMap(const char *cmd) { if (gMapLoaded) OFAIL("%s after map", cmd); }
+ 
+ #include "oracle_view.c"
++#include "oracle_static.c"
+ 
+ // A failed game assertion or fatal error ends the process with exit() from
+ // inside the game; leave a marker so the driver does not take the job as done.
+@@ -1886,6 +1890,8 @@
+         else
+         if (ViewCommand(cmd, &s))
+             ;
++        else if (StaticCommand(cmd, &s))
++            ;
+         else if (OracleAudioCommand(cmd, s, gMapLoaded))
+             ;
+         else
+--- /dev/null
++++ b/src/oracle_static.c
+@@ -0,0 +1,270 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 oracle patch 0030: which sectors and walls change during play
++// (docs/specs/sw-static.md). Included by oracle.c. Job commands:
++//   watch <name> / endwatch    after every tick, every sector and wall field the
++//                              engine draws is compared with the tick before;
++//                              <name>.watch lists the changed ones (layout below)
++//   drawwatch <name> / enddrawwatch
++//                              every drawrooms call (pictures of patch 0010) is
++//                              compared with the tables at drawwatch; afterwards
++//                              the tables are compared once more (lasting changes)
++//   triggerall <name> [<mlo> <mhi> <slo> <shi> <blo> <bhi>]
++//                              the game's own effect functions for every match
++//                              value in mlo..mhi the map uses, the vators/rotators/
++//                              slidors/spikes of every sector in slo..shi operated,
++//                              and every breakable wall in blo..bhi broken (default:
++//                              all of them); <name>.trig: tick, ranges, matches
++//                              fired, walls broken
++// <name>.watch / .dwatch, text: `# <kind> <name> sectors <n> walls <n> ticks <n>`,
++// then `s <index> <mask> <first tick>` and `w <index> <mask> <first tick>` (mask hex,
++// the bits below; first tick = ticks done when the first change was seen; in a
++// .dwatch 0 = during a draw, 1 = still different after the last draw).
++
++#include "break.h"
++#include "light.h"
++
++extern void (*oracle_drawhook)(void);  // engine.c (patch 0030): called at the start of drawrooms
++
++// sector bits
++#define SB_CZ      0x00001
++#define SB_FZ      0x00002
++#define SB_CHEI    0x00004
++#define SB_FHEI    0x00008
++#define SB_CPIC    0x00010
++#define SB_FPIC    0x00020
++#define SB_CSHADE  0x00040
++#define SB_FSHADE  0x00080
++#define SB_CPAL    0x00100
++#define SB_FPAL    0x00200
++#define SB_CSTAT   0x00400  // drawn stat bits (0-8) other than the slope bit
++#define SB_FSTAT   0x00800
++#define SB_CPAN    0x01000
++#define SB_FPAN    0x02000
++#define SB_VIS     0x04000
++#define SB_CSLOPE  0x08000  // stat bit 1
++#define SB_FSLOPE  0x10000
++#define SB_OTHER   0x20000  // tags, extra, stat bits 9-15 (not drawn)
++#define SB_TOPO    0x40000  // wallptr, wallnum
++// wall bits
++#define WB_X       0x001
++#define WB_Y       0x002
++#define WB_PIC     0x004
++#define WB_OVER    0x008
++#define WB_SHADE   0x010
++#define WB_PAL     0x020
++#define WB_CSTAT   0x040    // drawn cstat bits 1-5, 7-9
++#define WB_PAN     0x080
++#define WB_REP     0x100
++#define WB_TOPO    0x200    // point2, nextwall, nextsector
++#define WB_OTHER   0x400    // tags, extra, cstat bits 0, 6, 10-15
++
++#define ST_DRAWN_SECT 0x1fd
++#define ST_DRAWN_WALL 0x3be
++
++static sectortype gStS[MAXSECTORS];
++static walltype gStW[MAXWALLS];
++static uint32_t gStSm[MAXSECTORS], gStWm[MAXWALLS];
++static int gStSf[MAXSECTORS], gStWf[MAXWALLS];
++static int gStOn, gStDraw, gStTick0, gStNs, gStNw;
++static char gStName[BMAX_PATH];
++
++static uint32_t StSectDiff(const sectortype *a, const sectortype *b)
++{
++    uint32_t m = 0;
++    if (a->ceilingz != b->ceilingz) m |= SB_CZ;
++    if (a->floorz != b->floorz) m |= SB_FZ;
++    if (a->ceilingheinum != b->ceilingheinum) m |= SB_CHEI;
++    if (a->floorheinum != b->floorheinum) m |= SB_FHEI;
++    if (a->ceilingpicnum != b->ceilingpicnum) m |= SB_CPIC;
++    if (a->floorpicnum != b->floorpicnum) m |= SB_FPIC;
++    if (a->ceilingshade != b->ceilingshade) m |= SB_CSHADE;
++    if (a->floorshade != b->floorshade) m |= SB_FSHADE;
++    if (a->ceilingpal != b->ceilingpal) m |= SB_CPAL;
++    if (a->floorpal != b->floorpal) m |= SB_FPAL;
++    if ((a->ceilingstat ^ b->ceilingstat) & ST_DRAWN_SECT) m |= SB_CSTAT;
++    if ((a->floorstat ^ b->floorstat) & ST_DRAWN_SECT) m |= SB_FSTAT;
++    if ((a->ceilingstat ^ b->ceilingstat) & 2) m |= SB_CSLOPE;
++    if ((a->floorstat ^ b->floorstat) & 2) m |= SB_FSLOPE;
++    if (a->ceilingxpanning != b->ceilingxpanning || a->ceilingypanning != b->ceilingypanning) m |= SB_CPAN;
++    if (a->floorxpanning != b->floorxpanning || a->floorypanning != b->floorypanning) m |= SB_FPAN;
++    if (a->visibility != b->visibility) m |= SB_VIS;
++    if (((a->ceilingstat ^ b->ceilingstat) | (a->floorstat ^ b->floorstat)) & ~0x1ff) m |= SB_OTHER;
++    if (a->lotag != b->lotag || a->hitag != b->hitag || a->extra != b->extra) m |= SB_OTHER;
++    if (a->wallptr != b->wallptr || a->wallnum != b->wallnum) m |= SB_TOPO;
++    return m;
++}
++
++static uint32_t StWallDiff(const walltype *a, const walltype *b)
++{
++    uint32_t m = 0;
++    if (a->x != b->x) m |= WB_X;
++    if (a->y != b->y) m |= WB_Y;
++    if (a->picnum != b->picnum) m |= WB_PIC;
++    if (a->overpicnum != b->overpicnum) m |= WB_OVER;
++    if (a->shade != b->shade) m |= WB_SHADE;
++    if (a->pal != b->pal) m |= WB_PAL;
++    if ((a->cstat ^ b->cstat) & ST_DRAWN_WALL) m |= WB_CSTAT;
++    if ((a->cstat ^ b->cstat) & ~ST_DRAWN_WALL) m |= WB_OTHER;
++    if (a->xpanning != b->xpanning || a->ypanning != b->ypanning) m |= WB_PAN;
++    if (a->xrepeat != b->xrepeat || a->yrepeat != b->yrepeat) m |= WB_REP;
++    if (a->point2 != b->point2 || a->nextwall != b->nextwall || a->nextsector != b->nextsector) m |= WB_TOPO;
++    if (a->lotag != b->lotag || a->hitag != b->hitag || a->extra != b->extra) m |= WB_OTHER;
++    return m;
++}
++
++// Compare the tables with the copy; `at` is recorded for first changes; `resync`
++// makes the copy follow (per-tick comparison).
++static void StCompare(int at, int resync)
++{
++    int i;
++    for (i = 0; i < gStNs; i++)
++    {
++        uint32_t m = StSectDiff(&sector[i], &gStS[i]);
++        if (!m) continue;
++        if (!gStSm[i]) gStSf[i] = at;
++        gStSm[i] |= m;
++        if (resync) gStS[i] = sector[i];
++    }
++    for (i = 0; i < gStNw; i++)
++    {
++        uint32_t m = StWallDiff(&wall[i], &gStW[i]);
++        if (!m) continue;
++        if (!gStWm[i]) gStWf[i] = at;
++        gStWm[i] |= m;
++        if (resync) gStW[i] = wall[i];
++    }
++}
++
++static void StDrawHook(void)
++{
++    if (gStOn && gStDraw) StCompare(0, 0);
++}
++
++static void StBegin(const char *name, int draw)
++{
++    if (gStOn) OFAIL("%s: a watch is already open", draw ? "drawwatch" : "watch");
++    snprintf(gStName, sizeof(gStName), "%s", name);
++    gStNs = numsectors;
++    gStNw = numwalls;
++    memcpy(gStS, sector, sizeof(sector[0]) * gStNs);
++    memcpy(gStW, wall, sizeof(wall[0]) * gStNw);
++    memset(gStSm, 0, sizeof(gStSm));
++    memset(gStWm, 0, sizeof(gStWm));
++    gStTick0 = gTick;
++    gStOn = 1;
++    gStDraw = draw;
++    if (draw) oracle_drawhook = StDrawHook;
++}
++
++static void StEnd(int draw)
++{
++    FILE *f;
++    int i;
++    if (!gStOn || gStDraw != draw) OFAIL("%s without %s", draw ? "enddrawwatch" : "endwatch", draw ? "drawwatch" : "watch");
++    if (draw) StCompare(1, 0);
++    oracle_drawhook = NULL;
++    f = OpenOut(gStName, draw ? ".dwatch" : ".watch", "w");
++    fprintf(f, "# %s %s sectors %d walls %d ticks %d\n", draw ? "drawwatch" : "watch", gStName, gStNs, gStNw,
++        gTick - gStTick0);
++    for (i = 0; i < gStNs; i++)
++        if (gStSm[i]) fprintf(f, "s %d %x %d\n", i, gStSm[i], gStSf[i]);
++    for (i = 0; i < gStNw; i++)
++        if (gStWm[i]) fprintf(f, "w %d %x %d\n", i, gStWm[i], gStWf[i]);
++    fclose(f);
++    gStOn = 0;
++}
++
++static void StaticAfterTick(void)
++{
++    if (gStOn && !gStDraw) StCompare(gTick - gStTick0, 1);
++}
++
++// game functions without a prototype in a header
++extern PLAYERp GlobPlayerP;
++short DoVatorOperate(PLAYERp pp, short sectnum);
++short DoRotatorOperate(PLAYERp pp, short sectnum);
++short DoSlidorOperate(PLAYERp pp, short sectnum);
++int AutoBreakWall(WALLp wallp, int hitx, int hity, int hitz, short ang, short type);
++BOOL UserBreakWall(WALLp wp, short ang);
++#define ST_GRENADE_EXP 3121  // weapon.c: an explosion breaks even the tough breakables
++
++// Every effect the map's tags can start, through the game's own functions: every
++// match value in use (sprite, sector and wall tags) as a switch "everything" with
++// toggle state, every sector's vators, spikes, rotators and slidors operated with
++// no player (so locks do not hold), every breakable wall hit by an explosion (the
++// game's two break paths called directly, without the debris sprites: placing
++// those makes the engine scan all sectors, which crashes this engine build on
++// some maps' very long sloped sectors).
++static void DoTriggerAll(const char *name, int lo, int hi, int slo, int shi, int blo, int bhi)
++{
++    static unsigned char seen[32768];
++    PLAYERp pp = Player + myconnectindex;
++    PLAYERp bak = GlobPlayerP;
++    FILE *f = OpenOut(name, ".trig", "w");
++    int i, n = 0, nbrk = 0;
++    memset(seen, 0, sizeof(seen));
++    for (i = 0; i < MAXSPRITES; i++)
++        if (sprite[i].statnum < MAXSTATUS)
++        {
++            if (sprite[i].lotag > 0) seen[sprite[i].lotag] = 1;
++            if (sprite[i].hitag > 0) seen[sprite[i].hitag] = 1;
++        }
++    for (i = 0; i < numsectors; i++)
++        if (sector[i].hitag > 0) seen[sector[i].hitag] = 1;
++    for (i = 0; i < numwalls; i++)
++        if (wall[i].hitag > 0) seen[wall[i].hitag] = 1;
++    GlobPlayerP = pp;
++    if (lo < 1) lo = 1;
++    if (hi > 32767) hi = 32767;
++    for (i = lo; i <= hi; i++)
++        if (seen[i])
++        {
++            DoMatchEverything(NULL, i, -1);
++            n++;
++        }
++    if (slo < 0) slo = 0;
++    if (shi > numsectors - 1) shi = numsectors - 1;
++    for (i = slo; i <= shi; i++)
++    {
++        DoVatorOperate(NULL, i);
++        DoSpikeOperate(NULL, i);
++        DoRotatorOperate(NULL, i);
++        DoSlidorOperate(NULL, i);
++    }
++    if (blo < 0) blo = 0;
++    if (bhi > numwalls - 1) bhi = numwalls - 1;
++    for (i = blo; i <= bhi; i++)
++        if (wall[i].lotag == TAG_WALL_BREAK)
++        {
++            if (wall[i].hitag > 0)
++                UserBreakWall(&wall[i], 0);
++            else
++                AutoBreakWall(&wall[i], MAXLONG, MAXLONG, MAXLONG, 0, ST_GRENADE_EXP);
++            nbrk++;
++        }
++    GlobPlayerP = bak;
++    fprintf(f, "tick %d\nmlo %d\nmhi %d\nslo %d\nshi %d\nblo %d\nbhi %d\nmatches %d\nbroken %d\n", gTick, lo, hi,
++        slo, shi, blo, bhi, n, nbrk);
++    fclose(f);
++}
++
++// 1 when `cmd` is one of this patch's commands (handled), 0 otherwise.
++static int StaticCommand(const char *cmd, char **s)
++{
++    if (!strcmp(cmd, "watch")) { NeedMap(cmd); StBegin(NeedStr(s, cmd), 0); }
++    else if (!strcmp(cmd, "endwatch")) StEnd(0);
++    else if (!strcmp(cmd, "drawwatch")) { NeedMap(cmd); StBegin(NeedStr(s, cmd), 1); }
++    else if (!strcmp(cmd, "enddrawwatch")) StEnd(1);
++    else if (!strcmp(cmd, "triggerall"))
++    {
++        const char *nm, *t;
++        int v[6] = { 1, 32767, 0, 32767, 0, 32767 }, k;
++        NeedMap(cmd);
++        nm = NeedStr(s, cmd);
++        for (k = 0; k < 6 && (t = Tok(s)) != NULL; k++) v[k] = atoi(t);
++        if (k != 0 && k != 6) OFAIL("triggerall: 0 or 6 numbers");
++        DoTriggerAll(nm, v[0], v[1], v[2], v[3], v[4], v[5]);
++    }
++    else return 0;
++    return 1;
++}
+--- a/jfbuild/src/engine.c
++++ b/jfbuild/src/engine.c
+@@ -5608,6 +5608,7 @@
+ 	}
+ }
+ 
++void (*oracle_drawhook)(void);  // build64 oracle (patch 0030): called at the start of drawrooms
+ 
+ //
+ // drawrooms
+@@ -5627,6 +5628,7 @@
+ 
+ 	beforedrawrooms = 0;
+ 
++	if (oracle_drawhook) oracle_drawhook();
+ 	globalposx = daposx; globalposy = daposy; globalposz = daposz;
+ 	globalang = (daang&2047);
+ 

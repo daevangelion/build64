@@ -117,7 +117,10 @@ void eng_msg_to(int32_t player, const char *text, int32_t pal, int32_t priority)
  * 1.2 from the viewport's top, ENG_2D_HUD_TOP is 1:1 from its top,
  * ENG_2D_HUD_BOTTOM moves down by 20 (the virtual bottom on the
  * viewport's), ENG_2D_HUD_CENTRE by 10. The clip rectangle is in the same
- * space and nothing is drawn outside the viewport. */
+ * space and nothing is drawn outside the viewport.
+ * On the Expansion Pak's 640x400 screen (architecture D27) the virtual
+ * screen is drawn at exactly 2x by every layer, 1:1 (a split view's 320x100
+ * or 160x100 likewise): no 1.2 rows, no moves. */
 enum { ENG_2D_VIEW, ENG_2D_HUD_TOP, ENG_2D_HUD_BOTTOM, ENG_2D_HUD_CENTRE };
 void eng_rotatesprite(int32_t layer, int32_t sx, int32_t sy, int32_t zoom, int32_t angle,
                       int32_t picnum, int32_t shade, int32_t pal, int32_t stat,

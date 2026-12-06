@@ -97,20 +97,25 @@ typedef struct {
  void (*overlay)(uint32_t view, int32_t horizon_q8);
 } b64_render_hooks_t;
 void b64_render_set_hooks(const b64_render_hooks_t *hooks);
-/* Player options the renderer applies from the next frame it draws (the
- * front end's TEXTURES and SCREEN EDGE, include/b64/ui.h; 0 = the
- * defaults). b64_render_sharp 1: every world surface and sprite point
- * sampled (docs/design/render.md 5, Filtering). b64_draw2d_edge 0..6: the
- * 2D layer's edge-anchored pictures moved inward by 4 pixels across and 3
- * down per step, toward the screen's outer edges only (render.md 6.3). */
-extern uint8_t b64_render_sharp, b64_draw2d_edge;
-/* Or'ed into eng_rotatesprite's layer by the engine's own text (the front
- * end, the message lines): no automatic inset; the caller places it with
- * b64_draw2d_inset. */
+/* The player option the renderer applies from the next frame it draws (the
+ * front end's TEXTURES, include/b64/ui.h; 0 = the default):
+ * b64_render_sharp 1: every world surface and sprite point sampled
+ * (docs/design/render.md 5, Filtering). SCREEN EDGE is not the
+ * renderer's: it sizes the whole picture on the television
+ * (engine/core/sys.h sys_display_set, render.md 6.3). */
+extern uint8_t b64_render_sharp;
+/* Or'ed into eng_rotatesprite's layer by the engine's own pictures and
+ * text (the front end, the message lines): its y and clip rows are in the
+ * engine's 320x240 layout (not the virtual 320x200): on the Expansion
+ * Pak's 640x400 screen
+ * (architecture D27, the 320x200 grid at 2x) the anchor's row is scaled
+ * by 5/6, down to a whole grid row, its pictures still one grid pixel a
+ * texel. */
 #define B64_DRAW2D_PLACED 0x100
-/* Inside an open 2D layer: the current view's inset in pixels, left, top,
- * right, bottom (0 on an edge between split views). */
-void b64_draw2d_inset(int32_t out[4]);
+/* Inside an open 2D layer: the rows of that layout that keep n rows of a
+ * picture (a line of text and the gap under it) apart once placed: n, or
+ * on the 640x400 screen the fewest whose 5/6 is at least n. */
+static inline int32_t b64_draw2d_rows(int32_t n) { int32_t r=b64_gpu_rows2d(); return (n*240+r-1)/r; }
 /* Inside an open 2D layer: draws the pictures so far, so that what the
  * back end draws next (b64_gpu_tint) lies over them. */
 void b64_draw2d_flush(void);

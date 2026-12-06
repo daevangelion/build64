@@ -50,10 +50,18 @@ enum { B64_UI_IDLE, B64_UI_SAVING, B64_UI_LOADING, B64_UI_SAVED, B64_UI_SAVE_FAI
 /* fx, music 0..15 (default 12); layout 0 = docs/controls.md, 1 = Z and R
  * swapped (fire on R); turn, look 1..9 (default 5, the speed of
  * docs/controls.md; n scales it by n / 5); textures 0 SMOOTH (default),
- * 1 SHARP (b64_render_sharp); edge 0..6 SCREEN EDGE (default 0,
- * b64_draw2d_edge). Kept in the settings record (b64_save_settings_*) as
- * these bytes in this order. */
-typedef struct { uint8_t fx, music, layout, turn, look, textures, edge; } b64_ui_options_t;
+ * 1 SHARP (b64_render_sharp); edge_x, edge_y 0..6 SCREEN EDGE X and Y
+ * (default 0): the whole picture shown smaller on the television,
+ * edge_x/60 of its width off the left and the right, edge_y/60 of its
+ * height off the top and the bottom, step 6 10% (engine/core/sys.h
+ * sys_display_set, set by the front with the resolution; the pictures
+ * drawn are the same at every step); resolution 0 320x240 (default),
+ * 1 640x240, 2 640x400 interlaced (architecture D27: RESOLUTION, shown
+ * with an Expansion Pak, b64_ui.pak; without one the screen is 320x240
+ * whatever it holds). Kept in the settings record (b64_save_settings_*):
+ * fx..edge_x as bytes 0..6 in this order, the resolution at
+ * B64_UI_SETTINGS_RESOLUTION, edge_y at B64_UI_SETTINGS_EDGE_Y. */
+typedef struct { uint8_t fx, music, layout, turn, look, textures, edge_x, edge_y, resolution; } b64_ui_options_t;
 /* The MULTIPLAYER screen's match (docs/architecture.md D23), as
  * include/b64/game.h game_match_t: mode GAME_MODE_COOP..TEAMS, players
  * 2..4, episode and level in the game's table (BloodBath and teams: an
@@ -67,6 +75,14 @@ typedef struct {
 /* The settings record's byte after the options: DROP PACKS (0 off, 1 on;
  * a record written before it holds 0 there). */
 #define B64_UI_SETTINGS_DROP 7u
+/* The settings record's byte of the RESOLUTION option (a record written
+ * before it holds 0 there: 320x240). */
+#define B64_UI_SETTINGS_RESOLUTION 8u
+/* The settings record's byte of SCREEN EDGE Y: 0x80 | edge_y. A record
+ * written before it holds 0 there: its one SCREEN EDGE (byte 6) is both
+ * edge_x and edge_y. */
+#define B64_UI_SETTINGS_EDGE_Y 9u
+#define B64_UI_SETTINGS_EDGE_Y_SET 0x80u
 typedef struct {
  uint8_t state;                 /* B64_SAVE_EMPTY, _OK, _CORRUPT */
  uint8_t other;                 /* an OK save of another cart (its cart id is not this cart's): not loadable */
@@ -107,6 +123,9 @@ typedef struct {
   * defaults and puts back what it took; leaving the options menu with
   * changed options the front puts them here and asks B64_UI_SETTINGS. */
  uint8_t settings[B64_SAVE_SETTINGS_BYTES];
+ /* The screen modes the platform offers (sys_display_modes): 3 with an
+  * Expansion Pak on the cart (the RESOLUTION row), else 1. */
+ uint8_t pak;
  /* Local multiplayer. pads: the connected controllers (bit k: port k);
   * match: the game behind the menu is a match (no saving or loading);
   * mp: edited and checked by the front, which names its level (mp_level)

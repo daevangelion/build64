@@ -1,0 +1,310 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle exporters for JFShadowWarrior befcdd01afe5151cac2f1dabf0a7256c42537284:
+front-end pictures (SpecSwUi, docs/specs/sw-ui.md). Adds the job command `uipic`
+(src/oracle_ui.c, included by src/oracle.c after oracle_view.c): the logo, title,
+menu, level-loading, end-of-level and in-game menu screens drawn by the game's own
+front-end functions at a chosen frame size, written as the 8-bit frame buffer and
+the palette. game.c: a hook in the end-of-level screen's loop (unset outside
+`uipic bonus`) that drives its clock and ends it after one frame. Applied in the
+vault by test/oracle/sw/build.sh (patch -p1) after 0001-0059. The added file is
+build64's own work under GPL-2.0-only; the context lines are jfsw's (GPL-2.0, see
+its GPL.TXT).
+
+--- a/src/oracle.c
++++ b/src/oracle.c
+@@ -1743,6 +1743,7 @@
+ #include "oracle_static.c"
+ #include "sounds.h"
+ #include "oracle_net.c"
++#include "oracle_ui.c"
+ 
+ // A failed game assertion or fatal error ends the process with exit() from
+ // inside the game; leave a marker so the driver does not take the job as done.
+@@ -1917,6 +1918,8 @@
+             ;
+         else if (OracleAudioCommand(cmd, s, gMapLoaded))
+             ;
++        else if (UiCommand(cmd, &s))
++            ;
+         else
+             OFAIL("job line %d: unknown command %s", lineno, cmd);
+     }
+--- /dev/null
++++ b/src/oracle_ui.c
+@@ -0,0 +1,246 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle exporters for JFShadowWarrior (not part of jfsw):
++// front-end pictures (SpecSwUi). Included by oracle.c after oracle_view.c
++// (it uses that file's OvSetMode and OvClear). Applied in the vault by
++// build64's test/oracle/sw/build.sh.
++//
++// uipic <name> <w> <h> <screen> [<args>]
++//   One of the game's own front-end screens, drawn at w x h by the game's own
++//   drawing functions, written as <name>.pix (w*h bytes, the 8-bit frame
++//   buffer), <name>.rgb (256 x RGB, the palette shown) and <name>.ui (text:
++//   the screen, its arguments, the frame size and the clock).
++//   Screens:
++//     logo                    the program-start logo screen, with the palette
++//                             the game loads for it (3DREALMS.PAL)
++//     title                   the title picture as the game's title-screen
++//                             function draws it (shade lookup bypassed)
++//     menu <group> <cursor>   the menu level's background (the title picture
++//                             at shade 20) with menu <group> open, the cursor
++//                             on item <cursor>; group: main episode skill
++//                             options sound screen load save. The menu level
++//                             disables what it disables (save, for one)
++//     loading <level>         the level-loading screen of level-table slot <level>
++//     bonus                   after `map` and `run`: the first frame of the
++//                             game's own end-of-level screen for the map
++//                             played (its clock is driven by the oracle; the
++//                             screen ends after that frame). Last command of a
++//                             job: the screen resets the game clock
++//     pause <group> <cursor>  after `map`: the game's full frame (3D view and
++//                             2D layer) with menu <group> up over the game
++//     message <text>          after `map`: the game's full frame after the
++//                             game's own message call for the local player
++//                             (`_` in <text> stands for a space)
++//   The yin-yang cursor is an animated tile: every picture is drawn with
++//   totalclock 0 (the screens that set the clock themselves excepted).
++
++#include "menus.h"
++
++extern MenuGroup maingroup, episodegroup, skillgroup, optiongroup, soundgroup, screengroup;
++extern MenuGroup SaveGameGroup, LoadGameGroup;
++extern MenuGroup *menuarray[], *currentmenu;
++extern short menuarrayptr;
++extern BOOL InMenuLevel, UsingMenus;
++extern BOOL (*cust_callback)(UserCall call, MenuItem_p item);
++extern short Level;
++extern char UserMapName[80];
++VOID DrawMenuLevelScreen(VOID);
++VOID LoadingLevelScreen(char *level_name);
++VOID BonusScreen(PLAYERp pp);
++VOID drawscreen(PLAYERp pp);
++VOID PutStringInfo(PLAYERp pp, const char *string);
++extern int (*OracleBonusFrame)(void);  // game.c (this patch)
++
++static const char *gUiName;
++
++static void UiWrite(const char *name, const char *screen, const char *args)
++{
++    int y, i;
++    FILE *f = OpenOut(name, ".pix", "wb");
++    for (y = 0; y < ydim; y++) fwrite((const uint8_t *)frameplace + ylookup[y], 1, xdim, f);
++    fclose(f);
++    f = OpenOut(name, ".rgb", "wb");
++    for (i = 0; i < 256; i++) { W8(f, curpalette[i].r); W8(f, curpalette[i].g); W8(f, curpalette[i].b); }
++    fclose(f);
++    f = OpenOut(name, ".ui", "w");
++    fprintf(f, "screen %s\nargs %s\nwidth %d\nheight %d\ntotalclock %d\n", screen, args, xdim, ydim, totalclock);
++    if (currentmenu && (!strcmp(screen, "menu") || !strcmp(screen, "pause")))
++    {
++        MenuItem *it;
++        int k = 0;
++        fprintf(f, "menu_depth %d\ncursor %d\n", menuarrayptr, currentmenu->cursor);
++        if (currentmenu->items)
++            for (it = currentmenu->items; it->type != mt_none; it++, k++)
++                fprintf(f, "item %d type %d disabled %d x %d y %d text %s\n", k, it->type,
++                    (it->flags & mf_disabled) != 0, it->x, it->y, it->text ? it->text : "-");
++    }
++    fclose(f);
++}
++
++static MenuGroup *UiGroup(const char *g)
++{
++    if (!strcmp(g, "main")) return &maingroup;
++    if (!strcmp(g, "episode")) return &episodegroup;
++    if (!strcmp(g, "skill")) return &skillgroup;
++    if (!strcmp(g, "options")) return &optiongroup;
++    if (!strcmp(g, "sound")) return &soundgroup;
++    if (!strcmp(g, "screen")) return &screengroup;
++    if (!strcmp(g, "load")) return &LoadGameGroup;
++    if (!strcmp(g, "save")) return &SaveGameGroup;
++    OFAIL("uipic: unknown menu group %s", g);
++    return NULL;
++}
++
++// The menu stack as the game builds it when the player walks from the main
++// menu to <group>; the items' enable checks run as on entering a menu.
++static void UiOpenMenu(MenuGroup *g, int cursor)
++{
++    MenuItem *it;
++    int n = 0;
++    cust_callback = NULL;
++    menuarrayptr = 0;
++    menuarray[0] = currentmenu = &maingroup;
++    if (g == &skillgroup)
++    {
++        menuarray[++menuarrayptr] = &episodegroup;
++        currentmenu = &episodegroup;
++    }
++    else if (g == &soundgroup || g == &screengroup)
++    {
++        menuarray[++menuarrayptr] = &optiongroup;
++        currentmenu = &optiongroup;
++    }
++    if (g != &maingroup) menuarray[++menuarrayptr] = currentmenu = g;
++    if (g->items)
++    {
++        for (it = g->items; it->type != mt_none; it++, n++)
++        {
++            it->flags &= ~mf_selected;
++            if (it->preprocess) it->preprocess(it);
++        }
++        if (cursor < 0 || cursor >= n) OFAIL("uipic: cursor %d outside 0..%d", cursor, n - 1);
++    }
++    g->cursor = (short)cursor;
++    UsingMenus = TRUE;
++}
++
++static int UiBonusFrame(void)
++{
++    UiWrite(gUiName, "bonus", "-");
++    return 1;
++}
++
++// 1 when `cmd` is a front-end picture command (handled), 0 otherwise.
++static int UiCommand(const char *cmd, char **s)
++{
++    const char *nm, *screen;
++    char args[64];
++    int w, h, savedclock = totalclock;
++    if (strcmp(cmd, "uipic")) return 0;
++    nm = NeedStr(s, cmd);
++    w = NeedInt(s, cmd);
++    h = NeedInt(s, cmd);
++    screen = NeedStr(s, cmd);
++    args[0] = '-';
++    args[1] = 0;
++    OvSetMode(w, h);
++    OvClear();
++    flushperms();
++    totalclock = 0;
++    if (!strcmp(screen, "logo"))
++    {
++        unsigned char pal[768];
++        int fin = kopen4load("3drealms.pal", 0);
++        if (fin == -1) OFAIL("uipic logo: no 3drealms.pal");
++        kread(fin, pal, sizeof(pal));
++        kclose(fin);
++        setbrightness(gs.Brightness, pal, 2);
++        clearallviews(0);
++        rotatesprite(0, 0, RS_SCALE, 0, 2325, 0, 0, ROTATE_SPRITE_CORNER | ROTATE_SPRITE_SCREEN_CLIP | ROTATE_SPRITE_NON_MASK,
++            0, 0, xdim - 1, ydim - 1);
++        UiWrite(nm, screen, args);
++        setbrightness(gs.Brightness, &palette_data[0][0], 2);
++    }
++    else if (!strcmp(screen, "title"))
++    {
++        unsigned char ident[256], *bak = palookup[0];
++        int i;
++        for (i = 0; i < 256; i++) ident[i] = (unsigned char)i;
++        palookup[0] = ident;
++        clearallviews(0);
++        rotatesprite(0, 0, RS_SCALE, 0, 2324, 0, 0, ROTATE_SPRITE_CORNER | ROTATE_SPRITE_SCREEN_CLIP | ROTATE_SPRITE_NON_MASK,
++            0, 0, xdim - 1, ydim - 1);
++        palookup[0] = bak;
++        UiWrite(nm, screen, args);
++    }
++    else if (!strcmp(screen, "menu"))
++    {
++        const char *g = NeedStr(s, cmd);
++        int cur = NeedInt(s, cmd);
++        BOOL inlevel = InMenuLevel;
++        snprintf(args, sizeof(args), "%s %d", g, cur);
++        InMenuLevel = TRUE;
++        UiOpenMenu(UiGroup(g), cur);
++        DrawMenuLevelScreen();
++        MNU_DrawMenu();
++        UiWrite(nm, screen, args);
++        InMenuLevel = inlevel;
++        UsingMenus = FALSE;
++    }
++    else if (!strcmp(screen, "loading"))
++    {
++        short lv = Level;
++        char um[80];
++        int n = NeedInt(s, cmd);
++        snprintf(args, sizeof(args), "%d", n);
++        memcpy(um, UserMapName, sizeof(um));
++        UserMapName[0] = 0;
++        Level = (short)n;
++        LoadingLevelScreen("");
++        UiWrite(nm, screen, args);
++        Level = lv;
++        memcpy(UserMapName, um, sizeof(um));
++    }
++    else if (!strcmp(screen, "bonus"))
++    {
++        NeedMap(cmd);
++        gUiName = nm;
++        OracleBonusFrame = UiBonusFrame;
++        BonusScreen(Player + myconnectindex);
++        OracleBonusFrame = NULL;
++        savedclock = totalclock;  // the screen set the clock; keep what it left
++    }
++    else if (!strcmp(screen, "pause"))
++    {
++        const char *g = NeedStr(s, cmd);
++        int cur = NeedInt(s, cmd);
++        NeedMap(cmd);
++        snprintf(args, sizeof(args), "%s %d", g, cur);
++        totalclock = savedclock;
++        InMenuLevel = FALSE;
++        UiOpenMenu(UiGroup(g), cur);
++        smoothratio = 65536;
++        drawscreen(Player + myconnectindex);
++        UiWrite(nm, screen, args);
++        UsingMenus = FALSE;
++    }
++    else if (!strcmp(screen, "message"))
++    {
++        char text[64];
++        int i;
++        NeedMap(cmd);
++        snprintf(text, sizeof(text), "%s", NeedStr(s, cmd));
++        for (i = 0; text[i]; i++)
++            if (text[i] == '_') text[i] = ' ';
++        snprintf(args, sizeof(args), "%s", text);
++        totalclock = savedclock;
++        gs.Messages = TRUE;
++        PutStringInfo(Player + myconnectindex, text);
++        smoothratio = 65536;
++        drawscreen(Player + myconnectindex);
++        UiWrite(nm, screen, args);
++    }
++    else
++        OFAIL("uipic: unknown screen %s", screen);
++    totalclock = savedclock;
++    return 1;
++}
+--- a/src/game.c
++++ b/src/game.c
+@@ -2426,6 +2426,8 @@
+     return(0);
+     }
+ 
++int (*OracleBonusFrame)(void);  // build64 oracle (patch 0060): called after each frame; 1 ends the screen
++
+ VOID
+ BonusScreen(PLAYERp pp)
+     {
+@@ -2570,6 +2572,8 @@
+         handleevents();
+         flushpackets();
+ 
++        if (OracleBonusFrame) totalclock = ototalclock + synctics;  // build64 oracle: the clock is driven
++
+         // taken from top of faketimerhandler
+         if (totalclock < ototalclock + synctics)
+             {
+@@ -2656,6 +2660,8 @@
+         nextpage();
+         ScreenCaptureKeys();
+ 
++        if (OracleBonusFrame && OracleBonusFrame()) break;
++
+         if (State == State->NextState)
+             BonusDone = TRUE;
+         }

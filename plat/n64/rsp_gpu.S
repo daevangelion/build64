@@ -17,11 +17,19 @@
  *   word 1: nearest depth N (Q4)
  *   n x 20 bytes: b64_gpu_vertex_t (side, up, depth, s, t, r, g, b, a)
  *   padding to 8 bytes
+ * or, with n 0, RDP commands sent as they are (a material's loads and
+ * colours, texture rectangles: plat/n64/gpu.c raw_open):
+ *   word 0: 0 in bits 0-7, the commands' 64-bit words w in bits 16-23
+ *   word 1: unused
+ *   w x 8 bytes: the commands
  *
  * Per vertex, as plat/n64/gpu.c's single-precision path computed them on
  * the CPU (screen position in quarter pixels, depth bands of b64/gpu.h):
  *   x = 640 + 640 side / depth, y = horizon - 614.4 up / depth, floored,
  *       held within +-32767
+ *       (architecture D27, the Expansion Pak's screens: x doubled on a
+ *       640-wide screen, the y scale 1024 (614.4 x 5/3) on the 400-row
+ *       one: bits 16 and 17 of the batch's horizon word)
  *   z = A - B / depth (the polygon's band; B x 128/127 for a decal), 0..32767
  *   w = 65536 depth / N (at least 65536), 1/w = 65536 N / depth
  * 1/depth: depth is normalised per lane to [2^29, 2^30) (a shift found on
@@ -69,8 +77,8 @@
 
     RSPQ_BeginOverlayHeader
         RSPQ_DefineCommand GPUCmd_Init,  4    # 0: RDRAM address of the progress word
-        RSPQ_DefineCommand GPUCmd_Polys, 16   # 1: batch, bytes, progress value, horizon
-        RSPQ_DefineCommand GPUCmd_Check, 16   # 2: batch, bytes, result address, horizon (vertices out, no triangles)
+        RSPQ_DefineCommand GPUCmd_Polys, 16   # 1: batch, bytes, progress value, horizon | sx << 16 | sy << 17
+        RSPQ_DefineCommand GPUCmd_Check, 16   # 2: batch, bytes, result address, horizon | sx << 16 | sy << 17 (vertices out, no triangles)
 #ifdef B64_RSP_CLOCK
         /* measurement builds only (B64_BAKE_LOG=1): the RDP clock cycles of
          * every Polys and Check command so far to RDRAM (8 bytes: the
@@ -86,13 +94,20 @@ CLKSUM:
     RSPQ_EndSavedState
 
     .align 4
-    /* e0 x's -640/128, e1 x's 640, e2 z's 4, e3 1/w's -32, e4 -2^14
-     * (-2^30 and w's scale), e5 2^14 (+2^30, and half of z's A), e6 1, e7 8 */
+    /* e0 x's -640/128, e1 x's 640 (both per batch: XSCALE), e2 z's 4, e3
+     * 1/w's -32, e4 -2^14 (-2^30 and w's scale), e5 2^14 (+2^30, and half
+     * of z's A), e6 1, e7 8 */
 KC0:    .half -5, 640, 4, -32, -16384, 16384, 1, 8
-    /* e0:e1 614.4 / 128 as 4:52429 (16.16), e2 -32767, e3 horizon (per
-     * batch), e4 the band's A - 2^14 (per polygon: A reaches 32784) */
+    /* e0:e1 614.4 / 128 as 4:52429 (16.16; per batch: YSCALE), e2 -32767,
+     * e3 horizon (per batch), e4 the band's A - 2^14 (per polygon: A
+     * reaches 32784) */
 KC1:    .half 4, 52429, -32767, 0, 0, 0, 0, 0
+    /* project8 loads KC0, KC1 and ONES as one 48-byte block (a1 + 0, 16,
+     * 32): ONES stays right after KC1 */
 ONES:   .half 1, 1, 1, 1, 1, 1, 1, 1
+    /* KC0 e0:e1 by sx, KC1 e0:e1 by sy (1024 / 128 = 8:0) */
+XSCALE: .half -5, 640, -10, 1280
+YSCALE: .half 4, 52429, 8, 0
 BAND_A: .word 4681, 18139, 32784
     /* 16 B and 16 B 128/127 of each band (b64/gpu.h, plat/n64/gpu.c) */
 BAND_B: .word 599184, 603902, 14380464, 14493696, 134348800, 135406665
@@ -156,6 +171,14 @@ polys:
 #endif
     move s7, a2
     sh a3, %lo(KC1) + 6          # horizon
+    srl t0, a3, 14               # sx at bit 2, sy at bit 3
+    andi t1, t0, 4
+    lw t1, %lo(XSCALE)(t1)
+    sw t1, %lo(KC0) + 0          # x scale, x centre
+    andi t1, t0, 8
+    srl t1, 1
+    lw t1, %lo(YSCALE)(t1)
+    sw t1, %lo(KC1) + 0          # y scale
     move s2, a1
     lui t0, 0xFF
     ori t0, 0xFFFF
@@ -180,6 +203,7 @@ poly_loop:
     lw t0, 0(s1)
     lw s5, 4(s1)
     andi s8, t0, 0xFF
+    beqz s8, poly_raw
     # flat (bit 9, 0x200): the triangle command without its texture bit
     # (0x200 in RDPQ_CMD_TRI's form): under the flat combiner a textured
     # triangle samples whatever TMEM holds
@@ -396,6 +420,57 @@ poly_next:
 #endif
     j RSPQ_Loop
     nop
+    .endfunc
+
+    /* A raw record (n 0): its commands to the RDP; none in check mode. */
+poly_raw:
+    srl s3, t0, 13
+    andi s3, 0x7F8               # w x 8 bytes
+    addiu s4, s1, 8
+    addu s3, s4
+    bnez k1, poly_next
+    move s1, s3                  # the next record
+    jal rdp_send
+    nop
+    j poly_next
+    nop
+
+    /* rdp_send: DMEM s4 .. s3 appended to the RDP's dynamic buffer, which
+     * then runs it; a full buffer switches to the other one first (the
+     * rdpq overlay's send, studied in the SDK's rsp_rdpq.inc RDPQ_Send:
+     * the same buffers, sentinel and continuations). Clobbers t0-t5, t7,
+     * a0-a2, s0. */
+    .func rdp_send
+rdp_send:
+    move ra2, ra
+    subu t7, s3, s4
+    lw s0, %lo(RDPQ_CURRENT)
+    sll s0, 8
+    srl s0, 8
+    lw a2, %lo(RDPQ_SENTINEL)
+    subu a2, t7
+    bge a2, s0, 2f
+    li t5, RSPQCmd_RdpAppendBuffer
+    # no room: wait until the RDP holds at most one pending buffer (and no
+    # SYNC_FULL runs), then the other dynamic buffer
+    lbu t3, %lo(RDPQ_SYNCFULL_ONGOING)
+    ori t3, DP_STATUS_END_VALID
+1:  mfc0 t0, COP0_DP_STATUS
+    and t0, t3
+    bnez t0, 1b
+    nop
+    lw s0, %lo(RDPQ_DYNAMIC_BUFFERS) + 4
+    lw t1, %lo(RDPQ_DYNAMIC_BUFFERS) + 0
+    sw s0, %lo(RDPQ_DYNAMIC_BUFFERS) + 0
+    sw t1, %lo(RDPQ_DYNAMIC_BUFFERS) + 4
+    add a2, s0, RDPQ_DYNAMIC_BUFFER_SIZE
+    move a1, s0
+    li t5, RSPQCmd_RdpSetBuffer
+2:  addiu t0, t7, -1
+    jal DMAOut
+    addu a0, s0, t7
+    jr t5
+    move ra, ra2
     .endfunc
 
     /* Every triangle of a polygon the renderer clipped lies on the

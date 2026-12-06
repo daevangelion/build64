@@ -1,0 +1,863 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+build64 behaviour-oracle online-play probes for JFShadowWarrior
+befcdd01afe5151cac2f1dabf0a7256c42537284 (on top of patches 0001-0040).
+Adds src/oracle_net.c (included by src/oracle.c): job commands `botinput`,
+`netpredict`, `nettrace`/`endnettrace` and `netso` (test/oracle/sw/USAGE.txt),
+two hooks in domovethings (src/player.c) around each player's own move, and
+one in PlaySound (src/sounds.c) past its prediction test. Without those
+commands the oracle behaves exactly as before (every fixture is unchanged).
+Used by test/oracle/sw/net.py for docs/specs/sw-net.md.
+Regenerate with
+  MKPATCH_FILES="src/oracle.c src/oracle_net.c src/player.c src/sounds.c" \
+    test/oracle/sw/mkpatch.sh <edited tree> 0050-sw-oracle-net.patch
+Applied in the vault by test/oracle/sw/build.sh (patch -p1). The added file
+is build64's own work under GPL-2.0-only; the context lines are jfsw's
+(GPL-2.0, see its GPL.TXT).
+
+--- a/src/oracle.c
++++ b/src/oracle.c
+@@ -814,13 +814,20 @@
+ 
+ static void StaticAfterTick(void);  // oracle_static.c (patch 0030)
+ 
++// online-play probes (oracle_net.c, patch 0050)
++static void NetBeforeTick(void);
++static void NetAfterTick(void);
++static int NetBotPacket(int p, SW_PACKET *pk);
++static void NetClose(void);
++
+ static void DoTick(void)
+ {
+     int p;
+     for (p = 0; p < numplayers; p++)
+     {
+         PLAYER *pp = &Player[p];
+-        SW_PACKET pk = MakePacket(p);
++        SW_PACKET pk;
++        if (!NetBotPacket(p, &pk)) pk = MakePacket(p);
+         pp->inputfifo[pp->movefifoend & (MOVEFIFOSIZ - 1)] = pk;
+         pp->movefifoend++;
+         gApplied[p] = pk;
+@@ -830,6 +837,7 @@
+     OracleAudioBeforeTick(gTick);
+     {
+         int const before = movefifoplc;
++        NetBeforeTick();
+         domovethings();
+         if (movefifoplc != before + 1) OFAIL("tick %d: the game did not consume its input", gTick);
+     }
+@@ -858,6 +866,7 @@
+         if (n > gUserPeak) gUserPeak = n;
+     }
+     SaveAfterTick();
++    NetAfterTick();
+ }
+ 
+ // The game's allocations (AllocMem, CallocMem, ReAllocMem, FreeMem): bytes
+@@ -1732,6 +1741,8 @@
+ 
+ #include "oracle_view.c"
+ #include "oracle_static.c"
++#include "sounds.h"
++#include "oracle_net.c"
+ 
+ // A failed game assertion or fatal error ends the process with exit() from
+ // inside the game; leave a marker so the driver does not take the job as done.
+@@ -1896,7 +1907,9 @@
+             DoShadeRow(nm, color, shades, n);
+         }
+         else
+-        if (ViewCommand(cmd, &s))
++        if (NetCommand(cmd, &s))
++            ;
++        else if (ViewCommand(cmd, &s))
+             ;
+         else if (StaticCommand(cmd, &s))
+             ;
+@@ -1909,6 +1922,7 @@
+     }
+     fclose(f);
+     TraceClose();
++    NetClose();
+     RecClose();
+     OracleAudioClose();
+     fflush(NULL);
+--- /dev/null
++++ b/src/oracle_net.c
+@@ -0,0 +1,729 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// build64 behaviour-oracle online-play probes for JFShadowWarrior (patch 0050;
++// not part of jfsw). Included by oracle.c. Used by test/oracle/sw/net.py for
++// docs/specs/sw-net.md. Without the commands below the oracle behaves exactly
++// as before. Job commands (test/oracle/sw/USAGE.txt):
++//   botinput <mask> [<skill>]  players whose bit is set take each tick's packet
++//                              from the game's own computer-player code, as its
++//                              local bot mode does (the slot is filled in place
++//                              and keeps its old contents on the ticks that code
++//                              skips); <skill>: the game skill those calls see
++//                              (default: the match's, -1 with no monsters)
++//   netpredict 0|1             before nettrace: run the game's movement-only
++//                              prediction for every player twice a tick (from
++//                              the state before the tick and from the state
++//                              just before the player's own move) and check
++//                              that it leaves the game state unchanged
++//   nettrace <name> / endnettrace
++//                              <name>.net: per tick what online play would
++//                              send (net.py); <name>.netfields: the player
++//                              record's members (name, offset, size)
++//   netso <p> <n>              after map: put player p on sector object n (its
++//                              middle point, on the floor of its middle sector)
++
++#include <stddef.h>
++
++typedef struct { const char *name; int off, size; } NFIELD;
++static const NFIELD gNetFields[] = {
++    { "posx", offsetof(PLAYER, posx), sizeof(((PLAYER *)0)->posx) },
++    { "posy", offsetof(PLAYER, posy), sizeof(((PLAYER *)0)->posy) },
++    { "posz", offsetof(PLAYER, posz), sizeof(((PLAYER *)0)->posz) },
++    { "oposx", offsetof(PLAYER, oposx), sizeof(((PLAYER *)0)->oposx) },
++    { "oposy", offsetof(PLAYER, oposy), sizeof(((PLAYER *)0)->oposy) },
++    { "oposz", offsetof(PLAYER, oposz), sizeof(((PLAYER *)0)->oposz) },
++    { "oang", offsetof(PLAYER, oang), sizeof(((PLAYER *)0)->oang) },
++    { "ohoriz", offsetof(PLAYER, ohoriz), sizeof(((PLAYER *)0)->ohoriz) },
++    { "lv_sectnum", offsetof(PLAYER, lv_sectnum), sizeof(((PLAYER *)0)->lv_sectnum) },
++    { "lv_x", offsetof(PLAYER, lv_x), sizeof(((PLAYER *)0)->lv_x) },
++    { "lv_y", offsetof(PLAYER, lv_y), sizeof(((PLAYER *)0)->lv_y) },
++    { "lv_z", offsetof(PLAYER, lv_z), sizeof(((PLAYER *)0)->lv_z) },
++    { "remote_sprite", offsetof(PLAYER, remote_sprite), sizeof(((PLAYER *)0)->remote_sprite) },
++    { "remote", offsetof(PLAYER, remote), sizeof(((PLAYER *)0)->remote) },
++    { "sop_remote", offsetof(PLAYER, sop_remote), sizeof(((PLAYER *)0)->sop_remote) },
++    { "sop", offsetof(PLAYER, sop), sizeof(((PLAYER *)0)->sop) },
++    { "jump_count", offsetof(PLAYER, jump_count), sizeof(((PLAYER *)0)->jump_count) },
++    { "jump_speed", offsetof(PLAYER, jump_speed), sizeof(((PLAYER *)0)->jump_speed) },
++    { "down_speed", offsetof(PLAYER, down_speed), sizeof(((PLAYER *)0)->down_speed) },
++    { "up_speed", offsetof(PLAYER, up_speed), sizeof(((PLAYER *)0)->up_speed) },
++    { "z_speed", offsetof(PLAYER, z_speed), sizeof(((PLAYER *)0)->z_speed) },
++    { "oz_speed", offsetof(PLAYER, oz_speed), sizeof(((PLAYER *)0)->oz_speed) },
++    { "climb_ndx", offsetof(PLAYER, climb_ndx), sizeof(((PLAYER *)0)->climb_ndx) },
++    { "hiz", offsetof(PLAYER, hiz), sizeof(((PLAYER *)0)->hiz) },
++    { "loz", offsetof(PLAYER, loz), sizeof(((PLAYER *)0)->loz) },
++    { "ceiling_dist", offsetof(PLAYER, ceiling_dist), sizeof(((PLAYER *)0)->ceiling_dist) },
++    { "floor_dist", offsetof(PLAYER, floor_dist), sizeof(((PLAYER *)0)->floor_dist) },
++    { "hi_sectp", offsetof(PLAYER, hi_sectp), sizeof(((PLAYER *)0)->hi_sectp) },
++    { "lo_sectp", offsetof(PLAYER, lo_sectp), sizeof(((PLAYER *)0)->lo_sectp) },
++    { "hi_sp", offsetof(PLAYER, hi_sp), sizeof(((PLAYER *)0)->hi_sp) },
++    { "lo_sp", offsetof(PLAYER, lo_sp), sizeof(((PLAYER *)0)->lo_sp) },
++    { "last_camera_sp", offsetof(PLAYER, last_camera_sp), sizeof(((PLAYER *)0)->last_camera_sp) },
++    { "camera_dist", offsetof(PLAYER, camera_dist), sizeof(((PLAYER *)0)->camera_dist) },
++    { "circle_camera_dist", offsetof(PLAYER, circle_camera_dist), sizeof(((PLAYER *)0)->circle_camera_dist) },
++    { "six", offsetof(PLAYER, six), sizeof(((PLAYER *)0)->six) },
++    { "siy", offsetof(PLAYER, siy), sizeof(((PLAYER *)0)->siy) },
++    { "siz", offsetof(PLAYER, siz), sizeof(((PLAYER *)0)->siz) },
++    { "siang", offsetof(PLAYER, siang), sizeof(((PLAYER *)0)->siang) },
++    { "xvect", offsetof(PLAYER, xvect), sizeof(((PLAYER *)0)->xvect) },
++    { "yvect", offsetof(PLAYER, yvect), sizeof(((PLAYER *)0)->yvect) },
++    { "oxvect", offsetof(PLAYER, oxvect), sizeof(((PLAYER *)0)->oxvect) },
++    { "oyvect", offsetof(PLAYER, oyvect), sizeof(((PLAYER *)0)->oyvect) },
++    { "friction", offsetof(PLAYER, friction), sizeof(((PLAYER *)0)->friction) },
++    { "slide_xvect", offsetof(PLAYER, slide_xvect), sizeof(((PLAYER *)0)->slide_xvect) },
++    { "slide_yvect", offsetof(PLAYER, slide_yvect), sizeof(((PLAYER *)0)->slide_yvect) },
++    { "slide_ang", offsetof(PLAYER, slide_ang), sizeof(((PLAYER *)0)->slide_ang) },
++    { "slide_dec", offsetof(PLAYER, slide_dec), sizeof(((PLAYER *)0)->slide_dec) },
++    { "drive_angvel", offsetof(PLAYER, drive_angvel), sizeof(((PLAYER *)0)->drive_angvel) },
++    { "drive_oangvel", offsetof(PLAYER, drive_oangvel), sizeof(((PLAYER *)0)->drive_oangvel) },
++    { "scr_x", offsetof(PLAYER, scr_x), sizeof(((PLAYER *)0)->scr_x) },
++    { "scr_y", offsetof(PLAYER, scr_y), sizeof(((PLAYER *)0)->scr_y) },
++    { "oscr_x", offsetof(PLAYER, oscr_x), sizeof(((PLAYER *)0)->oscr_x) },
++    { "oscr_y", offsetof(PLAYER, oscr_y), sizeof(((PLAYER *)0)->oscr_y) },
++    { "scr_xvect", offsetof(PLAYER, scr_xvect), sizeof(((PLAYER *)0)->scr_xvect) },
++    { "scr_yvect", offsetof(PLAYER, scr_yvect), sizeof(((PLAYER *)0)->scr_yvect) },
++    { "scr_ang", offsetof(PLAYER, scr_ang), sizeof(((PLAYER *)0)->scr_ang) },
++    { "oscr_ang", offsetof(PLAYER, oscr_ang), sizeof(((PLAYER *)0)->oscr_ang) },
++    { "scr_sectnum", offsetof(PLAYER, scr_sectnum), sizeof(((PLAYER *)0)->scr_sectnum) },
++    { "view_outside_dang", offsetof(PLAYER, view_outside_dang), sizeof(((PLAYER *)0)->view_outside_dang) },
++    { "circle_camera_ang", offsetof(PLAYER, circle_camera_ang), sizeof(((PLAYER *)0)->circle_camera_ang) },
++    { "camera_check_time_delay", offsetof(PLAYER, camera_check_time_delay), sizeof(((PLAYER *)0)->camera_check_time_delay) },
++    { "pang", offsetof(PLAYER, pang), sizeof(((PLAYER *)0)->pang) },
++    { "cursectnum", offsetof(PLAYER, cursectnum), sizeof(((PLAYER *)0)->cursectnum) },
++    { "lastcursectnum", offsetof(PLAYER, lastcursectnum), sizeof(((PLAYER *)0)->lastcursectnum) },
++    { "turn180_target", offsetof(PLAYER, turn180_target), sizeof(((PLAYER *)0)->turn180_target) },
++    { "horizbase", offsetof(PLAYER, horizbase), sizeof(((PLAYER *)0)->horizbase) },
++    { "horiz", offsetof(PLAYER, horiz), sizeof(((PLAYER *)0)->horiz) },
++    { "horizoff", offsetof(PLAYER, horizoff), sizeof(((PLAYER *)0)->horizoff) },
++    { "hvel", offsetof(PLAYER, hvel), sizeof(((PLAYER *)0)->hvel) },
++    { "tilt", offsetof(PLAYER, tilt), sizeof(((PLAYER *)0)->tilt) },
++    { "tilt_dest", offsetof(PLAYER, tilt_dest), sizeof(((PLAYER *)0)->tilt_dest) },
++    { "recoil_amt", offsetof(PLAYER, recoil_amt), sizeof(((PLAYER *)0)->recoil_amt) },
++    { "recoil_speed", offsetof(PLAYER, recoil_speed), sizeof(((PLAYER *)0)->recoil_speed) },
++    { "recoil_ndx", offsetof(PLAYER, recoil_ndx), sizeof(((PLAYER *)0)->recoil_ndx) },
++    { "recoil_horizoff", offsetof(PLAYER, recoil_horizoff), sizeof(((PLAYER *)0)->recoil_horizoff) },
++    { "oldposx", offsetof(PLAYER, oldposx), sizeof(((PLAYER *)0)->oldposx) },
++    { "oldposy", offsetof(PLAYER, oldposy), sizeof(((PLAYER *)0)->oldposy) },
++    { "oldposz", offsetof(PLAYER, oldposz), sizeof(((PLAYER *)0)->oldposz) },
++    { "RevolveX", offsetof(PLAYER, RevolveX), sizeof(((PLAYER *)0)->RevolveX) },
++    { "RevolveY", offsetof(PLAYER, RevolveY), sizeof(((PLAYER *)0)->RevolveY) },
++    { "RevolveDeltaAng", offsetof(PLAYER, RevolveDeltaAng), sizeof(((PLAYER *)0)->RevolveDeltaAng) },
++    { "RevolveAng", offsetof(PLAYER, RevolveAng), sizeof(((PLAYER *)0)->RevolveAng) },
++    { "PlayerSprite", offsetof(PLAYER, PlayerSprite), sizeof(((PLAYER *)0)->PlayerSprite) },
++    { "PlayerUnderSprite", offsetof(PLAYER, PlayerUnderSprite), sizeof(((PLAYER *)0)->PlayerUnderSprite) },
++    { "SpriteP", offsetof(PLAYER, SpriteP), sizeof(((PLAYER *)0)->SpriteP) },
++    { "UnderSpriteP", offsetof(PLAYER, UnderSpriteP), sizeof(((PLAYER *)0)->UnderSpriteP) },
++    { "pnum", offsetof(PLAYER, pnum), sizeof(((PLAYER *)0)->pnum) },
++    { "LadderSector", offsetof(PLAYER, LadderSector), sizeof(((PLAYER *)0)->LadderSector) },
++    { "LadderAngle", offsetof(PLAYER, LadderAngle), sizeof(((PLAYER *)0)->LadderAngle) },
++    { "lx", offsetof(PLAYER, lx), sizeof(((PLAYER *)0)->lx) },
++    { "ly", offsetof(PLAYER, ly), sizeof(((PLAYER *)0)->ly) },
++    { "JumpDuration", offsetof(PLAYER, JumpDuration), sizeof(((PLAYER *)0)->JumpDuration) },
++    { "WadeDepth", offsetof(PLAYER, WadeDepth), sizeof(((PLAYER *)0)->WadeDepth) },
++    { "bob_amt", offsetof(PLAYER, bob_amt), sizeof(((PLAYER *)0)->bob_amt) },
++    { "bob_ndx", offsetof(PLAYER, bob_ndx), sizeof(((PLAYER *)0)->bob_ndx) },
++    { "bcnt", offsetof(PLAYER, bcnt), sizeof(((PLAYER *)0)->bcnt) },
++    { "bob_z", offsetof(PLAYER, bob_z), sizeof(((PLAYER *)0)->bob_z) },
++    { "input", offsetof(PLAYER, input), sizeof(((PLAYER *)0)->input) },
++    { "inputfifo", offsetof(PLAYER, inputfifo), sizeof(((PLAYER *)0)->inputfifo) },
++    { "movefifoend", offsetof(PLAYER, movefifoend), sizeof(((PLAYER *)0)->movefifoend) },
++    { "myminlag", offsetof(PLAYER, myminlag), sizeof(((PLAYER *)0)->myminlag) },
++    { "syncvalhead", offsetof(PLAYER, syncvalhead), sizeof(((PLAYER *)0)->syncvalhead) },
++    { "syncval", offsetof(PLAYER, syncval), sizeof(((PLAYER *)0)->syncval) },
++    { "playerreadyflag", offsetof(PLAYER, playerreadyflag), sizeof(((PLAYER *)0)->playerreadyflag) },
++    { "DoPlayerAction", offsetof(PLAYER, DoPlayerAction), sizeof(((PLAYER *)0)->DoPlayerAction) },
++    { "Flags", offsetof(PLAYER, Flags), sizeof(((PLAYER *)0)->Flags) },
++    { "Flags2", offsetof(PLAYER, Flags2), sizeof(((PLAYER *)0)->Flags2) },
++    { "KeyPressFlags", offsetof(PLAYER, KeyPressFlags), sizeof(((PLAYER *)0)->KeyPressFlags) },
++    { "sop_control", offsetof(PLAYER, sop_control), sizeof(((PLAYER *)0)->sop_control) },
++    { "sop_riding", offsetof(PLAYER, sop_riding), sizeof(((PLAYER *)0)->sop_riding) },
++    { "PanelSpriteList_Next", offsetof(PLAYER, PanelSpriteList.Next), sizeof(((PLAYER *)0)->PanelSpriteList.Next) },
++    { "PanelSpriteList_Prev", offsetof(PLAYER, PanelSpriteList.Prev), sizeof(((PLAYER *)0)->PanelSpriteList.Prev) },
++    { "HasKey", offsetof(PLAYER, HasKey), sizeof(((PLAYER *)0)->HasKey) },
++    { "SwordAng", offsetof(PLAYER, SwordAng), sizeof(((PLAYER *)0)->SwordAng) },
++    { "WpnGotOnceFlags", offsetof(PLAYER, WpnGotOnceFlags), sizeof(((PLAYER *)0)->WpnGotOnceFlags) },
++    { "WpnFlags", offsetof(PLAYER, WpnFlags), sizeof(((PLAYER *)0)->WpnFlags) },
++    { "WpnAmmo", offsetof(PLAYER, WpnAmmo), sizeof(((PLAYER *)0)->WpnAmmo) },
++    { "WpnNum", offsetof(PLAYER, WpnNum), sizeof(((PLAYER *)0)->WpnNum) },
++    { "CurWpn", offsetof(PLAYER, CurWpn), sizeof(((PLAYER *)0)->CurWpn) },
++    { "Wpn", offsetof(PLAYER, Wpn), sizeof(((PLAYER *)0)->Wpn) },
++    { "Chops", offsetof(PLAYER, Chops), sizeof(((PLAYER *)0)->Chops) },
++    { "WpnRocketType", offsetof(PLAYER, WpnRocketType), sizeof(((PLAYER *)0)->WpnRocketType) },
++    { "WpnRocketHeat", offsetof(PLAYER, WpnRocketHeat), sizeof(((PLAYER *)0)->WpnRocketHeat) },
++    { "WpnRocketNuke", offsetof(PLAYER, WpnRocketNuke), sizeof(((PLAYER *)0)->WpnRocketNuke) },
++    { "WpnFlameType", offsetof(PLAYER, WpnFlameType), sizeof(((PLAYER *)0)->WpnFlameType) },
++    { "WpnFirstType", offsetof(PLAYER, WpnFirstType), sizeof(((PLAYER *)0)->WpnFirstType) },
++    { "WeaponType", offsetof(PLAYER, WeaponType), sizeof(((PLAYER *)0)->WeaponType) },
++    { "FirePause", offsetof(PLAYER, FirePause), sizeof(((PLAYER *)0)->FirePause) },
++    { "InventoryNum", offsetof(PLAYER, InventoryNum), sizeof(((PLAYER *)0)->InventoryNum) },
++    { "InventoryBarTics", offsetof(PLAYER, InventoryBarTics), sizeof(((PLAYER *)0)->InventoryBarTics) },
++    { "InventorySprite", offsetof(PLAYER, InventorySprite), sizeof(((PLAYER *)0)->InventorySprite) },
++    { "InventorySelectionBox", offsetof(PLAYER, InventorySelectionBox), sizeof(((PLAYER *)0)->InventorySelectionBox) },
++    { "MiniBarHealthBox", offsetof(PLAYER, MiniBarHealthBox), sizeof(((PLAYER *)0)->MiniBarHealthBox) },
++    { "MiniBarAmmo", offsetof(PLAYER, MiniBarAmmo), sizeof(((PLAYER *)0)->MiniBarAmmo) },
++    { "MiniBarHealthBoxDigit", offsetof(PLAYER, MiniBarHealthBoxDigit), sizeof(((PLAYER *)0)->MiniBarHealthBoxDigit) },
++    { "MiniBarAmmoDigit", offsetof(PLAYER, MiniBarAmmoDigit), sizeof(((PLAYER *)0)->MiniBarAmmoDigit) },
++    { "InventoryTics", offsetof(PLAYER, InventoryTics), sizeof(((PLAYER *)0)->InventoryTics) },
++    { "InventoryPercent", offsetof(PLAYER, InventoryPercent), sizeof(((PLAYER *)0)->InventoryPercent) },
++    { "InventoryAmount", offsetof(PLAYER, InventoryAmount), sizeof(((PLAYER *)0)->InventoryAmount) },
++    { "InventoryActive", offsetof(PLAYER, InventoryActive), sizeof(((PLAYER *)0)->InventoryActive) },
++    { "DiveTics", offsetof(PLAYER, DiveTics), sizeof(((PLAYER *)0)->DiveTics) },
++    { "DiveDamageTics", offsetof(PLAYER, DiveDamageTics), sizeof(((PLAYER *)0)->DiveDamageTics) },
++    { "DeathType", offsetof(PLAYER, DeathType), sizeof(((PLAYER *)0)->DeathType) },
++    { "Kills", offsetof(PLAYER, Kills), sizeof(((PLAYER *)0)->Kills) },
++    { "Killer", offsetof(PLAYER, Killer), sizeof(((PLAYER *)0)->Killer) },
++    { "KilledPlayer", offsetof(PLAYER, KilledPlayer), sizeof(((PLAYER *)0)->KilledPlayer) },
++    { "SecretsFound", offsetof(PLAYER, SecretsFound), sizeof(((PLAYER *)0)->SecretsFound) },
++    { "Armor", offsetof(PLAYER, Armor), sizeof(((PLAYER *)0)->Armor) },
++    { "MaxHealth", offsetof(PLAYER, MaxHealth), sizeof(((PLAYER *)0)->MaxHealth) },
++    { "PlayerName", offsetof(PLAYER, PlayerName), sizeof(((PLAYER *)0)->PlayerName) },
++    { "UziShellLeftAlt", offsetof(PLAYER, UziShellLeftAlt), sizeof(((PLAYER *)0)->UziShellLeftAlt) },
++    { "UziShellRightAlt", offsetof(PLAYER, UziShellRightAlt), sizeof(((PLAYER *)0)->UziShellRightAlt) },
++    { "TeamColor", offsetof(PLAYER, TeamColor), sizeof(((PLAYER *)0)->TeamColor) },
++    { "FadeTics", offsetof(PLAYER, FadeTics), sizeof(((PLAYER *)0)->FadeTics) },
++    { "FadeAmt", offsetof(PLAYER, FadeAmt), sizeof(((PLAYER *)0)->FadeAmt) },
++    { "NightVision", offsetof(PLAYER, NightVision), sizeof(((PLAYER *)0)->NightVision) },
++    { "StartColor", offsetof(PLAYER, StartColor), sizeof(((PLAYER *)0)->StartColor) },
++    { "temp_pal", offsetof(PLAYER, temp_pal), sizeof(((PLAYER *)0)->temp_pal) },
++    { "IsAI", offsetof(PLAYER, IsAI), sizeof(((PLAYER *)0)->IsAI) },
++    { "fta", offsetof(PLAYER, fta), sizeof(((PLAYER *)0)->fta) },
++    { "ftq", offsetof(PLAYER, ftq), sizeof(((PLAYER *)0)->ftq) },
++    { "NumFootPrints", offsetof(PLAYER, NumFootPrints), sizeof(((PLAYER *)0)->NumFootPrints) },
++    { "PlayerTalking", offsetof(PLAYER, PlayerTalking), sizeof(((PLAYER *)0)->PlayerTalking) },
++    { "TalkVocnum", offsetof(PLAYER, TalkVocnum), sizeof(((PLAYER *)0)->TalkVocnum) },
++    { "TalkVocHandle", offsetof(PLAYER, TalkVocHandle), sizeof(((PLAYER *)0)->TalkVocHandle) },
++    { "WpnUziType", offsetof(PLAYER, WpnUziType), sizeof(((PLAYER *)0)->WpnUziType) },
++    { "WpnShotgunType", offsetof(PLAYER, WpnShotgunType), sizeof(((PLAYER *)0)->WpnShotgunType) },
++    { "WpnShotgunAuto", offsetof(PLAYER, WpnShotgunAuto), sizeof(((PLAYER *)0)->WpnShotgunAuto) },
++    { "WpnShotgunLastShell", offsetof(PLAYER, WpnShotgunLastShell), sizeof(((PLAYER *)0)->WpnShotgunLastShell) },
++    { "WpnRailType", offsetof(PLAYER, WpnRailType), sizeof(((PLAYER *)0)->WpnRailType) },
++    { "Bloody", offsetof(PLAYER, Bloody), sizeof(((PLAYER *)0)->Bloody) },
++    { "nukevochandle", offsetof(PLAYER, nukevochandle), sizeof(((PLAYER *)0)->nukevochandle) },
++    { "InitingNuke", offsetof(PLAYER, InitingNuke), sizeof(((PLAYER *)0)->InitingNuke) },
++    { "TestNukeInit", offsetof(PLAYER, TestNukeInit), sizeof(((PLAYER *)0)->TestNukeInit) },
++    { "NukeInitialized", offsetof(PLAYER, NukeInitialized), sizeof(((PLAYER *)0)->NukeInitialized) },
++    { "FistAng", offsetof(PLAYER, FistAng), sizeof(((PLAYER *)0)->FistAng) },
++    { "WpnKungFuMove", offsetof(PLAYER, WpnKungFuMove), sizeof(((PLAYER *)0)->WpnKungFuMove) },
++    { "BunnyMode", offsetof(PLAYER, BunnyMode), sizeof(((PLAYER *)0)->BunnyMode) },
++    { "HitBy", offsetof(PLAYER, HitBy), sizeof(((PLAYER *)0)->HitBy) },
++    { "Reverb", offsetof(PLAYER, Reverb), sizeof(((PLAYER *)0)->Reverb) },
++    { "Heads", offsetof(PLAYER, Heads), sizeof(((PLAYER *)0)->Heads) },
++    { "PlayerVersion", offsetof(PLAYER, PlayerVersion), sizeof(((PLAYER *)0)->PlayerVersion) },
++    { "IsDisconnected", offsetof(PLAYER, IsDisconnected), sizeof(((PLAYER *)0)->IsDisconnected) },
++};
++#define NET_NFIELDS ((int)(sizeof(gNetFields) / sizeof(gNetFields[0])))
++
++#define NET_PWORDS ((int)(sizeof(PLAYER) / 4))
++#define NET_UWORDS ((int)(sizeof(USER) / 4))
++#define NET_MAXSND 4096
++#define NET_MAXPANEL 512
++#define NET_STRIP (BIT(SK_SHOOT) | BIT(SK_OPERATE) | BIT(SK_INV_LEFT) | BIT(SK_INV_RIGHT) | \
++    BIT(SK_INV_USE) | BIT(SK_HIDE_WEAPON) | BIT(SK_AUTO_AIM) | BIT(SK_CENTER_VIEW) | \
++    SK_WEAPON_MASK | SK_INV_HOTKEY_MASK)
++
++VOID DoPlayerSectorUpdatePreMove(PLAYERp pp);
++VOID DoPlayerSectorUpdatePostMove(PLAYERp pp);
++extern BOOL Prediction;
++
++typedef struct { int ok, sidefx, kr, x, y, z, ang, horiz, sect; } NPRED;
++typedef struct { int num, flags, x, y, z, prio, dist, mask; } NSND;
++typedef struct { const void *p; uint64_t h; } NPANEL;
++
++static int gBotMask, gBotSkill, gBotSkillSet;
++static int gNetPredict;
++static FILE *gNetOut;
++static OBUF gNB;
++static uint8_t (*gNPrevSpr)[44];
++static uint8_t *gNPrevLive;
++static uint8_t (*gNPrevSect)[40];
++static uint8_t (*gNPrevWall)[32];
++static PLAYER gNPrevPlayer[MAX_OPLAYERS];
++static USER gNPrevUser[MAX_OPLAYERS];
++static int gNPrevUserSpr[MAX_OPLAYERS];
++static NPRED gNPredStart[MAX_OPLAYERS], gNPredMove[MAX_OPLAYERS];
++static int gNActMove[MAX_OPLAYERS][6];
++static int gNHealth0[MAX_OPLAYERS];
++static uint16_t gNMoveW[MAX_OPLAYERS][NET_PWORDS], gNMoveU[MAX_OPLAYERS][NET_UWORDS];
++static int gNMoveWn[MAX_OPLAYERS], gNMoveUn[MAX_OPLAYERS];
++static NSND gNSnd[NET_MAXSND];
++static int gNSndN;
++static NPANEL gNPanel[MAX_OPLAYERS][NET_MAXPANEL];
++static int gNPanelN[MAX_OPLAYERS];
++static PLAYER gNPP;
++static USER gNPU;
++static int gNetFirst;
++static SECT_USER *gNPrevSectUser;
++static uint8_t *gNPrevSectUserLive;
++static int gNPrevSO[MAX_SECTOR_OBJECTS][4];
++
++VOID DoPlayerTeleportToSprite(PLAYERp pp, SPRITEp sp);
++VOID DoPlayerResetMovement(PLAYERp pp);
++VOID UpdatePlayerSprite(PLAYERp pp);
++
++// Everything the simulation keeps: the engine tables and lists, every player
++// record, every per-sprite and per-sector game record, the sector objects and
++// the generator. A prediction that changes none of it has no side effect.
++static uint64_t NetStateHash(void)
++{
++    uint64_t h = WorldHash();
++    int i;
++    h = Fnv(h, (const uint8_t *)Player, (int)sizeof(Player));
++    for (i = 0; i < MAXSPRITES; i++)
++        if (User[i]) h = Fnv(h, (const uint8_t *)User[i], (int)sizeof(USER));
++    for (i = 0; i < numsectors; i++)
++        if (SectUser[i]) h = Fnv(h, (const uint8_t *)SectUser[i], (int)sizeof(SECT_USER));
++    h = Fnv(h, (const uint8_t *)SectorObject, (int)sizeof(SectorObject));
++    h = Fnv(h, (const uint8_t *)&randomseed, (int)sizeof(randomseed));
++    h = Fnv(h, (const uint8_t *)&krandcount, (int)sizeof(krandcount));
++    return h;
++}
++
++// The game's own prediction (its movement code with the prediction flag set,
++// on a copy of the player record and of the player sprite's game record) for
++// player p and packet in. Writes which words of the two records the movement
++// changed when `words` is set.
++static void NetPredict(int p, const SW_PACKET *in, NPRED *o, int words)
++{
++    PLAYER *pp = &Player[p];
++    short sn = pp->PlayerSprite;
++    USER *u;
++    SPRITE spr;
++    int seed = randomseed, kc = krandcount, i;
++    uint64_t h0;
++    memset(o, 0, sizeof(*o));
++    if (sn < 0 || !User[sn] || !pp->DoPlayerAction) return;
++    h0 = NetStateHash();
++    gNPP = *pp;
++    gNPU = *User[sn];
++    gNPP.input = *in;
++    RESET(gNPP.input.bits, NET_STRIP);
++    SET(gNPP.KeyPressFlags, NET_STRIP);
++    spr = sprite[sn];
++    sprite[sn].cstat = 0;
++    u = User[sn];
++    User[sn] = &gNPU;
++    gNPP.oang = gNPP.pang;
++    gNPP.oposx = gNPP.posx;
++    gNPP.oposy = gNPP.posy;
++    gNPP.oposz = gNPP.posz;
++    gNPP.ohoriz = gNPP.horiz;
++    Prediction = TRUE;
++    DoPlayerSectorUpdatePreMove(&gNPP);
++    (*gNPP.DoPlayerAction)(&gNPP);
++    DoPlayerSectorUpdatePostMove(&gNPP);
++    Prediction = FALSE;
++    User[sn] = u;
++    sprite[sn] = spr;
++    o->kr = krandcount - kc;
++    randomseed = seed;
++    krandcount = kc;
++    o->ok = 1;
++    o->sidefx = NetStateHash() != h0;
++    o->x = gNPP.posx; o->y = gNPP.posy; o->z = gNPP.posz;
++    o->ang = gNPP.pang; o->horiz = gNPP.horiz; o->sect = gNPP.cursectnum;
++    if (words)
++    {
++        const uint32_t *a = (const uint32_t *)pp, *b = (const uint32_t *)&gNPP;
++        const uint32_t *c = (const uint32_t *)u, *d = (const uint32_t *)&gNPU;
++        gNMoveWn[p] = gNMoveUn[p] = 0;
++        for (i = 0; i < NET_PWORDS; i++) if (a[i] != b[i]) gNMoveW[p][gNMoveWn[p]++] = (uint16_t)i;
++        for (i = 0; i < NET_UWORDS; i++) if (c[i] != d[i]) gNMoveU[p][gNMoveUn[p]++] = (uint16_t)i;
++    }
++}
++
++// Hooks in domovethings (player.c), around one player's own move.
++void OracleNetBeforeMove(PLAYERp pp)
++{
++    int p = (int)(pp - Player);
++    if (!gNetOut || !gNetPredict || p < 0 || p >= MAX_OPLAYERS) return;
++    NetPredict(p, &pp->input, &gNPredMove[p], 1);
++}
++
++void OracleNetAfterMove(PLAYERp pp)
++{
++    int p = (int)(pp - Player);
++    if (!gNetOut || !gNetPredict || p < 0 || p >= MAX_OPLAYERS) return;
++    gNActMove[p][0] = pp->posx; gNActMove[p][1] = pp->posy; gNActMove[p][2] = pp->posz;
++    gNActMove[p][3] = pp->pang; gNActMove[p][4] = pp->horiz; gNActMove[p][5] = pp->cursectnum;
++}
++
++// Hook in PlaySound (sounds.c), past its prediction test: one request.
++// mask: the players whose listener would hear it (docs/specs/sw-audio.md 3.2).
++void OracleNetSound(int num, int *x, int *y, int *z, int flags)
++{
++    NSND *s;
++    int p;
++    if (!gNetOut || gNSndN >= NET_MAXSND) return;
++    s = &gNSnd[gNSndN++];
++    s->num = num;
++    s->flags = flags;
++    s->x = x ? *x : 0; s->y = y ? *y : 0; s->z = z ? *z : 0;
++    s->prio = voc[num].priority;
++    s->dist = voc[num].voc_distance;
++    s->mask = 0;
++    for (p = 0; p < numplayers; p++)
++    {
++        PLAYER *pp = &Player[p];
++        double dx, dy, dz, d, dd;
++        int B = s->dist, v;
++        if (!x || (s->x == 0 && s->y == 0 && s->z == 0)) { s->mask |= 1 << p; continue; }
++        dx = (double)s->x - pp->posx;
++        dy = (double)s->y - pp->posy;
++        dz = (double)((s->z - pp->posz) >> 4);
++        d = sqrt(dx * dx + dy * dy + dz * dz);
++        if (B >= 0) dd = d - B > 0 ? d - B : 0;
++        else
++        {
++            int k = (-B) / 4000;
++            dd = d <= (double)(-B) / (double)(1 << (k + 1)) ? 0 : k * d;
++        }
++        v = (int)(dd * 256 / 19000);
++        if (v > 255) v = 255;
++        if (v < 255) s->mask |= 1 << p;
++    }
++}
++
++static int NetBotPacket(int p, SW_PACKET *pk)
++{
++    PLAYER *pp = &Player[p];
++    SW_PACKET *slot;
++    short skill = Skill;
++    if (!(gBotMask & (1 << p))) return 0;
++    slot = &pp->inputfifo[pp->movefifoend & (MOVEFIFOSIZ - 1)];
++    if (gBotSkillSet) Skill = (short)gBotSkill;
++    computergetinput(p, slot);
++    Skill = skill;
++    *pk = *slot;
++    return 1;
++}
++
++static void NetBeforeTick(void)
++{
++    int p;
++    if (!gNetOut) return;
++    gNSndN = 0;
++    for (p = 0; p < numplayers; p++)
++    {
++        PLAYER *pp = &Player[p];
++        short sn = pp->PlayerSprite;
++        gNHealth0[p] = sn >= 0 && User[sn] ? User[sn]->Health : -1;
++        memset(&gNPredMove[p], 0, sizeof(NPRED));
++        gNMoveWn[p] = gNMoveUn[p] = 0;
++        if (gNetPredict)
++            NetPredict(p, &pp->inputfifo[movefifoplc & (MOVEFIFOSIZ - 1)], &gNPredStart[p], 0);
++    }
++}
++
++static int NetExcluded(int w)
++{
++    int lo = (int)offsetof(PLAYER, input) / 4, hi = (int)(offsetof(PLAYER, playerreadyflag) + 3) / 4;
++    return w >= lo && w < hi;  // the packet, the packet queue, the sync queue
++}
++
++static void NetPutPred(OBUF *b, const NPRED *o, const int *act)
++{
++    int f = 0;
++    if (o->ok)
++    {
++        f |= 1;
++        if (o->sidefx) f |= 2;
++        if (o->x == act[0] && o->y == act[1] && o->z == act[2] && o->ang == act[3] && o->horiz == act[4]) f |= 4;
++        if (o->sect == act[5]) f |= 8;
++        if (o->kr) f |= 16;
++    }
++    B32(b, f);
++    B32(b, o->x - act[0]); B32(b, o->y - act[1]); B32(b, o->z - act[2]);
++    B32(b, o->ang - act[3]); B32(b, o->horiz - act[4]);
++}
++
++static void NetPanel(OBUF *b, int p)
++{
++    PANEL_SPRITEp ps, next;
++    NPANEL cur[NET_MAXPANEL];
++    int n = 0, i, j, changed = 0, added = 0, gone = 0, nostate = 0;
++    PLAYER *pp = &Player[p];
++    for (ps = pp->PanelSpriteList.Next; ps != (PANEL_SPRITEp)&pp->PanelSpriteList && n < NET_MAXPANEL; ps = next)
++    {
++        uint64_t h = FNV_INIT;
++        next = ps->Next;
++        nostate += ps->State == NULL;
++        h = Fnv(h, (const uint8_t *)&ps->State, sizeof(ps->State));
++        h = Fnv(h, (const uint8_t *)&ps->x, sizeof(ps->x));
++        h = Fnv(h, (const uint8_t *)&ps->y, sizeof(ps->y));
++        h = Fnv(h, (const uint8_t *)ps->over, sizeof(ps->over));
++        h = Fnv(h, (const uint8_t *)&ps->picndx, sizeof(ps->picndx));
++        h = Fnv(h, (const uint8_t *)&ps->picnum, sizeof(ps->picnum));
++        h = Fnv(h, (const uint8_t *)&ps->flags, sizeof(ps->flags));
++        h = Fnv(h, (const uint8_t *)&ps->scale, sizeof(ps->scale));
++        h = Fnv(h, (const uint8_t *)&ps->ang, sizeof(ps->ang));
++        h = Fnv(h, (const uint8_t *)&ps->rotate_ang, sizeof(ps->rotate_ang));
++        h = Fnv(h, (const uint8_t *)&ps->shade, sizeof(ps->shade));
++        h = Fnv(h, (const uint8_t *)&ps->pal, sizeof(ps->pal));
++        cur[n].p = ps;
++        cur[n].h = h;
++        n++;
++    }
++    for (i = 0; i < n; i++)
++    {
++        for (j = 0; j < gNPanelN[p] && gNPanel[p][j].p != cur[i].p; j++) ;
++        if (j == gNPanelN[p]) added++;
++        else if (gNPanel[p][j].h != cur[i].h) changed++;
++    }
++    for (j = 0; j < gNPanelN[p]; j++)
++    {
++        for (i = 0; i < n && cur[i].p != gNPanel[p][j].p; i++) ;
++        if (i == n) gone++;
++    }
++    memcpy(gNPanel[p], cur, sizeof(NPANEL) * n);
++    gNPanelN[p] = n;
++    B32(b, n); B32(b, changed); B32(b, added); B32(b, gone); B32(b, nostate);
++}
++
++static void NetRecord(void)
++{
++    static OBUF rec;
++    int p, i, cnt, pos;
++    uint8_t buf[48];
++    BReset(&gNB);
++    B32(&gNB, gTick);
++    B32(&gNB, numplayers);
++    for (p = 0; p < numplayers; p++)
++    {
++        PLAYER *pp = &Player[p];
++        short sn = pp->PlayerSprite;
++        USER *u = sn >= 0 ? User[sn] : NULL;
++        int st = 0, act[6];
++        const uint32_t *a = (const uint32_t *)pp, *b = (const uint32_t *)&gNPrevPlayer[p];
++        if (TEST(pp->Flags, PF_DEAD)) st |= 1;
++        if (pp->sop_riding) st |= 2;
++        if (pp->sop_control) st |= 4;
++        if (TEST(pp->Flags, PF_PLAYER_RIDING)) st |= 8;
++        if (u && u->Health != gNHealth0[p]) st |= 16;
++        if (pp->sop_remote) st |= 32;
++        B32(&gNB, sn);
++        B32(&gNB, pp->posx); B32(&gNB, pp->posy); B32(&gNB, pp->posz);
++        B32(&gNB, pp->pang); B32(&gNB, pp->horiz); B32(&gNB, pp->cursectnum);
++        B32(&gNB, st);
++        B32(&gNB, u ? u->Health : -1);
++        B32(&gNB, pp->Kills);
++        // the sector object carrying the player, if any: index, middle point, angle
++        if (pp->sop_riding)
++        {
++            const SECTOR_OBJECT *so = pp->sop_riding;
++            B32(&gNB, (int)(so - SectorObject));
++            B32(&gNB, so->xmid); B32(&gNB, so->ymid); B32(&gNB, so->zmid); B32(&gNB, so->ang);
++        }
++        else
++        {
++            B32(&gNB, -1); B32(&gNB, 0); B32(&gNB, 0); B32(&gNB, 0); B32(&gNB, 0);
++        }
++        act[0] = pp->posx; act[1] = pp->posy; act[2] = pp->posz;
++        act[3] = pp->pang; act[4] = pp->horiz; act[5] = pp->cursectnum;
++        NetPutPred(&gNB, &gNPredStart[p], act);
++        NetPutPred(&gNB, &gNPredMove[p], gNActMove[p]);
++        B32(&gNB, gNMoveWn[p]);
++        for (i = 0; i < gNMoveWn[p]; i++) B16(&gNB, gNMoveW[p][i]);
++        B32(&gNB, gNMoveUn[p]);
++        for (i = 0; i < gNMoveUn[p]; i++) B16(&gNB, gNMoveU[p][i]);
++        cnt = 0;
++        pos = gNB.n;
++        B32(&gNB, 0);
++        for (i = 0; i < NET_PWORDS; i++)
++            if (!NetExcluded(i) && (gNetFirst || a[i] != b[i])) { B16(&gNB, i); cnt++; }
++        memcpy(gNB.p + pos, &cnt, 4);
++        gNPrevPlayer[p] = *pp;
++        if (u && sn == gNPrevUserSpr[p] && !gNetFirst)
++        {
++            const uint32_t *c = (const uint32_t *)u, *d = (const uint32_t *)&gNPrevUser[p];
++            cnt = 0;
++            pos = gNB.n;
++            B32(&gNB, 0);
++            for (i = 0; i < NET_UWORDS; i++) if (c[i] != d[i]) { B16(&gNB, i); cnt++; }
++            memcpy(gNB.p + pos, &cnt, 4);
++        }
++        else B32(&gNB, -1);
++        if (u) gNPrevUser[p] = *u;
++        gNPrevUserSpr[p] = u ? sn : -1;
++        NetPanel(&gNB, p);
++    }
++    // world: changed sector, wall and live sprite records, removed sprites
++    cnt = 0; pos = gNB.n; B32(&gNB, 0);
++    for (i = 0; i < numsectors; i++)
++    {
++        BReset(&rec); PutSector(&rec, i);
++        if (gNetFirst || memcmp(rec.p, gNPrevSect[i], 40))
++        {
++            memcpy(gNPrevSect[i], rec.p, 40);
++            B32(&gNB, i); BCat(&gNB, &rec); cnt++;
++        }
++    }
++    memcpy(gNB.p + pos, &cnt, 4);
++    cnt = 0; pos = gNB.n; B32(&gNB, 0);
++    for (i = 0; i < numwalls; i++)
++    {
++        BReset(&rec); PutWall(&rec, i);
++        if (gNetFirst || memcmp(rec.p, gNPrevWall[i], 32))
++        {
++            memcpy(gNPrevWall[i], rec.p, 32);
++            B32(&gNB, i); BCat(&gNB, &rec); cnt++;
++        }
++    }
++    memcpy(gNB.p + pos, &cnt, 4);
++    cnt = 0; pos = gNB.n; B32(&gNB, 0);
++    for (i = 0; i < oracle_spritepool; i++)
++    {
++        if (!SpriteLive(i)) continue;
++        BReset(&rec); PutSprite(&rec, i);
++        if (gNetFirst || !gNPrevLive[i] || memcmp(rec.p, gNPrevSpr[i], 44))
++        {
++            memcpy(gNPrevSpr[i], rec.p, 44);
++            B32(&gNB, i); BCat(&gNB, &rec); cnt++;
++        }
++    }
++    memcpy(gNB.p + pos, &cnt, 4);
++    cnt = 0; pos = gNB.n; B32(&gNB, 0);
++    for (i = 0; i < oracle_spritepool; i++)
++    {
++        int live = SpriteLive(i);
++        if (gNPrevLive[i] && !live) { B32(&gNB, i); cnt++; }
++        gNPrevLive[i] = (uint8_t)live;
++    }
++    memcpy(gNB.p + pos, &cnt, 4);
++    B32(&gNB, gNSndN);
++    for (i = 0; i < gNSndN; i++)
++    {
++        const NSND *s = &gNSnd[i];
++        B32(&gNB, s->num); B32(&gNB, s->flags); B32(&gNB, s->x); B32(&gNB, s->y); B32(&gNB, s->z);
++        B32(&gNB, s->prio); B32(&gNB, s->dist); B32(&gNB, s->mask);
++    }
++    gNSndN = 0;
++    B32(&gNB, (int32_t)(uint32_t)(krandcount - gKrand0));
++    cnt = 0;
++    for (i = 0; i < oracle_spritepool; i++) cnt += SpriteLive(i);
++    B32(&gNB, cnt);
++    // per-sector game records changed in the tick; sector objects that moved or turned
++    cnt = 0;
++    for (i = 0; i < numsectors; i++)
++    {
++        int live = SectUser[i] != NULL;
++        if (live != gNPrevSectUserLive[i] || (live && memcmp(SectUser[i], &gNPrevSectUser[i], sizeof(SECT_USER))))
++        {
++            if (!gNetFirst) cnt++;
++            if (live) gNPrevSectUser[i] = *SectUser[i];
++            gNPrevSectUserLive[i] = (uint8_t)live;
++        }
++    }
++    B32(&gNB, cnt);
++    cnt = 0;
++    for (i = 0; i < MAX_SECTOR_OBJECTS; i++)
++    {
++        const SECTOR_OBJECT *so = &SectorObject[i];
++        if (so->xmid == MAXLONG) continue;
++        if (!gNetFirst && (so->xmid != gNPrevSO[i][0] || so->ymid != gNPrevSO[i][1] ||
++            so->zmid != gNPrevSO[i][2] || so->ang != gNPrevSO[i][3])) cnt++;
++        gNPrevSO[i][0] = so->xmid; gNPrevSO[i][1] = so->ymid;
++        gNPrevSO[i][2] = so->zmid; gNPrevSO[i][3] = so->ang;
++    }
++    B32(&gNB, cnt);
++    (void)buf;
++    W32(gNetOut, gNB.n);
++    fwrite(gNB.p, 1, gNB.n, gNetOut);
++    gNetFirst = 0;
++}
++
++static void NetAfterTick(void)
++{
++    if (gNetOut) NetRecord();
++}
++
++static void NetOpen(const char *name)
++{
++    FILE *f;
++    int i;
++    if (gNetOut) OFAIL("nettrace: already open");
++    gNetOut = OpenOut(name, ".net", "wb");
++    fwrite("B64N", 1, 4, gNetOut);
++    W32(gNetOut, 1);
++    W32(gNetOut, numsectors); W32(gNetOut, numwalls); W32(gNetOut, numplayers);
++    W32(gNetOut, oracle_spritepool); W32(gNetOut, NET_PWORDS); W32(gNetOut, NET_UWORDS);
++    W32(gNetOut, gNetPredict);
++    f = OpenOut(name, ".netfields", "w");
++    for (i = 0; i < NET_NFIELDS; i++)
++        fprintf(f, "%s %d %d\n", gNetFields[i].name, gNetFields[i].off, gNetFields[i].size);
++    fprintf(f, "# sizeof PLAYER %d USER %d\n", (int)sizeof(PLAYER), (int)sizeof(USER));
++    fclose(f);
++    gNPrevSpr = realloc(gNPrevSpr, sizeof(*gNPrevSpr) * oracle_spritepool);
++    gNPrevLive = realloc(gNPrevLive, oracle_spritepool);
++    gNPrevSect = realloc(gNPrevSect, sizeof(*gNPrevSect) * MAXSECTORS);
++    gNPrevWall = realloc(gNPrevWall, sizeof(*gNPrevWall) * MAXWALLS);
++    gNPrevSectUser = realloc(gNPrevSectUser, sizeof(*gNPrevSectUser) * MAXSECTORS);
++    gNPrevSectUserLive = realloc(gNPrevSectUserLive, MAXSECTORS);
++    if (!gNPrevSpr || !gNPrevLive || !gNPrevSect || !gNPrevWall || !gNPrevSectUser || !gNPrevSectUserLive)
++        OFAIL("out of memory");
++    memset(gNPrevSectUserLive, 0, MAXSECTORS);
++    memset(gNPrevLive, 0, oracle_spritepool);
++    memset(gNPanelN, 0, sizeof(gNPanelN));
++    for (i = 0; i < MAX_OPLAYERS; i++) gNPrevUserSpr[i] = -1;
++    memset(gNPredStart, 0, sizeof(gNPredStart));
++    memset(gNPredMove, 0, sizeof(gNPredMove));
++    gNSndN = 0;
++    gNetFirst = 1;
++    NetRecord();  // record 0: everything at this moment
++}
++
++static void NetClose(void)
++{
++    if (!gNetOut) return;
++    fclose(gNetOut);
++    gNetOut = NULL;
++}
++
++static int NetCommand(const char *cmd, char **s)
++{
++    if (!strcmp(cmd, "netso"))
++    {
++        // put player p on sector object n: at its middle point, on the floor of its middle sector
++        int p, n;
++        SPRITE tmp;
++        SECTOR_OBJECT *so;
++        NeedMap(cmd);
++        p = NeedInt(s, cmd);
++        n = NeedInt(s, cmd);
++        if (p < 0 || p >= numplayers || n < 0 || n >= MAX_SECTOR_OBJECTS) OFAIL("netso: %d %d", p, n);
++        so = &SectorObject[n];
++        if (so->xmid == MAXLONG || so->mid_sector < 0) OFAIL("netso: no sector object %d", n);
++        memset(&tmp, 0, sizeof(tmp));
++        tmp.x = so->xmid;
++        tmp.y = so->ymid;
++        tmp.z = sector[so->mid_sector].floorz;
++        tmp.sectnum = so->mid_sector;
++        tmp.ang = Player[p].pang;
++        DoPlayerTeleportToSprite(&Player[p], &tmp);
++        DoPlayerResetMovement(&Player[p]);
++        UpdatePlayerSprite(&Player[p]);
++        return 1;
++    }
++    if (!strcmp(cmd, "botinput"))
++    {
++        char *t;
++        gBotMask = NeedInt(s, cmd);
++        gBotSkillSet = 0;
++        if ((t = Tok(s))) { gBotSkill = atoi(t); gBotSkillSet = 1; }
++        return 1;
++    }
++    if (!strcmp(cmd, "netpredict"))
++    {
++        gNetPredict = NeedInt(s, cmd);
++        return 1;
++    }
++    if (!strcmp(cmd, "nettrace"))
++    {
++        NeedMap(cmd);
++        NetOpen(NeedStr(s, cmd));
++        return 1;
++    }
++    if (!strcmp(cmd, "endnettrace"))
++    {
++        NetClose();
++        return 1;
++    }
++    return 0;
++}
+--- a/src/player.c
++++ b/src/player.c
+@@ -7856,6 +7856,9 @@
+         }
+     }
+ 
++void OracleNetBeforeMove(PLAYERp pp);  // build64 oracle patch 0050 (oracle_net.c)
++void OracleNetAfterMove(PLAYERp pp);
++
+ VOID
+ domovethings(VOID)
+     {
+@@ -8036,6 +8039,7 @@
+         FAKETIMERHANDLER();
+ 
+         // do for moving sectors
++        OracleNetBeforeMove(pp);  // build64 oracle patch 0050
+         DoPlayerSectorUpdatePreMove(pp);
+         ChopsCheck(pp);
+ 
+@@ -8052,6 +8056,7 @@
+         PlayerStateControl(pp->PlayerSprite);
+ 
+         DoPlayerSectorUpdatePostMove(pp);
++        OracleNetAfterMove(pp);  // build64 oracle patch 0050
+         PlayerGlobal(pp);
+         }
+ 
+--- a/src/sounds.c
++++ b/src/sounds.c
+@@ -49,6 +49,7 @@
+ #include "rts.h"
+ #include "menus.h"
+ #include "oracle_audio.h"
++void OracleNetSound(int num, int *x, int *y, int *z, int flags);  // build64 oracle patch 0050
+ 
+ #include <math.h>
+ 
+@@ -886,6 +887,7 @@
+         return(-1);
+ 
+     OracleSoundRequest(num, flags);  // build64 oracle patch 0020
++    OracleNetSound(num, x, y, z, flags);  // build64 oracle patch 0050
+ 
+     if (!gs.FxOn)
+         return(-1);

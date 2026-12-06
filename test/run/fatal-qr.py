@@ -3,7 +3,7 @@
 # Checks ported from MIT tr64 919541d test/run/fatal_qr.py and fatal-tests.py.
 """Cart proof of the fatal screen's QR crash record (libdragon crashqr).
 
-    test/run/fatal-qr.py [--only a,b] [--sheet PNG]
+    test/run/fatal-qr.py [--only a,b] [--sheet PNG] [--pak-mode 0|1|2]
 
 For each planted fault (B64_TEST=1 boot scene with a route probe: a load
 through a null pointer, a store to an unmapped address, a call into the
@@ -26,6 +26,11 @@ Needs a Python with numpy, zxing-cpp, opencv-python-headless and Pillow
 (PYTHON=<venv>/bin/python). --sheet writes a contact sheet of the screens
 (ImageMagick montage). Builds and runs go under BUILD_DIR/fq/<probe>
 (default $B64_WORK/builds/FatalQr), the agent's own scratch.
+--pak-mode N runs each with the Expansion Pak and the screen in mode N
+(architecture D27: 0 320x240, 1 640x240, 2 640x400 interlaced; the build's
+B64_PAK_MODE), under BUILD_DIR/fq-pakN/<probe>. The screenshot is the
+screen's own size; one whose pixels are not square (640x240, 640x400) is
+decoded as the television shows it, its rows stretched to 4:3.
 """
 import argparse
 import importlib.util
@@ -48,7 +53,7 @@ try:
 except ImportError as error:
     raise SystemExit(f"fatal-qr: {error}: run with a venv holding numpy, zxing-cpp, opencv-python-headless, Pillow")
 WORK = pathlib.Path(os.environ.get("B64_WORK", pathlib.Path.home() / "work/build64"))
-BUILD_ROOT = pathlib.Path(os.environ.get("BUILD_DIR", WORK / "builds/FatalQr")) / "fq"
+BUILD_BASE = pathlib.Path(os.environ.get("BUILD_DIR", WORK / "builds/FatalQr"))
 SYS_C = ROOT / "plat/n64/sys.c"
 NET_C = ROOT / "engine/net/net_link.c"
 
@@ -80,32 +85,39 @@ FRAME1 = "  #1 "    # decode.py's first frame line
 
 
 def decode_shot(path):
-    found = zxingcpp.read_barcodes(Image.open(path).convert("RGB"), formats=zxingcpp.BarcodeFormat.QRCode)
+    image = Image.open(path).convert("RGB")
+    k = image.width / 320
+    if image.width * 3 != image.height * 4:
+        # the screen's pixels are not square (640x240, 640x400): as the television shows it
+        image = image.resize((image.width, image.width * 3 // 4), Image.NEAREST)
+        image.save(path)
+    found = zxingcpp.read_barcodes(image, formats=zxingcpp.BarcodeFormat.QRCode)
     if len(found) != 1:
         raise AssertionError(f"{path}: zxing-cpp found {len(found)} symbols")
     other, points, _ = cv2.QRCodeDetectorAruco().detectAndDecode(cv2.imread(str(path)))
     if other != found[0].text:
         raise AssertionError(f"{path}: OpenCV decoded {other!r}, zxing-cpp {found[0].text!r}")
-    if points is None or points.reshape(-1, 2)[:, 0].min() < 89 + 12 - 2 or points.reshape(-1, 2)[:, 1].min() < 9 + 12 - 2:
+    if points is None or points.reshape(-1, 2)[:, 0].min() < (89 + 12 - 2) * k or points.reshape(-1, 2)[:, 1].min() < (9 + 12 - 2) * k:
         raise AssertionError(f"{path}: the symbol is not in the bottom right corner: {points}")
     return found[0].text
 
 
 def run(probe, reason, expect, ns):
-    build = BUILD_ROOT / probe
+    pak = ns.pak_mode is not None
+    build = BUILD_BASE / (f"fq-pak{ns.pak_mode}" if pak else "fq") / probe
     out = build / "run"
     out.mkdir(parents=True, exist_ok=True)
     for stale in list(out.glob("ares-test-*.ppm")) + [out / "engine.log"]:
         stale.unlink(missing_ok=True)
     route = build / f"{probe}.route"
     route.write_text((ROOT / "test/scenes/boot.route").read_text() + f"\nprobe {probe}\n")
-    scene.command(["make", "--no-print-directory", "-j4", f"BUILD_DIR={build}", f"SCENE={route}", "B64_TEST=1", "rom"],
-                  build / "build.log", timeout=scene.BUILD_SECONDS)
+    scene.command(["make", "--no-print-directory", "-j4", f"BUILD_DIR={build}", f"SCENE={route}", "B64_TEST=1", "rom",
+                   *([f"B64_PAK_MODE={ns.pak_mode}"] if pak else [])], build / "build.log", timeout=scene.BUILD_SECONDS)
     archive = build.parent / "elf"
     archived = subprocess.run([sys.executable, ROOT / "tools/fatal/archive.py", build / "build64.elf", "--dir", archive],
                               check=True, capture_output=True, text=True).stdout.strip()
     scene.command([ROOT / "test/run/ares.sh", out, build / "build64.z64", out / "engine.log", "90"], out / "runner.log",
-                  timeout=700, expected=1, env=dict(os.environ, ARES_EXPANSION_PAK="false"))
+                  timeout=700, expected=1, env=dict(os.environ, ARES_EXPANSION_PAK="true" if pak else "false"))
     log = (out / "engine.log").read_text(errors="replace")
     if reason not in log or "TESTHARNESS exit 1" not in log or "NESTED FATAL" in log:
         raise AssertionError(f"{probe}: wrong or nested fatal: {out / 'engine.log'}")
@@ -146,6 +158,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--only")
     ap.add_argument("--sheet", type=pathlib.Path)
+    ap.add_argument("--pak-mode", type=int, choices=(0, 1, 2))
     ns = ap.parse_args()
     shots = []
     for probe, (reason, expect) in cases().items():

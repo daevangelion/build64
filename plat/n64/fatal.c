@@ -17,6 +17,7 @@
 #include "engine/core/unwind.h"
 #include "plat/n64/fatal.h"
 #include "plat/n64/harness.h"
+#include "plat/n64/surfaces.h"
 /* Resident diagnostic code: size over speed. */
 #pragma GCC optimize ("Os")
 _Static_assert(offsetof(reg_block_t,gpr)==0 && offsetof(reg_block_t,sr)==272 && offsetof(reg_block_t,badvaddr)==544,"SDK exception ABI");
@@ -52,38 +53,48 @@ static uint16_t glyph(unsigned char c)
  p=strchr(glyph_names,c);
  return glyph_bits[p && c ? p-glyph_names : 46];
 }
-/* The QR symbol fills the bottom right corner (77 modules of 3 pixels, the
- * quiet zone included); text stays in the strip left of it. */
-#define QR_SCALE 3u
-#define QR_X (B64_WIDTH-CRASHQR_EDGE*QR_SCALE)
-#define QR_Y (B64_HEIGHT-CRASHQR_EDGE*QR_SCALE)
+/* The screen in the mode shown (architecture D27): its buffer, size and
+ * the layout below scaled by 1 << kx, 1 << ky: 320 by lh pixels, 240, or
+ * on the 640x400 screen 200 (Blood's 320x200 at exactly 2x); qs, the QR
+ * module's side in layout pixels (3; 2 in the 200-row layout). */
+static struct { uint16_t *fb;unsigned w,h,kx,ky,lh,qs; } scr;
+/* The QR symbol fills the bottom right corner (77 modules, the quiet zone
+ * included); text stays in the strip left of it. */
+#define QR_X (B64_WIDTH-CRASHQR_EDGE*scr.qs)
+#define QR_Y (scr.lh-CRASHQR_EDGE*scr.qs)
 #define STRIP (QR_X-4u)
-static unsigned text(uint16_t *fb,unsigned y,const char *s,unsigned rows,uint16_t colour)
+/* Pixel (x, y) of the layout (the same pixel up to four times). */
+static void dot(unsigned x,unsigned y,uint16_t colour)
+{
+ uint16_t *p=scr.fb+(y<<scr.ky)*scr.w+(x<<scr.kx),*q=p+(scr.ky ? scr.w : 0);
+ p[0]=p[scr.kx]=q[0]=q[scr.kx]=colour;
+}
+static unsigned text(unsigned y,const char *s,unsigned rows,uint16_t colour)
 {
  unsigned x=4,end=y+6*rows;
- for(unsigned n=0;s && *s && n<512 && y<end && y+5<B64_HEIGHT;++s,++n) {
+ for(unsigned n=0;s && *s && n<512 && y<end && y+5<scr.lh;++s,++n) {
   unsigned char c=(unsigned char)*s;uint16_t bits;
   if(c=='\r')continue;
   if(c=='\n' || x+3>STRIP) { x=4;y+=6;if(c=='\n')continue; }
-  if(y>=end || y+5>=B64_HEIGHT)break;
+  if(y>=end || y+5>=scr.lh)break;
   bits=glyph(c=='\t' ? ' ' : c);
   for(unsigned r=0;r<5;++r)for(unsigned col=0;col<3;++col)
-   if(bits&(1u<<(14-r*3-col)))fb[(y+r)*B64_WIDTH+x+col]=colour;
+   if(bits&(1u<<(14-r*3-col)))dot(x+col,y+r,colour);
   x+=4;
  }
  return y+6;
 }
-static unsigned row(uint16_t *fb,unsigned y,uint16_t colour,const char *fmt,...) __attribute__((format(printf,4,5)));
-static unsigned row(uint16_t *fb,unsigned y,uint16_t colour,const char *fmt,...)
+static unsigned row(unsigned y,uint16_t colour,const char *fmt,...) __attribute__((format(printf,3,4)));
+static unsigned row(unsigned y,uint16_t colour,const char *fmt,...)
 {
  char line[40];va_list ap;
  va_start(ap,fmt);b64_vsnprintf(line,sizeof(line),fmt,ap);va_end(ap);
- return text(fb,y,line,1,colour);
+ return text(y,line,1,colour);
 }
-static __attribute__((noinline)) void qr_paint(uint16_t *fb,const crashqr_t *rec)
+static __attribute__((noinline)) void qr_paint(const crashqr_t *rec)
 {
  char symbol[CRASHQR_CHARS+1];unsigned n=crashqr_text(symbol,rec);
- crashqr_draw(fb,B64_WIDTH,QR_X,QR_Y,QR_SCALE,QR_SCALE,symbol,n,0x0001u,0xffffu);
+ crashqr_draw(scr.fb,scr.w,QR_X<<scr.kx,QR_Y<<scr.ky,scr.qs<<scr.kx,scr.qs<<scr.ky,symbol,n,0x0001u,0xffffu);
  log_printf("fatal-qr: %s\n",symbol);log_flush();
 }
 static int read_word(void *opaque,uint32_t at,int code,uint32_t *word)
@@ -93,23 +104,36 @@ static int read_word(void *opaque,uint32_t at,int code,uint32_t *word)
     at<sys_stack_base() || at>0x80400000u-4u))return 0;
  *word=*(const volatile uint32_t *)(uintptr_t)at;return 1;
 }
-static void show_vi(uint16_t *fb)
+/* Progressive in every mode: the 400-row screen at a Y scale of 400/240
+ * (each layout pixel is two rows high, so every one is on some line), so
+ * the still screen needs no field changes. The output area is the one the
+ * display last set (SCREEN EDGE's borders, plat/n64/display.c; the SDK's
+ * copy of the registers), else, before the display's boot, the preset's
+ * whole area; resampled as the display does when it is not the whole. */
+static void show_vi(void)
 {
  const vi_timing_preset_t *p=&VI_TIMING_NTSC;int tv=get_tv_type();
+ uint32_t h=vi_read(VI_H_VIDEO),v=vi_read(VI_V_VIDEO),x0,y0,w,ht;int whole;
  if(tv==TV_PAL)p=&VI_TIMING_PAL;else if(tv==TV_MPAL)p=&VI_TIMING_MPAL;
+ if(!h || !v) {
+  h=VI_H_VIDEO_SET(p->display.x0,p->display.x0+p->display.width);
+  v=VI_V_VIDEO_SET(p->display.y0,p->display.y0+p->display.height);
+ }
+ x0=h>>16&0x3ffu;w=(h&0x3ffu)-x0;y0=v>>16&0x3ffu;ht=(v&0x3ffu)-y0;
+ whole=x0==(uint32_t)p->display.x0 && w==(uint32_t)p->display.width && y0==(uint32_t)p->display.y0 &&
+       ht==(uint32_t)p->display.height;
  /* Fatal context cannot allocate callback nodes or wait on an interrupt/RSP.
   * Program the same public SDK timing preset directly, in progressive16bpp. */
- *VI_CTRL=0;*VI_ORIGIN=PhysicalAddr(fb);*VI_WIDTH=B64_WIDTH;*VI_V_INTR=2;
+ *VI_CTRL=0;*VI_ORIGIN=PhysicalAddr(scr.fb);*VI_WIDTH=scr.w;*VI_V_INTR=2;
  *VI_BURST=p->vi_burst;*VI_V_TOTAL=p->vi_v_total;*VI_H_TOTAL=p->vi_h_total;
  *VI_H_TOTAL_LEAP=p->vi_h_total_leap;*VI_V_BURST=p->vi_v_burst;
- *VI_H_VIDEO=VI_H_VIDEO_SET(p->display.x0,p->display.x0+p->display.width);
- *VI_V_VIDEO=VI_V_VIDEO_SET(p->display.y0,p->display.y0+p->display.height);
- *VI_X_SCALE=(B64_WIDTH<<10)/p->display.width;
- *VI_Y_SCALE=(B64_HEIGHT<<11)/p->display.height;
+ *VI_H_VIDEO=h;*VI_V_VIDEO=v;
+ *VI_X_SCALE=(scr.w<<10)/w;
+ *VI_Y_SCALE=(scr.h<<11)/ht;
  /* Same NTSC320/16bpp no-AA workaround as SDK display.c. */
- if(p->display.x0<128 && *VI_X_SCALE==0x200)*VI_X_SCALE=0x201;
+ if(whole && p->display.x0<128 && *VI_X_SCALE==0x200)*VI_X_SCALE=0x201;
  __asm__ volatile("sync":::"memory");
- *VI_CTRL=VI_PIXEL_ADVANCE_DEFAULT|VI_AA_MODE_NONE|VI_CTRL_TYPE_16_BPP;
+ *VI_CTRL=VI_PIXEL_ADVANCE_DEFAULT|(whole ? VI_AA_MODE_NONE : VI_AA_MODE_RESAMPLE)|VI_CTRL_TYPE_16_BPP;
 }
 /* kind: CRASHQR_EXCEPTION (regs are the exception's), _ASSERT or _ERROR
  * (regs are the `break` exception's, fatal_message; origin is the failing
@@ -119,11 +143,18 @@ typedef struct { int kind;const char *message,*detail;const reg_block_t *regs;ui
 static void show(const fatal_t *f) __attribute__((noreturn));
 static void show(const fatal_t *f)
 {
- uint16_t *fb;crashqr_t rec;
+ crashqr_t rec;
  uint32_t trace[B64_UNWIND_FRAMES],count=0,sp_status,dp_status,ai_before,ai_stopped;
  unsigned y=4;disable_interrupts();
  if(++reporting>2)for(;;)__asm__ volatile("nop");
- fb=UncachedAddr((void *)sys_fb_base());
+ /* the Pak's first buffer at the mode's size (display_get_width: the mode
+  * last set; 0 before the display's boot), else the stock fb row's */
+ scr.fb=UncachedAddr((void *)sys_fb_base());scr.w=B64_WIDTH;scr.h=B64_HEIGHT;
+ if(sys_display_pak && display_get_width()) {
+  scr.fb=UncachedAddr((void *)PAK_FB0);scr.w=display_get_width();scr.h=display_get_height();
+ }
+ scr.kx=scr.w>B64_WIDTH;scr.ky=scr.h>B64_HEIGHT;
+ scr.lh=scr.ky ? 200u : B64_HEIGHT;scr.qs=scr.ky ? 2u : 3u;
  /* Stop DMA immediately, without audio_close's wait/free/IRQ machinery.
   * Keep the DAC clock: ares emits zero for disabled DMA; DACRATE=0 would
   * instead request a ~48MHz audio stream while the fatal screen is shown. */
@@ -134,11 +165,11 @@ static void show(const fatal_t *f)
  ai_stopped=*(volatile uint32_t *)0xa4500004u;
  if(reporting==2) {
   static const char nested[]="fatal-nested: first report retained; backtrace aborted\n";
-  text(fb,B64_HEIGHT-14,"NESTED FATAL -",1,0xf801u);
-  text(fb,B64_HEIGHT-8,"FIRST REPORT KEPT",1,0xf801u);
+  text(scr.lh-14,"NESTED FATAL -",1,0xf801u);
+  text(scr.lh-8,"FIRST REPORT KEPT",1,0xf801u);
   log_flush();sys_log_write(nested,sizeof(nested)-1);
-  show_vi(fb);
-  if(th_present()) { th_screenshot(fb,B64_WIDTH,B64_HEIGHT,2);th_exit(1); }
+  show_vi();
+  if(th_present()) { th_screenshot(scr.fb,scr.w,scr.h,2);th_exit(1); }
   for(;;)__asm__ volatile("nop");
  }
  /* The record first: it reads CP0 and the TLB before anything else does. */
@@ -147,26 +178,26 @@ static void show(const fatal_t *f)
  sp_status=*SP_STATUS;dp_status=*DP_STATUS;
  *SP_STATUS=SP_WSTATUS_SET_HALT;*DP_STATUS=DP_WSTATUS_SET_FREEZE|DP_WSTATUS_SET_FLUSH;
  log_flush();
- for(unsigned i=0;i<B64_WIDTH*B64_HEIGHT;++i)fb[i]=0x1001u;
- y=text(fb,y,"B64 FATAL",1,0xf801u);
- y=text(fb,y,"BUILD " B64_BUILD_ID,1,0xffffu);
- y=row(fb,y,0xffffu,"ELF %02X%02X%02X%02X%02X%02X%02X%02X",rec.build_id[0],rec.build_id[1],rec.build_id[2],
+ for(unsigned i=0;i<scr.w*scr.h;++i)scr.fb[i]=0x1001u;
+ y=text(y,"B64 FATAL",1,0xf801u);
+ y=text(y,"BUILD " B64_BUILD_ID,1,0xffffu);
+ y=row(y,0xffffu,"ELF %02X%02X%02X%02X%02X%02X%02X%02X",rec.build_id[0],rec.build_id[1],rec.build_id[2],
   rec.build_id[3],rec.build_id[4],rec.build_id[5],rec.build_id[6],rec.build_id[7]);
- y=text(fb,y,f->message,5,0xffffu);
- y=row(fb,y,0xafffu,"PC %08lX",(unsigned long)rec.pc);
- y=row(fb,y,0xafffu,"RA %08lX",(unsigned long)rec.ra);
- y=row(fb,y,0xafffu,"SP %08lX",(unsigned long)rec.gpr[29]);
- y=row(fb,y,0xafffu,"SR %08lX",(unsigned long)rec.sr);
- y=row(fb,y,0xafffu,"CAUSE %08lX",(unsigned long)rec.cause);
- y=row(fb,y,0xafffu,"BVA %016llX",(unsigned long long)rec.badvaddr);
- y=row(fb,y,0xafffu,"EHI %016llX",(unsigned long long)rec.entryhi);
+ y=text(y,f->message,5,0xffffu);
+ y=row(y,0xafffu,"PC %08lX",(unsigned long)rec.pc);
+ y=row(y,0xafffu,"RA %08lX",(unsigned long)rec.ra);
+ y=row(y,0xafffu,"SP %08lX",(unsigned long)rec.gpr[29]);
+ y=row(y,0xafffu,"SR %08lX",(unsigned long)rec.sr);
+ y=row(y,0xafffu,"CAUSE %08lX",(unsigned long)rec.cause);
+ y=row(y,0xafffu,"BVA %016llX",(unsigned long long)rec.badvaddr);
+ y=row(y,0xafffu,"EHI %016llX",(unsigned long long)rec.entryhi);
  /* The vector is a stash fact (exceptions the stash matched): V- otherwise. */
- y=row(fb,y,0xafffu,"V%c N%u T%u U%02X F%02X",(rec.flags&CRASHQR_F_STASH) ? (char)('0'+rec.vec) : '-',
+ y=row(y,0xafffu,"V%c N%u T%u U%02X F%02X",(rec.flags&CRASHQR_F_STASH) ? (char)('0'+rec.vec) : '-',
   (unsigned)rec.count,(unsigned)rec.tlb_valid,(unsigned)rec.unit,(unsigned)rec.flags);
- y=row(fb,y,0xffffu,"E %08lX %08lX",(unsigned long)rec.epc_words[0],(unsigned long)rec.epc_words[1]);
- y=row(fb,y,0xffffu,"E %08lX %08lX",(unsigned long)rec.epc_words[2],(unsigned long)rec.epc_words[3]);
- y=row(fb,y,0xafffu,"SPSTAT %08lX",(unsigned long)sp_status);
- y=row(fb,y,0xafffu,"DPSTAT %08lX",(unsigned long)dp_status);
+ y=row(y,0xffffu,"E %08lX %08lX",(unsigned long)rec.epc_words[0],(unsigned long)rec.epc_words[1]);
+ y=row(y,0xffffu,"E %08lX %08lX",(unsigned long)rec.epc_words[2],(unsigned long)rec.epc_words[3]);
+ y=row(y,0xafffu,"SPSTAT %08lX",(unsigned long)sp_status);
+ y=row(y,0xafffu,"DPSTAT %08lX",(unsigned long)dp_status);
  log_printf("b64 fatal: %s\nfatal-context: pc=%08lx origin=%08lx sr=%08lx cause=%08lx badvaddr=%08lx sp_status=%08lx dp_status=%08lx\n",
   f->message,(unsigned long)rec.pc,(unsigned long)f->origin,(unsigned long)rec.sr,(unsigned long)rec.cause,(unsigned long)rec.badvaddr,(unsigned long)sp_status,(unsigned long)dp_status);
  /* The log keeps all 64 bits of every register; the record (fatal-qr: its
@@ -175,22 +206,22 @@ static void show(const fatal_t *f)
   if(i==26) { log_printf("fatal-register: R26 NOT SAVED R27 NOT SAVED\n");continue; }
   log_printf("fatal-register: R%02u %016llX R%02u %016llX\n",i,(unsigned long long)f->regs->gpr[i],i+1,(unsigned long long)f->regs->gpr[i+1]);
  }
- show_vi(fb);log_flush();
+ show_vi();log_flush();
  /* The QR symbol first carries every fact but the walk, so a fault inside the
   * unwinder (nested fatal) still leaves a decodable first report. */
- qr_paint(fb,&rec);
+ qr_paint(&rec);
  {
   b64_unwind_context_t c={rec.pc,rec.gpr[29],rec.gpr[30],rec.gpr[31],
    (uint32_t)sys_stack_base(),0x80400000u,f->interrupted,
    (uint32_t)(uintptr_t)inthandler,(uint32_t)(uintptr_t)inthandler_end};
   count=b64_unwind(&c,read_word,NULL,trace,B64_UNWIND_FRAMES);
  }
- y=text(fb,y,"BACKTRACE (GUESS)",1,0xafffu);
+ y=text(y,"BACKTRACE (GUESS)",1,0xafffu);
  for(uint32_t i=0;i<count;++i) {
-  y=row(fb,y,0xffffu,"%lu %08lX",(unsigned long)i,(unsigned long)trace[i]);
+  y=row(y,0xffffu,"%lu %08lX",(unsigned long)i,(unsigned long)trace[i]);
   log_printf("fatal-backtrace: frame=%lu pc=%08lx\n",(unsigned long)i,(unsigned long)trace[i]);
  }
- if(!count)text(fb,y,"UNAVAILABLE: INVALID STACK",1,0xffffu);
+ if(!count)text(y,"UNAVAILABLE: INVALID STACK",1,0xffffu);
  if(count>1) {
   /* trace[0] is the PC already in the record; the rest are call sites. An
    * error's or assert's start at its origin's (origin - 8): the fatal
@@ -199,16 +230,16 @@ static void show(const fatal_t *f)
   if(f->kind!=CRASHQR_EXCEPTION)
    for(uint32_t i=1;i<count;++i)if(trace[i]==f->origin-8u) { first=i;break; }
   for(uint32_t i=first;i<count && rec.nframes<CRASHQR_FRAMES;++i)rec.frames[rec.nframes++]=trace[i];
-  qr_paint(fb,&rec);
+  qr_paint(&rec);
  }
  log_flush();
  log_printf("fatal-audio: status_before=%08lx status_after=%08lx length_stopped=%lu length_done=%lu\n",
   (unsigned long)ai_before,(unsigned long)*(volatile uint32_t *)0xa450000cu,
   (unsigned long)ai_stopped,(unsigned long)*(volatile uint32_t *)0xa4500004u);
  log_printf("fatal-screen: buffer=%08lx vi_origin=%08lx width=%lu frames=%lu\n",
-  (unsigned long)(uintptr_t)fb,(unsigned long)*VI_ORIGIN,(unsigned long)*VI_WIDTH,(unsigned long)count);log_flush();
+  (unsigned long)(uintptr_t)scr.fb,(unsigned long)*VI_ORIGIN,(unsigned long)*VI_WIDTH,(unsigned long)count);log_flush();
  log_report();
- if(th_present()) { th_screenshot(fb,B64_WIDTH,B64_HEIGHT,2);th_exit(1); }
+ if(th_present()) { th_screenshot(scr.fb,scr.w,scr.h,2);th_exit(1); }
  for(;;)__asm__ volatile("nop");
 }
 /* An error or an assert raises a breakpoint exception: the SDK's handler

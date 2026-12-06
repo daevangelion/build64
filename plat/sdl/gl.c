@@ -475,6 +475,8 @@ void b64_gpu_frame_end(b64_gpu_counts_t *out)
  if(out)*out=counts;
 }
 int b64_gpu_in_frame(void) { return in_frame; }
+void b64_gpu_finish(void) { }
+int b64_gpu_rows2d(void) { return B64_HEIGHT; }
 
 /* ---- the picture ---- */
 /* A picture the engine drew in software (the boot card): into the frame
@@ -498,12 +500,19 @@ void sys_present(const uint16_t *pixels)
  flush(); have_state=0; shown=1;
  pc_present();
 }
+/* SCREEN EDGE X and Y (engine/core/sys.h sys_display_set): the 4:3
+ * picture edge_x/60 of its width smaller on the left and the right,
+ * edge_y/60 of its height at the top and the bottom (a television's
+ * overscan); one screen mode. */
+static unsigned present_x,present_y;
+void sys_display_set(unsigned mode,unsigned edge_x,unsigned edge_y) { (void)mode; present_x=edge_x; present_y=edge_y; }
 void pc_present(void)
 {
  int dw,dh,x0,y0,w,h;
  SDL_GL_GetDrawableSize(pc_window,&dw,&dh);
  /* 4:3 inside the window */
  if(dw*3>=dh*4) { h=dh; w=dh*4/3; } else { w=dw; h=dw*3/4; }
+ w-=2*(w*(int)present_x/60); h-=2*(h*(int)present_y/60);
  x0=(dw-w)/2; y0=(dh-h)/2;
  gl.Disable(GL_SCISSOR_TEST);
  gl.BindFramebuffer(GL_READ_FRAMEBUFFER,fbo); gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
