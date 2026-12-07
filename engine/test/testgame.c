@@ -274,6 +274,7 @@ void game_stop_info(game_stop_t *out)
 }
 /* The view: the walker's position at eye level, level horizon. Nothing here
  * changes the game state. */
+extern void b64_test_crosshair(const game_view_t *view,uint32_t tick) __attribute__((weak));
 void game_view(int32_t player,int32_t layout,game_view_t *out)
 {
  memset(out,0,sizeof(*out));
@@ -286,7 +287,7 @@ void game_view(int32_t player,int32_t layout,game_view_t *out)
   out->z=out->sect>=0 ? getflorzofslope((int16_t)out->sect,out->x,out->y)-10240 : st->z;
   /* each player's own look: player 2 underwater, player 3 under a red tint */
   if(player==2)out->palette=1;
-  if(player==3) { out->tint_r=255; out->tint_a=80; }
+  if(player==3 && !b64_test_crosshair) { out->tint_r=255; out->tint_a=80; }
   return;
  }
  switch(fx) {
@@ -324,6 +325,7 @@ void game_draw_2d(const game_view_t *view)
  /* A split view's 2D space (b64/eng.h): HALF 320x100, QUARTER 160x100;
   * the bottom items move up by 100, a quarter's right ones by 160. */
  int32_t up=view->layout==GAME_LAYOUT_FULL ? 0 : 100,w=view->layout==GAME_LAYOUT_QUARTER ? 160 : 320;
+ if(b64_test_crosshair) { b64_test_crosshair(view,st->tick); return; }
  eng_rotatesprite(ENG_2D_VIEW,(w/2-1)<<16,(184-up)<<16,65536,0,3222,0,0,2,0,0,w-1,199-up);
  if(!eng_crosshair())eng_rotatesprite(ENG_2D_VIEW,(w/2)<<16,(90-up/2)<<16,65536,0,2319,0,0,2,0,0,w-1,199-up);
  else {

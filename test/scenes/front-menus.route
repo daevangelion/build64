@@ -4,7 +4,7 @@
 # SETTINGS); MULTIPLAYER with no link (ONLINE dimmed, NO NETWORK LINK under
 # it; DOWN leaves the cursor on SPLIT SCREEN and A then opens SPLIT SCREEN's
 # match settings: the negative control, no browse or join); B, B; SETTINGS;
-# VIDEO: TEXTURES right (SHARP), up three rows to SCREEN EDGE X (its guide
+# VIDEO: TEXTURES right (SHARP), up four rows to SCREEN EDGE X (its guide
 # frame; with or without the Expansion Pak); B (the record written); AUDIO:
 # EFFECTS VOLUME left (11); B; CONTROLS: TURN SPEED right (6); B (SETTINGS
 # on CONTROLS), B; NEW GAME, the first episode and skill: E1M1 walked;
@@ -60,6 +60,8 @@ at 124 pad 0x0800 0 0
 at 126 pad 0x0000 0 0
 at 132 pad 0x0800 0 0
 at 134 pad 0x0000 0 0
+at 136 pad 0x0800 0 0
+at 138 pad 0x0000 0 0
 at 139 shot video-edge-x
 at 140 pad 0x4000 0 0
 at 142 pad 0x0000 0 0

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# B64_TEST=1 B64_GAME=test with B64_SCENE_TEST_SOURCES=engine/render/test/crosshair.c
+# The same brightness/clip stimulus in all four viewports (stock grid).
+scene xhair-style-split-test
+start boot
+map e1m1
+ticks 60
+seed 0
+game test play
+render every-tick
+match coop 4
+at 0 pad 0 0 0
+at 0 pad 0 0 0 port 1
+at 0 pad 0 0 0 port 2
+at 0 pad 0 0 0 port 3
+observe pools
+at 4 shot off
+at 14 shot original
+at 24 shot white
+at 34 shot contrast
+at 44 shot large
+at 54 shot xl

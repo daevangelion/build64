@@ -156,6 +156,9 @@ STRINGS = {
     "PC_ONLY": "PC Only", "MS": " ms",
     "SPLIT_SCREEN": "Split Screen", "NO_LINK": "No Network Link", "VIDEO": "Video", "AUDIO": "Audio",
     "LAYOUT": "Layout", "RESOLUTION": "Resolution", "CROSSHAIR": "Crosshair",
+    "CROSSHAIR_SIZE": "Crosshair Size",
+    "XHAIR_ORIGINAL": "Original", "XHAIR_WHITE": "White", "XHAIR_CONTRAST": "Contrast",
+    "XHAIR_NORMAL": "Normal", "XHAIR_LARGE": "Large", "XHAIR_XL": "XL",
 }
 # 4.4, 1.5; the original's prompt names the PC's space bar.
 EXT_STRINGS = {"COMPLETED": "Completed", "BEST_TIME": "3D Realms Best Time:  ", "PAR_TIME": "Par Time:  ",

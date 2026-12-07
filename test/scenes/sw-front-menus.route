@@ -63,6 +63,8 @@ at 132 pad 0x0800 0 0
 at 134 pad 0x0000 0 0
 at 140 pad 0x0800 0 0
 at 142 pad 0x0000 0 0
+at 144 pad 0x0800 0 0
+at 146 pad 0x0000 0 0
 at 147 shot video-edge-x
 at 148 pad 0x4000 0 0
 at 150 pad 0x0000 0 0

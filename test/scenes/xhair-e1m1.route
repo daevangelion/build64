@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # CROSSHAIR (docs/specs/sw-view.md 11, GitHub issue #2) on Blood: title,
-# main menu, SETTINGS, VIDEO, up to CROSSHAIR (the last row: the cursor wraps;
-# with or without the Expansion Pak), A: ON (Blood's default is OFF), B
+# main menu, SETTINGS, VIDEO, up twice to CROSSHAIR (the cursor wraps;
+# with or without the Expansion Pak), A: ORIGINAL (Blood's default is OFF), B
 # back (the settings record written), B, down to NEW GAME, the first episode and
 # skill: E1M1 played with the half-blended mark (tile 2319 at 160, 90).
 # Its negative control is xhair-off-e1m1.route (the same, CROSSHAIR left
@@ -26,6 +26,8 @@ at 30 pad 0x8000 0 0
 at 32 pad 0x0000 0 0
 at 34 pad 0x8000 0 0
 at 36 pad 0x0000 0 0
+at 38 pad 0x0800 0 0
+at 40 pad 0x0000 0 0
 at 42 pad 0x0800 0 0
 at 44 pad 0x0000 0 0
 at 46 pad 0x8000 0 0

@@ -60,13 +60,14 @@ enum { B64_UI_IDLE, B64_UI_SAVING, B64_UI_LOADING, B64_UI_SAVED, B64_UI_SAVE_FAI
  * move); resolution 0 320x240 (default),
  * 1 640x240, 2 640x400 interlaced (architecture D27: RESOLUTION, shown
  * with an Expansion Pak, b64_ui.pak; without one the screen is 320x240
- * whatever it holds); crosshair 0 OFF, 1 ON (CROSSHAIR, docs/specs/sw-view.md
- * 11; default the game's, game_decl_t.crosshair; eng_crosshair). Kept in
+ * whatever it holds); crosshair 0 OFF, 1 ORIGINAL, 2 WHITE, 3 CONTRAST
+ * (default the game's, game_decl_t.crosshair; eng_crosshair returns a
+ * boolean); crosshair_size 0 NORMAL (100%), 1 LARGE (150%), 2 XL (200%). Kept in
  * the settings record (b64_save_settings_*):
  * fx..edge_x as bytes 0..6 in this order, the resolution at
  * B64_UI_SETTINGS_RESOLUTION, edge_y at B64_UI_SETTINGS_EDGE_Y, crosshair
- * at B64_UI_SETTINGS_CROSSHAIR. */
-typedef struct { uint8_t fx, music, layout, turn, look, textures, edge_x, edge_y, resolution, crosshair; } b64_ui_options_t;
+ * at B64_UI_SETTINGS_CROSSHAIR, crosshair_size at B64_UI_SETTINGS_CROSSHAIR_SIZE. */
+typedef struct { uint8_t fx, music, layout, turn, look, textures, edge_x, edge_y, resolution, crosshair, crosshair_size; } b64_ui_options_t;
 /* The MULTIPLAYER screen's match (docs/architecture.md D23), as
  * include/b64/game.h game_match_t: mode GAME_MODE_COOP..TEAMS, players
  * 2..4, episode and level in the game's table (BloodBath and teams: an
@@ -93,6 +94,8 @@ typedef struct {
  * (game_decl_t.crosshair). */
 #define B64_UI_SETTINGS_CROSSHAIR 10u
 #define B64_UI_SETTINGS_CROSSHAIR_SET 0x80u
+/* CROSSHAIR SIZE: an older record already holds 0 here (NORMAL). */
+#define B64_UI_SETTINGS_CROSSHAIR_SIZE 11u
 typedef struct {
  uint8_t state;                 /* B64_SAVE_EMPTY, _OK, _CORRUPT */
  uint8_t other;                 /* an OK save of another cart (its cart id is not this cart's): not loadable */

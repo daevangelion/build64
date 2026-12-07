@@ -23,6 +23,8 @@ at 30 pad 0x8000 0 0
 at 32 pad 0x0000 0 0
 at 34 pad 0x8000 0 0
 at 36 pad 0x0000 0 0
+at 38 pad 0x0800 0 0
+at 40 pad 0x0000 0 0
 at 42 pad 0x0800 0 0
 at 44 pad 0x0000 0 0
 at 52 shot options

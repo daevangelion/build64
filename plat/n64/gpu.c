@@ -567,7 +567,8 @@ __attribute__((noinline,cold)) static void set_rect_mode(int mode)
  rdpq_mode_begin();
  rdpq_mode_persp(false); rdpq_mode_filter(FILTER_POINT); rdpq_mode_tlut(TLUT_RGBA16);
  rdpq_mode_antialias(AA_NONE); rdpq_mode_dithering(DITHER_SQUARE_NONE);
- rdpq_mode_combiner(RDPQ_COMBINER1((TEX0,0,PRIM,0),(0,0,0,TEX0)));
+ rdpq_mode_combiner(mode&B64_GPU_RECT_MASK ? RDPQ_COMBINER1((0,0,0,PRIM),(0,0,0,TEX0)) :
+                    RDPQ_COMBINER1((TEX0,0,PRIM,0),(0,0,0,TEX0)));
  rdpq_mode_zbuf(false,false);
  rdpq_mode_alphacompare(mode&B64_GPU_CUTOUT ? 128 : 0);
  if(mode&(B64_GPU_BLEND33|B64_GPU_BLEND66)) {
@@ -594,14 +595,16 @@ __attribute__((noinline,cold)) static void set_rect_mode(int mode)
 #define RECT_RUN (RAW_WORDS/3u)
 void b64_gpu_rects(const b64_gpu_material_t *m,const b64_gpu_rect_t *r,unsigned count)
 {
- int mode=(m->flags&MODE_MASK)|B64_GPU_NO_DEPTH; volatile uint64_t *p=NULL; uint32_t colour=0,began; unsigned i;
+ int mode=(m->flags&(MODE_MASK|B64_GPU_RECT_MASK))|B64_GPU_NO_DEPTH;
+ volatile uint64_t *p=NULL; uint32_t colour=0,began; unsigned i;
  if(!gpu.in_frame || gpu.in_frame==3 || !m->texels || (m->format!=B64_GPU_CI8 && m->format!=B64_GPU_CI4) ||
-    (m->flags&(B64_GPU_WRAP_S|B64_GPU_WRAP_T|B64_GPU_FILTER|B64_GPU_DECAL)))
+    (m->flags&(B64_GPU_WRAP_S|B64_GPU_WRAP_T|B64_GPU_FILTER)))
   sys_error("gpu: rectangles of format %u flags %u",m->format,m->flags);
  if(!count)return;
  if(gpu.mode!=(mode|KIND_RECT<<8))set_rect_mode(mode);
  gpu.mode=(m->flags&MODE_MASK)|KIND_INDEXED<<8;
  b64_gpu_material(m);
+ gpu.material.flags&=(uint8_t)~B64_GPU_RECT_MASK; /* not a polygon depth bias */
  gpu.mode=mode|KIND_RECT<<8;
  gpu.ramp=NULL;   /* PRIM no longer holds a ramp end */
  began=item_ticks();

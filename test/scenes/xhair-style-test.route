@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# B64_TEST=1 B64_GAME=test with B64_SCENE_TEST_SOURCES=engine/render/test/crosshair.c
+# E1M1 with the same sprite over pure white and black: off, original, white,
+# contrast, then contrast at 150% and 200%. Include a clipped corner placement.
+scene xhair-style-test
+start boot
+map e1m1
+ticks 60
+seed 0
+game test play
+render every-tick
+observe pools
+at 4 shot off
+at 14 shot original
+at 24 shot white
+at 34 shot contrast
+at 44 shot large
+at 54 shot xl

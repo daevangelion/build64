@@ -98,8 +98,13 @@ selects, **B** goes back.
   menu text in from the sides and from the top and bottom, up to 10% at
   6, for TVs that cut the picture's edges; the 3D view stays full; a
   white frame shows the edge while you change them: raise each until the
-  frame is whole), CROSSHAIR OFF / ON (a half-transparent aiming mark at
-  the view's centre; on by default in Shadow Warrior, off in Blood and Duke).
+  frame is whole).
+- **CROSSHAIR**: OFF, ORIGINAL (the game's half-transparent mark), WHITE
+  (half-transparent white), or CONTRAST (white with a dark outline).
+  Try WHITE or CONTRAST if the original colour is hard to see over
+  composite video. **CROSSHAIR SIZE**: NORMAL (100%), LARGE (150%), or XL
+  (200%). Size and SCREEN EDGE do not move the aim point. Shadow Warrior
+  defaults to ORIGINAL; Blood and Duke default to OFF.
 - **AUDIO**: EFFECTS VOLUME and MUSIC VOLUME 0 to 15.
 - **CONTROLS**: LAYOUT STANDARD / SWAPPED, TURN SPEED and LOOK SPEED 1 to 9.
 - **Level end**: KILLS, SECRETS and TIME; A or START goes on to the next

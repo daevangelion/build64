@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-# The negative control of xhair-sw-bullet.route: the same pad steps with A
-# on CROSSHAIR, so the option is OFF and no mark is drawn; its play
+# The negative control of xhair-sw-bullet.route: LEFT on CROSSHAIR, so
+# the option is OFF and no mark is drawn; its play
 # pictures differ from xhair-sw-bullet's only where the mark is.
 # B64_GAME=sw, a `tools.cook.shadow.cart --cart sw --ui` pack, a fresh
 # B64_SAVE_FILE on the host.
@@ -29,9 +29,11 @@ at 68 pad 0x8000 0 0
 at 70 pad 0x0000 0 0
 at 72 pad 0x0800 0 0
 at 74 pad 0x0000 0 0
-at 76 pad 0x8000 0 0
+at 76 pad 0x0800 0 0
 at 78 pad 0x0000 0 0
-at 80 shot options
+at 80 pad 0x0200 0 0
+at 82 pad 0x0000 0 0
+at 83 shot options
 at 84 pad 0x4000 0 0
 at 86 pad 0x0000 0 0
 at 90 pad 0x4000 0 0

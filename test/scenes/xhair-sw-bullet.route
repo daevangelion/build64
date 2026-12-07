@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 # CROSSHAIR (docs/specs/sw-view.md 11, GitHub issue #2) on Shadow Warrior:
-# logo, intro, title (START each), main menu, SETTINGS, VIDEO, up to CROSSHAIR (the
-# last row: the cursor wraps; with or without the Expansion Pak), left ON
+# logo, intro, title (START each), main menu, SETTINGS, VIDEO, up twice
+# to CROSSHAIR (with or without the Expansion Pak), left at ORIGINAL
 # (SW's default: no settings record), B back, NEW GAME, the first episode
 # and skill: $BULLET played with the half-blended mark (tile 2326, shade
 # 10, corner-placed at the view window's centre). Its negative control is
-# xhair-off-sw-bullet.route (the same with A on CROSSHAIR: OFF). Run with
+# xhair-off-sw-bullet.route (the same with LEFT on CROSSHAIR: OFF). Run with
 # a pack cooked by `python3 -m tools.cook.shadow.cart --cart sw --ui`:
 #   B64_GAME=sw B64_PACK=<pack> BUILD_DIR=<dir> test/run/scene.py --host
 #   test/scenes/xhair-sw-bullet.route
@@ -35,7 +35,9 @@ at 68 pad 0x8000 0 0
 at 70 pad 0x0000 0 0
 at 72 pad 0x0800 0 0
 at 74 pad 0x0000 0 0
-at 80 shot options
+at 76 pad 0x0800 0 0
+at 78 pad 0x0000 0 0
+at 83 shot options
 at 84 pad 0x4000 0 0
 at 86 pad 0x0000 0 0
 at 90 pad 0x4000 0 0

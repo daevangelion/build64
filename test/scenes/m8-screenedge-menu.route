@@ -39,6 +39,8 @@ at 42 pad 0x0800 0 0
 at 44 pad 0x0000 0 0
 at 46 pad 0x0800 0 0
 at 48 pad 0x0000 0 0
+at 50 pad 0x0800 0 0
+at 52 pad 0x0000 0 0
 at 86 pad 0x0100 0 0
 at 88 pad 0x0000 0 0
 at 90 pad 0x0100 0 0

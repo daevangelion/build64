@@ -65,9 +65,9 @@ enum { SV_BROWSER, SV_ADDRESS, SV_NAME, SV_CONNECT, SV_COUNT };
 /* The options in the settings record's order (front_drop_fits); the
  * SETTINGS pages list them in the table's T_PAGE order (opt_at). */
 enum { OPT_FX, OPT_MUSIC, OPT_LAYOUT, OPT_TURN, OPT_LOOK, OPT_TEXTURES, OPT_EDGE_X, OPT_EDGE_Y, OPT_RESOLUTION,
-       OPT_CROSSHAIR, OPT_COUNT };
+       OPT_CROSSHAIR, OPT_CROSSHAIR_SIZE, OPT_COUNT };
 /* SETTINGS' pages (b64_ui.menu[M_PAGE]). */
-enum { PG_VIDEO, PG_AUDIO, PG_CONTROLS, PAGES, PAGE_ROWS = 5 };
+enum { PG_VIDEO, PG_AUDIO, PG_CONTROLS, PAGES, PAGE_ROWS = 6 };
 /* After the version 2 state bytes (front.h FRONT_M_*): the SETTINGS page
  * open, then the cursor each remembering screen had when last left
  * (mem_slot: each page, then MULTIPLAYER and SETTINGS). */
@@ -77,11 +77,12 @@ typedef char front_mem_fits[(int)M_MEM_END<=(int)sizeof(b64_ui.menu) ? 1 : -1];
 enum { MP_MODE, MP_PLAYERS, MP_EPISODE, MP_LEVEL, MP_SKILL, MP_MONSTERS, MP_WEAPONS, MP_ITEMS, MP_RESPAWN, MP_FF, MP_KEYS,
        MP_DROP, MP_FRAGS, MP_MINUTES, MP_START, MP_COUNT };
 /* The record: the options up to SCREEN EDGE X as bytes 0.., DROP PACKS,
- * RESOLUTION, SCREEN EDGE Y, then CROSSHAIR (settings_get, settings_put). */
+ * RESOLUTION, SCREEN EDGE Y, CROSSHAIR and CROSSHAIR SIZE. */
 typedef char front_drop_fits[B64_UI_SETTINGS_DROP==OPT_EDGE_Y && B64_UI_SETTINGS_RESOLUTION==B64_UI_SETTINGS_DROP+1u &&
                              B64_UI_SETTINGS_EDGE_Y==B64_UI_SETTINGS_RESOLUTION+1u &&
                              B64_UI_SETTINGS_CROSSHAIR==B64_UI_SETTINGS_EDGE_Y+1u &&
-                             sizeof(b64_ui_options_t)==OPT_COUNT && B64_UI_SETTINGS_CROSSHAIR<B64_SAVE_SETTINGS_BYTES ? 1 : -1];
+                             B64_UI_SETTINGS_CROSSHAIR_SIZE==B64_UI_SETTINGS_CROSSHAIR+1u &&
+                             sizeof(b64_ui_options_t)==OPT_COUNT && B64_UI_SETTINGS_CROSSHAIR_SIZE<B64_SAVE_SETTINGS_BYTES ? 1 : -1];
 /* One read-only table: the MIPS compiler puts const objects of 8 bytes or
  * less in .sdata, which a unit may not hold (writable sections stay
  * resident). The main menu's and the pause menu's rows. Options: label,
@@ -101,10 +102,10 @@ static const uint8_t table[T_END] = {
  S_NEW_GAME, S_LOAD_GAME, S_MULTIPLAYER, S_SETTINGS,
  S_RESUME, S_SAVE_GAME, S_LOAD_GAME, S_SETTINGS, S_QUIT,
  S_FX, S_MUSIC, S_LAYOUT, S_TURN, S_LOOK, S_TEXTURES, S_EDGE, S_EDGE, /* with X and Y: options() */
- S_RESOLUTION, S_CROSSHAIR,
- 0, 0, 0, 1, 1, 0, 0, 0, 0, 0,
- 15, 15, 1, 9, 9, 1, 6, 6, 2, 1,
- 12, 12, 0, 5, 5, 0, 0, 0, 0, 0,
+ S_RESOLUTION, S_CROSSHAIR, S_CROSSHAIR_SIZE,
+ 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0,
+ 15, 15, 1, 9, 9, 1, 6, 6, 2, 3, 2,
+ 12, 12, 0, 5, 5, 0, 0, 0, 0, 0, 0,
  0, S_SAVING, S_LOADING, S_SAVED, S_SAVE_FAILED, S_LOAD_FAILED,
  S_MODE, S_PLAYERS, S_EPISODE, S_MAP, S_SKILL, S_MONSTERS, S_WEAPONS, S_ITEMS, S_SPAWN, S_FF, S_KEYS, S_DROP_PACKS,
  S_FRAG_LIMIT, S_TIME_LIMIT, S_START,
@@ -114,9 +115,9 @@ static const uint8_t table[T_END] = {
  0, 5, 10, 15, 20, 30, 45, 60,
  S_VIDEO, S_AUDIO, S_CONTROLS,
  S_SPLIT_SCREEN, S_ONLINE,
- OPT_TEXTURES, OPT_RESOLUTION, OPT_EDGE_X, OPT_EDGE_Y, OPT_CROSSHAIR,
- OPT_FX, OPT_MUSIC, OPT_COUNT, OPT_COUNT, OPT_COUNT,
- OPT_LAYOUT, OPT_TURN, OPT_LOOK, OPT_COUNT, OPT_COUNT
+ OPT_TEXTURES, OPT_RESOLUTION, OPT_EDGE_X, OPT_EDGE_Y, OPT_CROSSHAIR, OPT_CROSSHAIR_SIZE,
+ OPT_FX, OPT_MUSIC, OPT_COUNT, OPT_COUNT, OPT_COUNT, OPT_COUNT,
+ OPT_LAYOUT, OPT_TURN, OPT_LOOK, OPT_COUNT, OPT_COUNT, OPT_COUNT
 };
 static unsigned depth(void) { return b64_ui.menu[M_DEPTH]; }
 static unsigned top(void) { return b64_ui.menu[M_ID+depth()-1u]; }
@@ -223,7 +224,8 @@ typedef char front_option_order[offsetof(b64_ui_options_t,music)==OPT_MUSIC && o
                                 offsetof(b64_ui_options_t,textures)==OPT_TEXTURES &&
                                 offsetof(b64_ui_options_t,edge_x)==OPT_EDGE_X && offsetof(b64_ui_options_t,edge_y)==OPT_EDGE_Y &&
                                 offsetof(b64_ui_options_t,resolution)==OPT_RESOLUTION &&
-                                offsetof(b64_ui_options_t,crosshair)==OPT_CROSSHAIR ? 1 : -1];
+                                offsetof(b64_ui_options_t,crosshair)==OPT_CROSSHAIR &&
+                                offsetof(b64_ui_options_t,crosshair_size)==OPT_CROSSHAIR_SIZE ? 1 : -1];
 static uint8_t *option(unsigned i) { return (uint8_t *)&b64_ui.options+i; }
 /* CROSSHAIR's default: the game's (game_decl_t.crosshair). */
 static uint8_t crosshair_default(void) { return (uint8_t)(b64_game_decl()->crosshair!=0u); }
@@ -236,12 +238,14 @@ static void settings_get(b64_ui_options_t *o)
  memcpy(o,b64_ui.settings,OPT_EDGE_Y); o->resolution=b64_ui.settings[B64_UI_SETTINGS_RESOLUTION];
  o->edge_y=y&B64_UI_SETTINGS_EDGE_Y_SET ? (uint8_t)(y&~B64_UI_SETTINGS_EDGE_Y_SET) : o->edge_x;
  o->crosshair=c&B64_UI_SETTINGS_CROSSHAIR_SET ? (uint8_t)(c&~B64_UI_SETTINGS_CROSSHAIR_SET) : crosshair_default();
+ o->crosshair_size=b64_ui.settings[B64_UI_SETTINGS_CROSSHAIR_SIZE];
 }
 static void settings_put(void)
 {
  memcpy(b64_ui.settings,&b64_ui.options,OPT_EDGE_Y); b64_ui.settings[B64_UI_SETTINGS_RESOLUTION]=b64_ui.options.resolution;
  b64_ui.settings[B64_UI_SETTINGS_EDGE_Y]=(uint8_t)(B64_UI_SETTINGS_EDGE_Y_SET|b64_ui.options.edge_y);
  b64_ui.settings[B64_UI_SETTINGS_CROSSHAIR]=(uint8_t)(B64_UI_SETTINGS_CROSSHAIR_SET|b64_ui.options.crosshair);
+ b64_ui.settings[B64_UI_SETTINGS_CROSSHAIR_SIZE]=b64_ui.options.crosshair_size;
 }
 static void act(unsigned action,unsigned arg0,unsigned arg1)
 { b64_ui.action=(uint8_t)action; b64_ui.arg0=(uint8_t)arg0; b64_ui.arg1=(uint8_t)arg1; }
@@ -512,7 +516,8 @@ static void choose(unsigned id,unsigned c)
  case MN_SAVE: if(b64_ui.has_medium)act(B64_UI_SAVE,c,0); break;
  case MN_OPTIONS:
   c=opt_at(c);
-  if(c==OPT_LAYOUT || c==OPT_TEXTURES || c==OPT_CROSSHAIR)step_option(c,*option(c) ? -1 : 1);
+  if(c==OPT_LAYOUT || c==OPT_TEXTURES || c==OPT_CROSSHAIR || c==OPT_CROSSHAIR_SIZE)
+   step_option(c,*option(c)==table[T_HI+c] ? -(int)table[T_HI+c] : 1);
   break;
  case MN_MP: if(c==MP_START) { mp_keep(); push(MN_JOIN,0); } else mp_step(c,1); break;
 #if B64_PC
@@ -714,15 +719,17 @@ static void options(void)
  heading(&l,front_string(table[T_SETTINGS+page()]));
  for(row=0;row<n;++row,y+=step) {
   unsigned i=opt_at(row),s=row_style(row,1),v=*option(i); char num[12],label[40];
-  const char *name=front_string(table[T_NAME+i]);
+  const char *name=front_string(table[T_NAME+i]),*value=num;
   /* SCREEN EDGE X and Y: the section's SCREEN EDGE and the axis */
   if(i==OPT_EDGE_X || i==OPT_EDGE_Y) { front_copy(front_copy(label,name),i==OPT_EDGE_X ? " X" : " Y"); name=label; }
   front_text(s,0,l.x,y,name,FRONT_LEFT|FRONT_STILL);
-  if(i==OPT_LAYOUT)front_text(s,0,vx,y,front_string(v ? S_SWAPPED : S_STANDARD),va|FRONT_STILL);
-  else if(i==OPT_TEXTURES)front_text(s,0,vx,y,front_string(v ? S_SHARP : S_SMOOTH),va|FRONT_STILL);
-  else if(i==OPT_CROSSHAIR)front_text(s,0,vx,y,front_string(v ? S_ON : S_OFF),va|FRONT_STILL);
-  else if(i==OPT_RESOLUTION)front_text(s,0,vx,y,res_text[v],va|FRONT_STILL);
-  else { front_number(num,v,1); front_text(s,0,vx,y,num,va|FRONT_STILL); }
+  if(i==OPT_LAYOUT)value=front_string(v ? S_SWAPPED : S_STANDARD);
+  else if(i==OPT_TEXTURES)value=front_string(v ? S_SHARP : S_SMOOTH);
+  else if(i==OPT_CROSSHAIR)value=front_string(v ? S_XHAIR_ORIGINAL+v-1u : S_OFF);
+  else if(i==OPT_CROSSHAIR_SIZE)value=front_string(S_XHAIR_NORMAL+v);
+  else if(i==OPT_RESOLUTION)value=res_text[v];
+  else front_number(num,v,1);
+  front_text(s,0,vx,y,value,va|FRONT_STILL);
   if(row==cursor())cursor_at(&l,l.x,y,0);
  }
  if(opt_at(cursor())==OPT_EDGE_X || opt_at(cursor())==OPT_EDGE_Y)guide();

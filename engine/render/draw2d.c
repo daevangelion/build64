@@ -30,12 +30,13 @@
 #include "b64/tiles.h"
 #include "b64/gpu.h"
 #include "b64/limits.h"
+#include "b64/ui.h"
 #include "engine/core/sys.h"
 #include "engine/render/rintern.h"
 #define DEPTH_Q4 40960   /* 2,560 map units: side 256 per column, up 266.67 per row */
 #define BATCH 255u       /* entries a batch holds: indices and layers fit a byte */
 #define AHEAD 4u         /* multi-piece tiles a frame notes for prefetching */
-#define MODE_FLAGS (B64_GPU_CUTOUT|B64_GPU_BLEND33|B64_GPU_BLEND66)
+#define MODE_FLAGS (B64_GPU_CUTOUT|B64_GPU_BLEND33|B64_GPU_BLEND66|B64_GPU_RECT_MASK)
 /* A rectangle of the batch with its material. */
 typedef struct {
  b64_gpu_rect_t r;
@@ -309,7 +310,7 @@ static int32_t start_of(int64_t at20,int64_t step20,int64_t step10,int32_t n)
  if(s5<<15<hi)return (int32_t)s5;
  return (int32_t)((at20+(step20-step)*(n-1)/2+(1<<14))>>15);
 }
-static int rects(const pic_t *p)
+static int rects(const pic_t *p,int32_t dy)
 {
  const b64_tile_t *tile=p->tile;
  int64_t x0=(int64_t)p->sx-(int64_t)p->ax*p->zoom,x1=x0+(int64_t)p->w*p->zoom;
@@ -342,7 +343,7 @@ static int rects(const pic_t *p)
    /* Source rows of the piece (16.16), as drawn: a y-flip mirrors them. */
    int64_t row=tile->height==p->h ? (int64_t)(k ? c1 : c0)<<16 : ((int64_t)(k ? c1 : c0)*p->h<<16)/tile->height;
    int64_t gy=p->yflip ? ((int64_t)p->h<<16)-row : row;
-   edge[k]=screen_y(p->layer,(int64_t)p->sy+((gy-((int64_t)p->ay<<16))*p->zoom>>16));
+   edge[k]=screen_y(p->layer,(int64_t)p->sy+((gy-((int64_t)p->ay<<16))*p->zoom>>16))+dy;
   }
   top=p->yflip ? edge[1] : edge[0]; bottom=p->yflip ? edge[0] : edge[1];
   ya=pixel_of(top); yb=pixel_of(bottom);
@@ -357,6 +358,38 @@ static int rects(const pic_t *p)
   append(p,&got,&r,c1-c0);
  }
  return 1;
+}
+/* Only the tagged, unrotated CI sprites use these presentations. Scale
+ * around the normal image's centre, even for a corner or offset anchor.
+ * The outline uses the same mask displaced by one 2D grid pixel; each
+ * stamp is clipped by rects() before it can touch its neighbour's view. */
+__attribute__((noinline,cold)) static int crosshair_rects(pic_t *p)
+{
+ /* Cold colours: the MIPS small-data section is pinned for hot state.
+  * Eight bytes there can push the following BSS past its 8 KiB boundary. */
+ static const uint8_t ink[8] __attribute__((section(".rodata.crosshair")))={0,0,0,255,255,255,255,255};
+ unsigned style=b64_ui.options.crosshair, size=b64_ui.options.crosshair_size;
+ int32_t x,y,sx,delta;
+ if(size && p->zoom<=INT32_MAX/2) {
+  delta=size==1u ? p->zoom/2 : p->zoom;
+  p->sx-=(int32_t)((int64_t)(p->w-2*p->ax)*delta/2);
+  p->sy-=(int32_t)((int64_t)(p->h-2*p->ay)*delta/2);
+  p->zoom+=delta;
+ }
+ if(style<2u)return rects(p,0);
+ if(p->tile->format!=B64_GPU_CI4 && p->tile->format!=B64_GPU_CI8)return 0;
+ p->flags|=B64_GPU_RECT_MASK;
+ if(style==3u) {
+  p->flags&=(uint8_t)~B64_GPU_BLEND50;
+  p->rgb=ink; sx=p->sx;
+  for(y=-1;y<=1;++y)for(x=-1;x<=1;++x)if(x || y) {
+   p->sx=sx+x*65536;
+   (void)rects(p,y*65536);
+  }
+  p->sx=sx;
+ }
+ p->rgb=ink+4;
+ return rects(p,0);
 }
 /* The general path: a quad per piece through the 3D back end. A few times
  * a frame at most (rotated pictures): out of the hot code, made for size. */
@@ -462,7 +495,15 @@ void eng_rotatesprite(int32_t layer,int32_t sx,int32_t sy,int32_t zoom,int32_t a
   for(i=0;i<d2.ahead && d2.next[i]!=picnum;++i) { }
   if(i==d2.ahead && d2.ahead<AHEAD)d2.next[d2.ahead++]=picnum;
  }
- if(!(angle&2047) && zoom>0 && rects(&p))return;
+ if(!(angle&2047) && zoom>0) {
+  if(half && (b64_ui.options.crosshair>=2 || b64_ui.options.crosshair_size)) {
+   if(crosshair_rects(&p))return;
+   /* RECT_MASK shares the polygon-only DECAL bit. The tagged crosshair
+    * fits the CI rect path; never pass the alias to the general path. */
+   p.flags=(uint8_t)((p.flags&~B64_GPU_RECT_MASK)|B64_GPU_BLEND50);
+   p.rgb=b64_tiles_shade((unsigned)pal&255u)+4*clamp(shade,0,63);
+  } else if(rects(&p,0))return;
+ }
  flush();
  quads(&p,angle);
 }

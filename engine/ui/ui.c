@@ -323,16 +323,16 @@ static void apply_options(void)
  eng_snd_volume((int32_t)o->fx*17,(int32_t)o->music*17);
  b64_render_sharp=o->textures; b64_draw2d_edge_x=o->edge_x; b64_draw2d_edge_y=o->edge_y;
  log_printf("ui: options fx=%u music=%u layout=%u turn=%u look=%u (volume fx=%ld music=%ld of 255) textures=%u edge=%u,%u"
-            " crosshair=%u\n",
+            " crosshair=%u crosshair_size=%u\n",
             o->fx,o->music,o->layout,o->turn,o->look,(long)o->fx*17,(long)o->music*17,o->textures,o->edge_x,o->edge_y,
-            o->crosshair);
+            o->crosshair,o->crosshair_size);
  log_flush();
 }
 /* b64/eng.h: the option while the front end runs, else the game's default
  * (a scene without the front end, the server: as a cart without a record). */
 int32_t eng_crosshair(void)
 {
- return ui.route ? b64_ui.options.crosshair : b64_game_decl()->crosshair!=0u;
+ return (ui.route ? b64_ui.options.crosshair : b64_game_decl()->crosshair)!=0u;
 }
 /* The options at boot: this cart's settings record when the medium holds
  * an intact one whose values are all in range (unit front checks them and

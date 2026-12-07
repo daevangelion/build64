@@ -52,6 +52,8 @@ at 146 pad 0x0800 0 0
 at 148 pad 0x0000 0 0
 at 150 pad 0x0800 0 0
 at 152 pad 0x0000 0 0
+at 154 pad 0x0800 0 0
+at 156 pad 0x0000 0 0
 at 162 pad 0x0100 0 0
 at 164 pad 0x0000 0 0
 at 166 pad 0x0100 0 0

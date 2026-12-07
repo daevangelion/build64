@@ -218,6 +218,13 @@ has 93 strings, a version 2 pack 99: the front unit refuses either (check
 (D29 first numbered these 93..99 and pushed version 2's to 100..105, off
 6.1's ids; m9-menus2 put them back.)
 
+Ids 106..112 are VIDEO's CROSSHAIR SIZE label, then ORIGINAL, WHITE,
+CONTRAST, NORMAL, LARGE and XL. OFF keeps its existing id. Re-cook a
+pack without these strings (front check 7). The settings record's
+CROSSHAIR byte 10 remains `0x80 | mode`: older OFF and ON records become
+OFF and ORIGINAL, and an absent mode uses the game's default. Byte 11
+holds the size (0, 1 or 2); an older record's zero means NORMAL.
+
 ## 3. Blood's values and where they come from
 
 | Value | Source |
@@ -268,7 +275,7 @@ view as play left it, undimmed.
 | skill list (DIFFICULTY) | `b64_ui.skill[0..skills)`, cursor opens on `skill_default` | action NEW_GAME (episode, skill) |
 | load slots | per slot: number, EMPTY / DAMAGED / its level title, detail `<MAP>  m:ss` (DETAIL) for a good slot, MAP the saved map's name in capitals; NO SAVE MEDIUM at NOTE_Y without a medium | action LOAD (slot), only for a B64_SAVE_OK slot (others in OFF) |
 | save slots (pause) | as load | action SAVE (slot), any slot with a medium |
-| SETTINGS pages (banner: the page's name) | VIDEO: TEXTURES SMOOTH / SHARP, RESOLUTION with an Expansion Pak, SCREEN EDGE X 0..6, SCREEN EDGE Y 0..6 (the section's string EDGE, SCREEN EDGE, and the axis), CROSSHAIR OFF / ON (the section's OFF and ON; default the game's, `docs/specs/sw-view.md` 11). AUDIO: EFFECTS VOLUME 0..15, MUSIC VOLUME 0..15. CONTROLS: LAYOUT STANDARD / SWAPPED, TURN SPEED 1..9, LOOK SPEED 1..9. Name left, value right; on either SCREEN EDGE row a white one-pixel frame at the HUD's inset edge (`docs/design/render.md` 6.3) | left / right: one step within the range, action OPTIONS per step (SCREEN EDGE X and Y move the HUD and text from the next frame, RESOLUTION changes the screen at once, `docs/design/render.md` 6.3); A on LAYOUT, TEXTURES and CROSSHAIR toggles; B back writes the settings record when a value changed (`n64-save.md` 4) |
+| SETTINGS pages (banner: the page's name) | VIDEO: TEXTURES SMOOTH / SHARP, RESOLUTION with an Expansion Pak, SCREEN EDGE X 0..6, SCREEN EDGE Y 0..6 (the section's string EDGE, SCREEN EDGE, and the axis), CROSSHAIR OFF / ORIGINAL / WHITE / CONTRAST (default OFF or ORIGINAL per game), CROSSHAIR SIZE NORMAL / LARGE / XL (100% / 150% / 200%). AUDIO: EFFECTS VOLUME 0..15, MUSIC VOLUME 0..15. CONTROLS: LAYOUT STANDARD / SWAPPED, TURN SPEED 1..9, LOOK SPEED 1..9. Name left, value right; on either SCREEN EDGE row a white one-pixel frame at the HUD's inset edge (`docs/design/render.md` 6.3) | left / right: one step within the range, action OPTIONS per step (SCREEN EDGE X and Y move the HUD and text from the next frame, RESOLUTION changes the screen at once, `docs/design/render.md` 6.3); A cycles LAYOUT, TEXTURES, CROSSHAIR and CROSSHAIR SIZE; B back writes the settings record when a value changed (`n64-save.md` 4) |
 | pause (PAUSED) | RESUME, SAVE GAME, LOAD GAME, SETTINGS (the same SETTINGS), QUIT TO TITLE | RESUME and QUIT are actions; START or B: RESUME |
 | statistics | banner: the level title; KILLS a / b, SECRETS a / b, TIME m:ss (level ticks / 30); PRESS START | A or START: action CONTINUE |
 

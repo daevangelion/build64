@@ -68,6 +68,8 @@ at 322 pad 0x0800 0 0
 at 324 pad 0x0000 0 0
 at 330 pad 0x0800 0 0
 at 332 pad 0x0000 0 0
+at 338 pad 0x0800 0 0
+at 340 pad 0x0000 0 0
 at 354 pad 0x0100 0 0
 at 356 pad 0x0000 0 0
 at 362 pad 0x0100 0 0

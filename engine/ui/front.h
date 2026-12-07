@@ -45,7 +45,8 @@ enum {
  /* the menus of architecture D29: MULTIPLAYER's SPLIT SCREEN and ONLINE's
   * reason line, SETTINGS' pages and the rows whose labels were the
   * front's own */
- S_SPLIT_SCREEN = S_EXT + 6, S_NO_LINK, S_VIDEO, S_AUDIO, S_LAYOUT, S_RESOLUTION, S_CROSSHAIR, S_COUNT
+ S_SPLIT_SCREEN = S_EXT + 6, S_NO_LINK, S_VIDEO, S_AUDIO, S_LAYOUT, S_RESOLUTION, S_CROSSHAIR,
+ S_CROSSHAIR_SIZE, S_XHAIR_ORIGINAL, S_XHAIR_WHITE, S_XHAIR_CONTRAST, S_XHAIR_NORMAL, S_XHAIR_LARGE, S_XHAIR_XL, S_COUNT
 };
 /* Version 2 (docs/formats/n64-ui.md 6): the optional front-end features a
  * game's section may use. B64_UI_EXT 0 compiles them out of a build whose

@@ -41,6 +41,8 @@ at 84 pad 0x0800 0 0
 at 86 pad 0x0000 0 0
 at 92 pad 0x0800 0 0
 at 94 pad 0x0000 0 0
+at 96 pad 0x0800 0 0
+at 98 pad 0x0000 0 0
 at 144 pad 0x0100 0 0
 at 146 pad 0x0000 0 0
 at 152 pad 0x0100 0 0

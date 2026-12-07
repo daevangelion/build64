@@ -45,6 +45,9 @@ enum {
   * else point sampled. Cut-outs keep pixels at least half opaque. */
  B64_GPU_FILTER = 128
 };
+/* b64_gpu_rects only: texel alpha masks the rectangle's unmodulated RGB.
+ * Shares the polygon-only DECAL bit; the two drawing APIs do not mix. */
+#define B64_GPU_RECT_MASK B64_GPU_DECAL
 typedef struct {
  int32_t side, up, depth;
  int16_t s, t;          /* texels * 32, relative to the piece's first texel */
@@ -129,7 +132,8 @@ void b64_gpu_target(uint16_t *pixels, int32_t horizon_q8);
  *   (floor((32 s + (x - x0) dsdx) / 1024), floor((32 t + (y - y0) dtdy) / 1024))
  * clamped to the piece, times (r, g, b) / 256 as a polygon's vertex colour.
  * The material: CI8 or CI4 texels with their palette, flags CUTOUT,
- * BLEND33, BLEND66 or BLEND50 (NO_DEPTH implied; no wrap, filter or decal). */
+ * BLEND33, BLEND66 or BLEND50, and RECT_MASK (NO_DEPTH implied; no wrap
+ * or filter). */
 typedef struct {
  int16_t x0, y0, x1, y1; /* 2D grid pixels, 0 <= x0 < x1 <= width, 0 <= y0 < y1 <= b64_gpu_rows2d() */
  int16_t s, t;           /* texels * 32 at pixel (x0, y0), relative to the piece */

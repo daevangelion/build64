@@ -44,6 +44,8 @@ at 130 pad 0x0800 0 0
 at 132 pad 0x0000 0 0
 at 134 pad 0x0800 0 0
 at 136 pad 0x0000 0 0
+at 138 pad 0x0800 0 0
+at 140 pad 0x0000 0 0
 at 146 pad 0x0100 0 0
 at 148 pad 0x0000 0 0
 at 150 pad 0x0100 0 0

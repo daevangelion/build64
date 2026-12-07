@@ -583,18 +583,19 @@ void b64_gpu_viewport(int x0,int y0,int shift,int32_t horizon_q8)
  * first pixel, the steps added per pixel, point sampled. */
 void b64_gpu_rects(const b64_gpu_material_t *m,const b64_gpu_rect_t *r,unsigned count)
 {
- unsigned i;
+ unsigned i; int mask=(m->flags&B64_GPU_RECT_MASK)!=0;
  if(!in_frame || target || !m->texels || (m->format!=B64_GPU_CI8 && m->format!=B64_GPU_CI4) ||
-    (m->flags&~(B64_GPU_CUTOUT|B64_GPU_BLEND33|B64_GPU_BLEND66|B64_GPU_NO_DEPTH)))
+    (m->flags&~(B64_GPU_CUTOUT|B64_GPU_BLEND33|B64_GPU_BLEND66|B64_GPU_NO_DEPTH|B64_GPU_RECT_MASK)))
   sys_error("gpu: rectangles of format %u flags %u",m->format,m->flags);
  if(!count)return;
  b64_gpu_material(m);
- material.flags|=B64_GPU_NO_DEPTH;
+ material.flags=(uint8_t)((material.flags&~B64_GPU_RECT_MASK)|B64_GPU_NO_DEPTH);
  for(i=0;i<count;++i,++r) {
   unsigned s8[3]; int px,py;
+  uint32_t rgb=(uint32_t)r->r<<24|(uint32_t)r->g<<16|(uint32_t)r->b<<8;
   if(r->x0<0 || r->y0<0 || r->x1>W || r->y1>H || r->x0>=r->x1 || r->y0>=r->y1)
    sys_error("gpu: rectangle %d %d %d %d",r->x0,r->y0,r->x1,r->y1);
-  s8[0]=r->r; s8[1]=r->g; s8[2]=r->b;
+  s8[0]=mask ? 256u : r->r; s8[1]=mask ? 256u : r->g; s8[2]=mask ? 256u : r->b;
   for(py=r->y0;py<r->y1;++py) {
    int32_t t=32*r->t+(py-r->y0)*r->dtdy;
    if(py<clip_top || py>=clip_bottom)continue;
@@ -603,7 +604,7 @@ void b64_gpu_rects(const b64_gpu_material_t *m,const b64_gpu_rect_t *r,unsigned 
     if(px<clip_left || px>=clip_right)continue;
     colour=texel(s/1024.0,t/1024.0);
     if((material.flags&B64_GPU_CUTOUT) && (colour&255u)<128u)continue;
-    put(px,py,colour,s8,0.0f);
+    put(px,py,mask ? rgb : colour,s8,0.0f);
    }
   }
  }

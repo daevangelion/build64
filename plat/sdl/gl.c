@@ -40,7 +40,7 @@
  X(void,LinkProgram,(GLuint)) X(void,GetProgramiv,(GLuint,GLenum,GLint *)) \
  X(void,GetProgramInfoLog,(GLuint,GLsizei,GLsizei *,GLchar *)) X(void,UseProgram,(GLuint)) \
  X(GLint,GetUniformLocation,(GLuint,const GLchar *)) X(void,Uniform1i,(GLint,GLint)) \
- X(void,Uniform1f,(GLint,GLfloat)) X(void,Uniform4f,(GLint,GLfloat,GLfloat,GLfloat,GLfloat)) \
+ X(void,Uniform4f,(GLint,GLfloat,GLfloat,GLfloat,GLfloat)) \
  X(void,GenTextures,(GLsizei,GLuint *)) X(void,BindTexture,(GLenum,GLuint)) \
  X(void,TexImage2D,(GLenum,GLint,GLint,GLsizei,GLsizei,GLint,GLenum,GLenum,const void *)) \
  X(void,TexParameteri,(GLenum,GLenum,GLint)) X(void,ActiveTexture,(GLenum)) \
@@ -113,9 +113,10 @@ static const char vs_body[]=
  "out vec2 v_uv; NOPERSP out vec3 v_col;\n"
  "void main() { gl_Position=a_pos; v_uv=a_uv; v_col=a_col.rgb*(1.0/256.0); }\n";
 static const char fs_body[]=
- "uniform sampler2D u_tex; uniform vec4 u_flat; uniform float u_cut;\n"
+ "uniform sampler2D u_tex; uniform vec4 u_flat; uniform int u_cut;\n"
  "in vec2 v_uv; NOPERSP in vec3 v_col; out vec4 o_col;\n"
- "void main() { vec4 t=texture(u_tex,v_uv)*u_flat; if(t.a<u_cut) discard; o_col=vec4(t.rgb*v_col,1.0); }\n";
+ "void main() { vec4 t=texture(u_tex,v_uv)*u_flat; if((u_cut&1)!=0 && t.a<0.5) discard;"
+ " o_col=vec4((u_cut&2)!=0 ? v_col*(256.0/255.0) : t.rgb*v_col,1.0); }\n";
 int pc_gl_boot(int es)
 {
  static const uint8_t one[4]={255,255,255,255};
@@ -295,7 +296,7 @@ static void apply(const state_t *s)
   if(!s->blend)gl.Disable(GL_BLEND);
   else { gl.Enable(GL_BLEND); gl.BlendColor(0,0,0,(float)s->blend/255.0f); }
  }
- if(!have_state || s->cut!=cur.cut)gl.Uniform1f(u_cut,s->cut ? 0.5f : -1.0f);
+ if(!have_state || s->cut!=cur.cut)gl.Uniform1i(u_cut,s->cut);
  if(!have_state || memcmp(s->flat,cur.flat,sizeof(cur.flat)))gl.Uniform4f(u_flat,s->flat[0],s->flat[1],s->flat[2],s->flat[3]);
  cur=*s; have_state=1;
 }
@@ -382,6 +383,7 @@ static void material_state(int rect)
   if(!rect)s.sampler=(uint8_t)((f&B64_GPU_FILTER ? 1u : 0u)|(f&B64_GPU_WRAP_S ? 2u : 0u)|(f&B64_GPU_WRAP_T ? 4u : 0u));
  } else { s.tex=white; colour5551(material.flat,s.flat); }
  s.cut=(uint8_t)(material.texels && (f&B64_GPU_CUTOUT));
+ if(rect && (f&B64_GPU_RECT_MASK))s.cut|=2u;
  s.blend=(f&B64_GPU_BLEND50)==B64_GPU_BLEND50 ? 128u : f&B64_GPU_BLEND33 ? 85u : f&B64_GPU_BLEND66 ? 170u : 0u;
  s.depth=(uint8_t)(rect || (f&B64_GPU_NO_DEPTH) ? DEPTH_NONE : s.blend ? DEPTH_TEST : DEPTH_WRITE);
  apply(&s);
@@ -453,12 +455,13 @@ void b64_gpu_rects(const b64_gpu_material_t *m,const b64_gpu_rect_t *r,unsigned 
 {
  unsigned i;
  if(!in_frame || !m->texels || (m->format!=B64_GPU_CI8 && m->format!=B64_GPU_CI4) ||
-    (m->flags&~(B64_GPU_CUTOUT|B64_GPU_BLEND33|B64_GPU_BLEND66|B64_GPU_NO_DEPTH)))
+    (m->flags&~(B64_GPU_CUTOUT|B64_GPU_BLEND33|B64_GPU_BLEND66|B64_GPU_NO_DEPTH|B64_GPU_RECT_MASK)))
   sys_error("gpu: rectangles of format %u flags %u",m->format,m->flags);
  if(!count)return;
  b64_gpu_material(m);
  material.flags|=B64_GPU_NO_DEPTH;
  material_state(1);
+ material.flags&=(uint8_t)~B64_GPU_RECT_MASK;
  for(i=0;i<count;++i,++r) {
   double s0,s1,t0,t1,w=(double)material.width*1024.0,h=(double)material.rows*1024.0; uint8_t rgb[3];
   if(r->x0<0 || r->y0<0 || r->x1>W || r->y1>H || r->x0>=r->x1 || r->y0>=r->y1)

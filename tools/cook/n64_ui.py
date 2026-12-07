@@ -97,6 +97,9 @@ STRING_MAX_EXT = 40               # version 2 (n64-ui.md 6; sw-ui.md G16)
 MENU_STRINGS = (
     ("SPLIT_SCREEN", "SPLIT SCREEN"), ("NO_LINK", "NO NETWORK LINK"), ("VIDEO", "VIDEO"), ("AUDIO", "AUDIO"),
     ("LAYOUT", "LAYOUT"), ("RESOLUTION", "RESOLUTION"), ("CROSSHAIR", "CROSSHAIR"),
+    ("CROSSHAIR_SIZE", "CROSSHAIR SIZE"),
+    ("XHAIR_ORIGINAL", "ORIGINAL"), ("XHAIR_WHITE", "WHITE"), ("XHAIR_CONTRAST", "CONTRAST"),
+    ("XHAIR_NORMAL", "NORMAL"), ("XHAIR_LARGE", "LARGE"), ("XHAIR_XL", "XL"),
 )
 # A look's texts: every string but version 2's, in id order (build puts
 # version 2's at EXT_AT, between the two).

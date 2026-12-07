@@ -660,6 +660,17 @@ about 44 us of CPU per call on the cart, 3 to 7 ms a frame.
   + MEMORY_RGB x (1 - IN_ALPHA)). The host takes (picture + frame + 1) / 2
   per channel; it needs no lookup table and no pool memory, and works in
   every screen mode and split view like any other rectangle.
+- **Crosshair appearance.** At normal size ORIGINAL uses the unchanged
+  half-blend path. WHITE uses the same 50% blend but takes RGB from the
+  rectangle's white colour, and alpha from the game's tile. CONTRAST draws
+  an opaque dark outline (the same mask offset by one grid pixel in eight
+  directions) behind an opaque white centre. `B64_GPU_RECT_MASK` selects
+  the alpha-only texture in the rectangle path; it reuses the materials'
+  polygon-only DECAL bit but never reaches the polygon decoder. All three
+  styles keep the normal picture's centre at 100%, 150% and 200%. The
+  existing tile and batch are reused without cache or pool growth. The
+  viewport and caller clip apply to every stamp; SCREEN EDGE doesn't move
+  the mark.
 - **The 640x400 screen (architecture D27, Expansion Pak).** The VI
   stretches the 400 rows over the 4:3 picture (480 interlaced lines, a
   pixel 1.2 lines high). The 3D view is projected as everywhere in the

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # M8 (ViEdge, HudEdge: docs/design/render.md 6.3): SCREEN EDGE X and Y in each of
 # the Expansion Pak's display modes (architecture D27), on SETTINGS' VIDEO
-# page (title, main menu, SETTINGS, VIDEO, up past CROSSHAIR to SCREEN EDGE
+# page (title, main menu, SETTINGS, VIDEO, up past the crosshair rows to SCREEN EDGE
 # X): per mode 320x240, 640x240, 640x400 interlaced the menu at X/Y 0/0,
 # 6/0 (X right 6) and 0/6 (X back, Y right 6), then Y back, up to RESOLUTION,
 # right, down to SCREEN EDGE X: the guide frame and the text at the inset
@@ -36,6 +36,8 @@ at 42 pad 0x0800 0 0
 at 44 pad 0x0000 0 0
 at 46 pad 0x0800 0 0
 at 48 pad 0x0000 0 0
+at 50 pad 0x0800 0 0
+at 52 pad 0x0000 0 0
 at 78 pad 0x0100 0 0
 at 80 pad 0x0000 0 0
 at 82 pad 0x0100 0 0
