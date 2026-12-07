@@ -4,12 +4,14 @@ duke-data.md, duke-static.md, duke-ui.md) against synthetic inputs made
 here, and the counts the specs give against the player's data when it is
 present ($B64_WORK/data/duke)."""
 import hashlib
+import io
 import os
 import pathlib
 import struct
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -91,6 +93,17 @@ class SharewareTest(unittest.TestCase):
     def test_archive_rejects_non_pinned_bytes(self):
         with self.assertRaisesRegex(ValueError, "3dduke13.zip"):
             shareware.unpack(b"not the pinned archive")
+
+    def test_fetch_requests_archive_as_build64_and_does_not_cache_wrong_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                shareware.urllib.request, "urlopen", return_value=io.BytesIO(b"not the archive")) as open_url:
+            cache = pathlib.Path(tmp) / shareware.ARCHIVE
+            with self.assertRaisesRegex(ValueError, "3dduke13.zip"):
+                shareware.main(["--fetch", str(cache)])
+            self.assertFalse(cache.exists())
+            open_url.assert_called_once()
+            self.assertIsInstance(open_url.call_args.args[0], shareware.urllib.request.Request)
+            self.assertEqual(open_url.call_args.args[0].get_header("User-agent"), "build64-shareware/1")
 
     @unittest.skipUnless((SHAREWARE_DATA / source.GRP).is_file(),
                          "no Duke shareware extract")

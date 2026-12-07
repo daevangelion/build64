@@ -5,7 +5,7 @@ extract of Atomic Edition.
 
 | Input | Bytes | SHA-256 |
 |---|---:|---|
-| [`3dduke13.zip`](https://www.classicdosgames.com/files/games/apogee/3dduke13.zip) | 5,924,374 | `c67efd179022bc6d9bde54f404c707cbcbdc15423c20be72e277bc2bdddf3d0e` |
+| [`3dduke13.zip`](https://dosgames.com/files/3dduke13.zip) | 5,924,374 | `c67efd179022bc6d9bde54f404c707cbcbdc15423c20be72e277bc2bdddf3d0e` |
 | `DN3DSW13.SHR` | 5,848,108 | `a6c010e735a8f8d910807d41985f16379583cd9d81f14a1e4634f30d04b881e4` |
 | `DUKE3D.GRP` | 11,035,779 | `f943d0c2e2a0803a644a2107c81ea897dec87596d9dd1a6a432131ad6f5818d6` |
 

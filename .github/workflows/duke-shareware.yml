@@ -88,7 +88,7 @@ jobs:
           alongside the ROM. See LICENSE.TXT in that archive for the original
           terms, including the requirement to include the original files
           without modification. Archive SHA-256: $ARCHIVE_SHA256
-          https://www.classicdosgames.com/files/games/apogee/3dduke13.zip
+          https://dosgames.com/files/3dduke13.zip
 
           The build64 engine is MIT; the linked Duke game code is GPL-2.0-only.
           Corresponding source and build instructions:

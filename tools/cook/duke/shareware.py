@@ -16,7 +16,7 @@ from ..blood.shareware import write
 from ..strict import need
 
 ARCHIVE = "3dduke13.zip"
-URL = f"https://www.classicdosgames.com/files/games/apogee/{ARCHIVE}"
+URL = f"https://dosgames.com/files/{ARCHIVE}"
 SIZE = 5_924_374
 SHA256 = "c67efd179022bc6d9bde54f404c707cbcbdc15423c20be72e277bc2bdddf3d0e"
 MEMBER = "DN3DSW13.SHR"
@@ -53,7 +53,8 @@ def main(argv=None):
     ap.add_argument("-o", "--output", type=pathlib.Path, help="extract only DUKE3D.GRP to this directory")
     ns = ap.parse_args(argv)
     if ns.fetch is not None and not ns.fetch.exists():
-        with urllib.request.urlopen(URL, timeout=60) as response:
+        request = urllib.request.Request(URL, headers={"User-Agent": "build64-shareware/1"})
+        with urllib.request.urlopen(request, timeout=60) as response:
             archive = response.read(SIZE + 1)
     else:
         archive = (ns.archive or ns.fetch).read_bytes()
