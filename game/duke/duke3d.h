@@ -121,7 +121,6 @@ enum {
 
 #define    ALT_IS_PRESSED ( KB_KeyPressed( sc_RightAlt ) || KB_KeyPressed( sc_LeftAlt ) )
 #define    SHIFTS_IS_PRESSED ( KB_KeyPressed( sc_RightShift ) || KB_KeyPressed( sc_LeftShift ) )
-#define    RANDOMSCRAP EGS(s->sectnum,s->x+(TRAND&255)-128,s->y+(TRAND&255)-128,s->z-(8<<8)-(TRAND&8191),SCRAP6+(TRAND&15),-8,48,48,TRAND&2047,(TRAND&63)+64,-512-(TRAND&2047),i,5)
 
 #define    BLACK 0
 #define    DARKBLUE 1
@@ -255,21 +254,6 @@ enum { DUKE_PAL_BASE = 0, DUKE_PAL_WATER = 1, DUKE_PAL_SLIME = 5, DUKE_PAL_TITLE
 
 typedef struct
 {
-    short i;
-    int voice;
-} SOUNDOWNER;
-
-#define __USRHOOKS_H
-
-enum USRHOOKS_Errors
-   {
-   USRHOOKS_Warning = -2,
-   USRHOOKS_Error   = -1,
-   USRHOOKS_Ok      = 0
-   };
-
-typedef struct
-{
     signed char avel, horz;
     short fvel, svel;
     unsigned int bits;
@@ -280,14 +264,6 @@ extern input inputfifo[MOVEFIFOSIZ][MAXPLAYERS], sync[MAXPLAYERS];
 extern input recsync[RECSYNCBUFSIZ];
 
 extern int movefifosendplc;
-
-typedef struct
-{
-    char *ptr;
-    unsigned char lock;
-    int  length, num;
-	 int numall;	// total number of this sound played in any way
-} SAMPLE;
 
 struct animwalltype
 {
@@ -433,16 +409,14 @@ extern unsigned char scantoasc[128],ready2send;
 extern unsigned char scantoascwithshift[128];
 
 //extern fx_device device;
-extern SAMPLE Sound[ NUM_SOUNDS ];
 extern int32 VoiceToggle,AmbienceToggle;
-extern SOUNDOWNER SoundOwner[NUM_SOUNDS][4];
 
 extern unsigned char playerreadyflag[MAXPLAYERS],playerquitflag[MAXPLAYERS];
 #ifdef DUKE_CON_COMPILER
 extern char sounds[NUM_SOUNDS][14];
 #else
 // the compiled scripts' name tables, read in place in the CON image (dukecon.c)
-extern char (*sounds)[14]; // [NUM_SOUNDS]
+extern char *sounds[NUM_SOUNDS];
 #endif
 
 	// JBF 20040531: adding 16 extra to the script so we have some leeway
@@ -462,12 +436,14 @@ extern int *parsing_actor;
 extern int *actorscrptr[MAXTILES];
 extern char actortype[MAXTILES];
 #define ACTORSCR(t) (actorscrptr[t])
+#define ACTORTYPE(t) (actortype[t])
 #else
-// a tile's actor entry and actor type, read in the CON image (dukecon.c):
-// the entry as a script word offset, -1 for none
-extern const int32_t *duke_actor_entry;
-extern const unsigned char *actortype;
-#define ACTORSCR(t) (duke_actor_entry[t] < 0 ? (int *)0 : script + duke_actor_entry[t])
+// a tile's actor entry (its script, NULL for none) and actor type, from the
+// CON image's actor list (dukecon.c)
+int *duke_actor_script(int t);
+unsigned char duke_actor_type(int t);
+#define ACTORSCR(t) duke_actor_script(t)
+#define ACTORTYPE(t) duke_actor_type(t)
 #endif
 extern char *music_pointer;
 
@@ -476,13 +452,13 @@ extern char ipath[80],opath[80];
 #ifdef DUKE_CON_COMPILER
 extern char music_fn[4][11][13];
 #else
-extern char (*music_fn)[11][13]; // [4]
+extern char *music_fn[4][11];
 #endif
 extern unsigned char music_select;
 #ifdef DUKE_CON_COMPILER
 extern char env_music_fn[4][13];
 #else
-extern char (*env_music_fn)[13]; // [4]
+extern char *env_music_fn[4];
 #endif
 extern short camsprite;
 
@@ -539,7 +515,7 @@ extern int soundsiz[NUM_SOUNDS];
 #ifdef DUKE_CON_COMPILER
 extern char level_names[44][33];
 #else
-extern char (*level_names)[33]; // [44]
+extern char *level_names[44];
 #endif
 extern int partime[44],designertime[44];
 #ifdef DUKE_CON_COMPILER
@@ -547,9 +523,9 @@ extern char volume_names[4][33];
 extern char skill_names[5][33];
 extern char level_file_names[44][128];
 #else
-extern char (*volume_names)[33]; // [4]
-extern char (*skill_names)[33]; // [5]
-extern char (*level_file_names)[128]; // [44]
+extern char *volume_names[4];
+extern char *skill_names[5];
+extern char *level_file_names[44];
 #endif
 
 extern int32 SoundToggle,MusicToggle;

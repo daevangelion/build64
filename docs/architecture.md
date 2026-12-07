@@ -345,6 +345,12 @@ families, and in any match `split` and `mp`. Rules:
   single player and in a match, plus the online-client rows; a planted
   overflow is its negative control. The bridge's custom-map proof adds the
   online-client rows.
+- A game may also declare play units of its own (`game_decl_t.play_units`;
+  Main 2026-12-06, Duke's `view` unit, 7 pages): code units its map start
+  always puts in the closure because the view needs them every frame. They
+  are counted in every map's closure and in the online-client rows, from
+  the declaration, so codefit never has to guess them; Blood and SW
+  declare none.
 - The PC server's pool is unbounded: it never runs on a cart, and N64
   clients of a custom map are refused by the bridge's proof.
 

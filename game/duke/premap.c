@@ -240,6 +240,7 @@ UNIT_CODE(gstart) void cachegoodsprites(void)
     for (i=MORTER; i<MORTER+4; i++) tloadtile(i,4);
 }
 
+#ifdef DUKE_PC_FRONTEND
 UNIT_CODE(gstart) char getsound(unsigned short num)
 {
     short fp;
@@ -283,6 +284,7 @@ UNIT_CODE(gstart) void precachenecessarysounds(void)
             getsound(i);
         }
 }
+#endif
 
 UNIT_CODE(gstart) void cacheit(void)
 {
@@ -294,7 +296,9 @@ UNIT_CODE(gstart) void cacheit(void)
     polymost_precache_begin();
 #endif
 
+#ifdef DUKE_PC_FRONTEND
     precachenecessarysounds();
+#endif
 
     cachegoodsprites();
 

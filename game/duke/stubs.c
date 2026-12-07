@@ -9,8 +9,11 @@
 #include "duke3d.h"
 
 /* ---- 3.1 video state the game writes; the PC renderer's calls ----
- * The cart's view is game_view/game_draw_2d (SpecDuke2's view spec): the
- * PC drawing paths that would call these are fenced (DUKE_PC_FRONTEND). */
+ * The cart's view is game_view, game_view_sprites and game_draw_2d
+ * (b64view.c, docs/specs/duke-view.md; rotatesprite is there): the PC
+ * drawing paths that would call these are fenced (DUKE_PC_FRONTEND); what
+ * remains reaches them only from the camera screen's tile picture, which
+ * build64 never draws (duke-view.md 4.2). */
 int32_t xdim = 320, ydim = 200, numpages = 1, numframes;
 int32_t windowx1, windowy1, windowx2 = 319, windowy2 = 199;
 int32_t parallaxyoffs, parallaxyscale = 65536;
@@ -38,13 +41,6 @@ void clearallviews(int32_t col) { (void)col; }
 void nextpage(void) { }
 void flushperms(void) { }
 void setviewback(void) { }
-
-void rotatesprite(int32_t sx, int32_t sy, int32_t z, int16_t a, int16_t picnum, int8_t dashade,
-    uint8_t dapalnum, uint8_t dastat, int32_t cx1, int32_t cy1, int32_t cx2, int32_t cy2)
-{
-    (void)sx; (void)sy; (void)z; (void)a; (void)picnum; (void)dashade; (void)dapalnum; (void)dastat;
-    (void)cx1; (void)cy1; (void)cx2; (void)cy2;
-}
 
 void setview(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
 {
@@ -125,31 +121,25 @@ int32_t kfilelength(int handle) { (void)handle; return 0; }
 void kclose(int handle) { (void)handle; }
 
 /* ---- 3.3 sound: no PC device (FXDevice, MusicDevice -1) ----
- * The simulation's sound state stays as the oracle's no-device run leaves
- * it (sounds.c returns before playing); playback is the engine's. The
- * sound and music switches are off as in the oracle (DOF 1): the sound
- * switch is simulation state (a sound sprite's second counter holds it,
- * actors.c movefx), so the cart keeps it off and plays through snd.h. */
+ * The simulation's view of sound is the oracle's no-device run
+ * (duke-audio.md 1.1, R1): the sound and music switches 0 (the sound
+ * switch is simulation state: a sound sprite's second counter copies it,
+ * actors.c movefx), a voice always available, no voice ever started.
+ * sounds.c's sound layer plays through b64/snd.h outside the simulation
+ * and stops every effect for FX_StopAllSounds; the calls below are the
+ * rest the simulation still makes. Reverb is not provided (N7). */
 int32_t FXDevice = -1, MusicDevice = -1, FXVolume = 220, MusicVolume = 200, NumVoices = 8;
 int32_t NumChannels = 2, NumBits = 16, MixRate = 22050, ReverseStereo;
 int32_t SoundToggle = 0, MusicToggle = 0, VoiceToggle = 1, AmbienceToggle = 1;
 
+/* Only for the fall scream's handle, which the simulation never holds
+ * (R1: a request returns -1); the sound layer stops the scream. */
 int FX_StopSound() { return FX_Ok; }
-int FX_StopAllSounds() { return FX_Ok; }
 int FX_SetReverb() { return FX_Ok; }
 int FX_SetReverbDelay() { return FX_Ok; }
-int FX_PlayAuto3D() { return FX_Error; }
-int FX_PlayLoopedAuto() { return FX_Error; }
-int FX_Pan3D() { return FX_Ok; }
 /* The oracle's answer with no device (measured: e1l1's ambient sound
  * sprites set their first counter at tick 1, actors.c movefx). */
 int FX_VoiceAvailable() { return 1; }
-int FX_PauseSound() { return FX_Ok; }
-int MUSIC_SetVolume() { return MUSIC_Ok; }
-int MUSIC_Pause() { return MUSIC_Ok; }
-int MUSIC_Continue() { return MUSIC_Ok; }
-int MUSIC_StopSong() { return MUSIC_Ok; }
-int MUSIC_PlaySong() { return MUSIC_Ok; }
 
 /* ---- 3.4 the unported front end (menues.c), RTS (rts.c), demos ---- */
 short globalskillsound = -1;

@@ -41,6 +41,7 @@ short spawn( short j, short pn )
         hittype[i].movflag = 0;
         hittype[i].tempang = 0;
         hittype[i].dispicnum = 0;
+        duke_view_dispic(i, 0); // b64: the view's copy (duke-view.md 12)
         hittype[i].floorz = sector[SECT].floorz;
         hittype[i].ceilingz = sector[SECT].ceilingz;
 
@@ -115,7 +116,7 @@ short spawn( short j, short pn )
                     if(sp->xrepeat == 0 || sp->yrepeat == 0)
                         sp->xrepeat = sp->yrepeat = 1;
 
-                    if( actortype[sp->picnum] & 3)
+                    if( ACTORTYPE(sp->picnum) & 3)
                     {
                         if( ud.monsters_off == 1 )
                         {
@@ -126,7 +127,7 @@ short spawn( short j, short pn )
 
                         makeitfall(i);
 
-                        if( actortype[sp->picnum] & 2)
+                        if( ACTORTYPE(sp->picnum) & 2)
                             hittype[i].actorstayput = sp->sectnum;
 
                         ps[myconnectindex].max_actors_killed++;
@@ -1875,7 +1876,7 @@ short spawn( short j, short pn )
 //#pragma auto_inline( off )
 #pragma optimize("g",off)
 #endif
-void animatesprites(int x,int y,short a,int smoothratio)
+UNIT_CODE(view) void animatesprites(int x,int y,short a,int smoothratio)
 {
     short i, j, k, p, sect;
     int l, t1,t3,t4;
@@ -2150,7 +2151,7 @@ void animatesprites(int x,int y,short a,int smoothratio)
                 if(camsprite >= 0 && hittype[OW].temp_data[0] == 1)
                 {
                     t->picnum = STATIC;
-                    t->cstat |= (rand()&12);
+                    t->cstat |= (duke_view_rand()&12); // b64: the view's generator (duke-view.md 8)
                     t->xrepeat += 8;
                     t->yrepeat += 8;
                 } else if (camsprite >= 0 && duke_viewscr_off && duke_viewscr_lock > 200) {
@@ -2227,7 +2228,8 @@ void animatesprites(int x,int y,short a,int smoothratio)
                     }
                 }
 
-                if( ( display_mirror == 1 || screenpeek != p || s->owner == -1 ) && ud.multimode > 1 && ud.showweapons && sprite[ps[p].i].extra > 0 && ps[p].curr_weapon > 0 )
+                if( ( display_mirror == 1 || screenpeek != p || s->owner == -1 ) && ud.multimode > 1 && ud.showweapons && sprite[ps[p].i].extra > 0 && ps[p].curr_weapon > 0
+                    && spritesortcnt < duke_tsprite_capacity ) // b64: the engine's list is full
                 {
                     memcpy((spritetype *)&tsprite[spritesortcnt],(spritetype *)t,sizeof(spritetype));
 
@@ -2300,10 +2302,12 @@ void animatesprites(int x,int y,short a,int smoothratio)
 
                 if( ps[p].on_crane == -1 && (sector[s->sectnum].lotag&0x7ff) != 1 )
                 {
+                    // b64: a view-only offset on the list entry, not the
+                    // sprite's (duke-view.md 12)
                     l = s->z-hittype[ps[p].i].floorz+(3<<8);
                     if( l > 1024 && s->yrepeat > 32 && s->extra > 0 )
-                        s->yoffset = (signed char)(l/(s->yrepeat<<2));
-                    else s->yoffset=0;
+                        t->yoffset = (signed char)(l/(s->yrepeat<<2));
+                    else t->yoffset=0;
                 }
 
                 if(ps[p].newowner > -1)
@@ -2317,7 +2321,7 @@ void animatesprites(int x,int y,short a,int smoothratio)
                     if(s->owner >= 0 && display_mirror == 0 && ps[p].over_shoulder_on == 0 )
                         if( ud.multimode < 2 || ( ud.multimode > 1 && p == screenpeek ) )
                 {
-                    t->owner = -1;
+                    t->cstat |= 32768; // b64: the engine's "not drawn" (the original's owner -1)
                     t->xrepeat = t->yrepeat = 0;
                     continue;
                 }
@@ -2455,8 +2459,9 @@ void animatesprites(int x,int y,short a,int smoothratio)
                 if(l > 0) while(tilesiz[t->picnum].x == 0 && t->picnum > 0 )
                     t->picnum -= l;       //Hack, for actors
 
-                if( hittype[i].dispicnum >= 0)
-                    hittype[i].dispicnum = t->picnum;
+                // b64: the displayed picture is the view's (duke-view.md 12)
+                if( duke_view_dispicnum[i] >= 0)
+                    duke_view_dispicnum[i] = t->picnum;
             }
             else if(display_mirror == 1)
                 t->cstat |= 4;
@@ -2466,12 +2471,12 @@ void animatesprites(int x,int y,short a,int smoothratio)
             if(t->statnum != 99 && s->picnum != EXPLOSION2 && s->picnum != HANGLIGHT && s->picnum != DOMELITE)
                 if(s->picnum != HOTMEAT)
         {
-            if( hittype[i].dispicnum < 0 )
+            if( duke_view_dispicnum[i] < 0 )
             {
-                hittype[i].dispicnum++;
+                duke_view_dispicnum[i]++;
                 continue;
             }
-            else if( ud.shadows && spritesortcnt < (MAXSPRITESONSCREEN-2))
+            else if( ud.shadows && spritesortcnt < duke_tsprite_capacity) // b64: the engine's list
             {
                 int daz,xrep,yrep;
 
@@ -2544,8 +2549,7 @@ void animatesprites(int x,int y,short a,int smoothratio)
             case FLOORFLAME:
                 if(t->picnum == EXPLOSION2)
                 {
-                    ps[screenpeek].visibility = -127;
-                    lastvisinc = totalclock+32;
+                    duke_view_flash(); // b64: the view's visibility (duke-view.md 5.2, 12)
                     //restorepalette = 1;   // JBF 20040101: why?
                 }
                 t->shade = -127;
@@ -2608,12 +2612,12 @@ void animatesprites(int x,int y,short a,int smoothratio)
                         if(ud.camerasprite == -1)
                             if(screenpeek == sprite[s->owner].yvel && display_mirror == 0)
                     {
-                        t->owner = -1;
+                        t->cstat |= 32768; // b64: the engine's "not drawn"
                         break;
                     }
                     if( (sprite[s->owner].cstat&32768) == 0 )
                     {
-                        t->picnum = hittype[s->owner].dispicnum;
+                        t->picnum = duke_view_dispicnum[s->owner];
                         t->pal = sprite[s->owner].pal;
                         t->shade = sprite[s->owner].shade;
                         t->ang = sprite[s->owner].ang;
@@ -2642,7 +2646,7 @@ void animatesprites(int x,int y,short a,int smoothratio)
                 break;
         }
 
-        hittype[i].dispicnum = t->picnum;
+        duke_view_dispicnum[i] = t->picnum;
         if(sector[t->sectnum].floorpicnum == MIRROR)
             t->xrepeat = t->yrepeat = 0;
     }
@@ -5736,7 +5740,9 @@ char domovethings(void)
     lockclock += TICSPERFRAME;
 
     if(earthquaketime > 0) earthquaketime--;
+#ifdef DUKE_PC_FRONTEND
     if(rtsplaying > 0) rtsplaying--;
+#endif
 
     for(i=0;i<MAXUSERQUOTES;i++)
          if (user_quote_time[i])
@@ -6574,7 +6580,7 @@ void dobonus(char bonusonly)
 
 #endif /* DUKE_PC_FRONTEND */
 
-void cameratext(short i)
+UNIT_CODE(view) void cameratext(short i)
 {
     char flipbits;
     int x , y;

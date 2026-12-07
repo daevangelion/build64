@@ -77,6 +77,17 @@ than tempo (0x51) and end of track, and controllers other than 6, 7, 10, 11,
 38, 64, 100, 101, 120, 121, 123 are removed; delta times are kept, running
 status is used. Format, division and track count are unchanged.
 
+Duke Nukem 3D's songs are cooked with `extended=True`
+(`n64_midi.sections`): the extended controllers of `docs/specs/duke-data.md`
+9.3 are resolved for the General MIDI device. A track that 110/111 excludes
+keeps only its tempo events (POB 68,585 B -> 46,436 B stripped); on a track
+holding a 112 the 112s become its program changes and its own are dropped,
+likewise 113 for controller 7. The loop controllers 116-119 are not rendered
+(the song repeats from its start at its end). Blood's and Shadow Warrior's
+songs are cooked without it (their bytes are unchanged). A song whose set
+exceeds the row at the last level fails the cook naming it
+(`tools/cook/tests/test_midi.py`).
+
 ## 3. Sections
 
 All words big endian; sections 16-aligned. Read by byte range

@@ -86,7 +86,7 @@ static uint8_t mirrors_close;
  * are written and restored within b64_render_frame. The store comes from
  * the map pool at its first use (a Blood map never takes it). */
 #define SAVE_MAX 64u
-typedef struct { int16_t sect; uint16_t link; int16_t picnum, heinum; uint16_t stat, ceiling; int32_t z; } saved_t;
+typedef struct { int16_t sect; uint16_t link; int16_t picnum, heinum; uint16_t stat, ceiling; int32_t z; uint8_t xpan, ypan; } saved_t;
 static saved_t *saved;
 static uint32_t nsaved;
 /* The overlap view the frame's own view needs: the columns of the openings
@@ -747,6 +747,26 @@ __attribute__((noinline,cold)) static void mirror(int32_t w,const vis_t *v)
    return;
   }
 }
+#if B64_SW
+/* game_view_t.mirror (duke-view.md 3.5): whether mirror wall w shows its
+ * reflection this frame, the game having named one (rf.mirror k >= 1: the
+ * map's k-th B64_LINK_MIRROR link, in link order) or none (-1). A window
+ * always does. A mirror wall that does not is drawn as an ordinary wall
+ * (Duke's broken mirror shows its new over-picture). */
+__attribute__((noinline,cold)) static int mirror_named(int32_t w)
+{
+ uint32_t i; int32_t k=0;
+ for(i=0;i<rf.map->linkcount;++i) {
+  const b64_link_t *l=&rf.map->links[i];
+  if(l->ceiling==B64_LINK_MIRROR) { if(l->target==w)return k==rf.mirror-1; ++k; }
+  else if(l->ceiling>B64_LINK_MIRROR && l->target==w)return 1;
+ }
+ return 0;
+}
+#define MIRROR_DRAWN(w) (!rf.mirror || mirror_named(w))
+#else
+#define MIRROR_DRAWN(w) 1
+#endif
 /* Whether a sprite of the sector seen as `v` can show (D7, D17: the
  * renderer decides what it draws): not when it lies wholly behind the
  * camera or under half a pixel across, nor a face sprite outside every
@@ -892,7 +912,7 @@ static void collect(int through)
 #endif
    if(!(wall_seen[w>>3]&(1u<<(w&7))))continue;
    ++rf.stats->walls;
-   if(mirror_bits[w>>3]&(1u<<(w&7))) { if(!through)mirror(w,&vis[i]); continue; }
+   if((mirror_bits[w>>3]&(1u<<(w&7))) && MIRROR_DRAWN(w)) { if(!through)mirror(w,&vis[i]); continue; }
    /* A reflected view draws nothing that lies wholly behind the mirror. */
    if(rf.flip && wall_behind(w))continue;
 #ifdef B64_BAKE
@@ -977,7 +997,7 @@ static void collect(int through)
   for(i=first;i<nsprites;++i)
    if((held[(i-first)>>5]&(1u<<((i-first)&31u))) && r_sprite_surface(&tsprite[i],&s,0)>0)list_sprite(i,&s);
  }
- if(sky_sect>=0)for(column=0;column<(1<<rf.map->pskybits);++column)
+ if(sky_sect>=0)for(column=0;column<(1<<R_SKY_BITS);++column)
   if(r_sky_surface(sky_sect,sky_ceiling,column,&s))add(K_SKY,(uint32_t)column,(uint32_t)sky_sect,sky_ceiling,&s,0);
  if(!through && !warming && gov_reach>lim.min) {
 #ifdef B64_BAKE
@@ -1082,7 +1102,7 @@ __attribute__((noinline,cold)) static int rolled_scissor(int32_t lo,int32_t hi,u
  int32_t top=ceiling!=0u ? mid-reach : row,bottom=ceiling==1u ? row+1 : mid+reach,x[4],y[4],k;
  if(top>=bottom)return 0;
  for(k=0;k<4;++k) {
-  int32_t dx=(k&1 ? hi : lo)-160,dy=(k&2 ? bottom : top)-mid;
+  int32_t dx=(int32_t)(((int64_t)((k&1 ? hi : lo)-160)*rf.roll_zoom)>>16),dy=(k&2 ? bottom : top)-mid;
   x[k]=160+(int32_t)(((int64_t)rf.roll_c*dx-(int64_t)rf.roll_s*dy)>>14);
   y[k]=mid+(int32_t)(((int64_t)rf.roll_s*dx+(int64_t)rf.roll_c*dy)>>14);
  }
@@ -1123,6 +1143,7 @@ __attribute__((noinline,cold)) static int keep(int32_t sect,int ceiling)
  v->sect=(int16_t)sect; v->ceiling=(uint16_t)ceiling; v->link=link_of[2*sect+ceiling];
  v->picnum=ceiling ? s->ceilingpicnum : s->floorpicnum; v->heinum=ceiling ? s->ceilingheinum : s->floorheinum;
  v->stat=ceiling ? s->ceilingstat : s->floorstat; v->z=ceiling ? s->ceilingz : s->floorz;
+ v->xpan=ceiling ? s->ceilingxpanning : s->floorxpanning; v->ypan=ceiling ? s->ceilingypanning : s->floorypanning;
  return 1;
 }
 /* Put back what was saved after `mark`, the last change first. */
@@ -1130,8 +1151,13 @@ __attribute__((noinline,cold)) static void restore(uint32_t mark)
 {
  while(nsaved>mark) {
   const saved_t *v=&saved[--nsaved]; sectortype *s=&sector[v->sect];
-  if(v->ceiling) { s->ceilingpicnum=v->picnum; s->ceilingheinum=v->heinum; s->ceilingstat=v->stat; s->ceilingz=v->z; }
-  else { s->floorpicnum=v->picnum; s->floorheinum=v->heinum; s->floorstat=v->stat; s->floorz=v->z; }
+  if(v->ceiling) {
+   s->ceilingpicnum=v->picnum; s->ceilingheinum=v->heinum; s->ceilingstat=v->stat; s->ceilingz=v->z;
+   s->ceilingxpanning=v->xpan; s->ceilingypanning=v->ypan;
+  } else {
+   s->floorpicnum=v->picnum; s->floorheinum=v->heinum; s->floorstat=v->stat; s->floorz=v->z;
+   s->floorxpanning=v->xpan; s->floorypanning=v->ypan;
+  }
   link_of[2*v->sect+v->ceiling]=v->link;
  }
 }
@@ -1146,9 +1172,11 @@ __attribute__((noinline,cold)) static void surfaces(const game_view_t *g,unsigne
   if(c) {
    if(f->picnum>=0)s->ceilingpicnum=f->picnum;
    s->ceilingstat=(uint16_t)((s->ceilingstat&~f->stat_clear)|f->stat_set);
+   if(f->views&GAME_SURFACE_PAN) { s->ceilingxpanning=(uint8_t)f->xpan; s->ceilingypanning=(uint8_t)f->ypan; }
   } else {
    if(f->picnum>=0)s->floorpicnum=f->picnum;
    s->floorstat=(uint16_t)((s->floorstat&~f->stat_clear)|f->stat_set);
+   if(f->views&GAME_SURFACE_PAN) { s->floorxpanning=(uint8_t)f->xpan; s->floorypanning=(uint8_t)f->ypan; }
   }
  }
 }
@@ -1245,7 +1273,13 @@ static void through_openings(void)
   int bottom=l->ceiling==1u ? (row+1<0 ? 0 : row+1>rf.vp_h ? rf.vp_h : row+1) : rf.vp_h;
   int sc[4]={openings[k].lo,top,openings[k].hi,bottom};
   if(rf.tilted ? !rolled_scissor(openings[k].lo,openings[k].hi,l->ceiling,row,sc) : top>=bottom)continue;
-  if(l->ceiling==B64_LINK_MIRROR) { reflect(&main,l->target,l->sector); start=l->sector; rf.view.pass=GAME_VIEW_MIRROR; }
+  if(l->ceiling==B64_LINK_MIRROR) {
+   reflect(&main,l->target,l->sector); start=l->sector; rf.view.pass=GAME_VIEW_MIRROR;
+#if B64_SW
+   /* the mirror the game named: 3/4 of the frame's visibility (duke-view.md 3.2) */
+   if(rf.mirror>0)rf.view.visibility=(main.visibility>>1)+(main.visibility>>2);
+#endif
+  }
 #if B64_SW
   else if(l->ceiling==B64_LINK_WINDOW) {
    rf.view.x=main.x+l->dx; rf.view.y=main.y+l->dy; rf.view.z=main.z+l->dz; rf.view.sect=l->pad; start=l->pad;
@@ -1304,14 +1338,21 @@ __attribute__((noinline,cold)) static int16_t lost_start(const b64_view_t *view)
  * (side, up, d) with d unchanged (so texturing stays perspective-correct):
  * side' = c side + 0.96 s up - s H / 160 d, up' = c up - s / 0.96 side + H
  * (1 - c) / 153.6 d. The flood's columns then reach the rolled screen's
- * corners: 160 +- (160 |c| + 120 |s|). */
-__attribute__((noinline,cold)) static void roll_setup(int32_t tilt)
+ * corners: 160 +- (160 |c| + 120 |s|).
+ * A field of view other than 90 degrees (game_view_t.fov_q16 = F,
+ * duke-view.md 5.4) scales dx by z = 65536 / F before the roll: side
+ * becomes z side in both rows (roll[0], roll[3]), and the flood reaches
+ * (160 |c| + 120 |s|) / z. zoom_q16 is z in 16.16 (65536: none). */
+__attribute__((noinline,cold)) static void roll_setup(int32_t tilt,int32_t zoom_q16)
 {
  int32_t c=sintable[(tilt+512)&2047],s=sintable[tilt&2047],h_q8=rf.horizon_q8-(rf.vp_h/2)*256;
  rf.tilted=1; rf.special=1; rf.roll_c=c; rf.roll_s=s;
- rf.roll[0]=c; rf.roll[1]=s*24/25; rf.roll[2]=(int32_t)(-(int64_t)s*h_q8/(B64_GPU_FOCAL_X*256));
- rf.roll[3]=-s*25/24; rf.roll[4]=c; rf.roll[5]=(int32_t)((int64_t)h_q8*(16384-c)/B64_GPU_FOCAL_Y_Q8);
- rf.span_h=(160*(c<0 ? -c : c)+120*(s<0 ? -s : s))/16384+2;
+ rf.roll_zoom=zoom_q16;
+ rf.roll[0]=(int32_t)(((int64_t)c*zoom_q16)>>16); rf.roll[1]=s*24/25;
+ rf.roll[2]=(int32_t)(-(int64_t)s*h_q8/(B64_GPU_FOCAL_X*256));
+ rf.roll[3]=(int32_t)(((int64_t)(-s*25/24)*zoom_q16)>>16); rf.roll[4]=c;
+ rf.roll[5]=(int32_t)((int64_t)h_q8*(16384-c)/B64_GPU_FOCAL_Y_Q8);
+ rf.span_h=(int32_t)(((int64_t)(160*(c<0 ? -c : c)+120*(s<0 ? -s : s))<<16)/((int64_t)zoom_q16*16384))+2;
 }
 /* The frame's camera, view slopes and roll; the sector the flood starts in. */
 static inline __attribute__((always_inline)) int16_t view_setup(const b64_view_t *view,b64_render_stats_t *stats)
@@ -1340,7 +1381,28 @@ static inline __attribute__((always_inline)) int16_t view_setup(const b64_view_t
  bottom=(int32_t)((((int64_t)rf.vp_h*256-rf.horizon_q8)<<8)/B64_GPU_FOCAL_Y_Q8);
  rf.ktop_q8=top+(top<0 ? -top : top)/16+2; rf.kbottom_q8=bottom+(bottom<0 ? -bottom : bottom)/16+2;
  rf.tilted=0; rf.special=rf.flip!=0; rf.span_h=161;
- if(view->tilt&2047)roll_setup(view->tilt&2047);
+#if B64_SW
+ {
+  /* The game's live sky, mirror choice and field of view (duke-view.md 13;
+   * all 0 for Blood and Shadow Warrior: the map's sky, every mirror, 90
+   * degrees). */
+  const game_view_t *g=view->game; int32_t zoom=65536;
+  if(g && g->sky_scale) {
+   if((uint32_t)g->sky_bits>4u || g->sky_scale<0)sys_error("render: game sky bits %ld scale %ld",(long)g->sky_bits,
+                                                          (long)g->sky_scale);
+   rf.sky_bits=g->sky_bits; rf.sky_scale=g->sky_scale; rf.sky_off=g->sky_off; rf.sky_mask=7;
+  } else { rf.sky_bits=rf.map->pskybits; rf.sky_scale=rf.map->horizon_scale; rf.sky_off=rf.map->pskyoff; rf.sky_mask=15; }
+  rf.mirror=g ? g->mirror : 0;
+  if(g && g->fov_q16 && g->fov_q16!=65536) {
+   /* a field from 1/4 to 4 times the width of 90 degrees' */
+   if(g->fov_q16<16384 || g->fov_q16>4*65536)sys_error("render: game field of view %ld",(long)g->fov_q16);
+   zoom=(int32_t)(((int64_t)65536<<16)/g->fov_q16);
+  }
+  if((view->tilt&2047) || zoom!=65536)roll_setup(view->tilt&2047,zoom);
+ }
+#else
+ if(view->tilt&2047)roll_setup(view->tilt&2047,65536);
+#endif
  return start;
 }
 #if B64_TILE_VIEWS

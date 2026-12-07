@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: MIT
+name: duke-shareware
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LIBDRAGON_REV: 87ae4713d92227df32d9fee8fe2637786bd827c4
+  TOOLCHAIN_SHA256: fac8e6572493a66468b7d45df41b042f90b1a630ec96aa218bd5fb1f320a0a4d
+  ARCHIVE_SHA256: c67efd179022bc6d9bde54f404c707cbcbdc15423c20be72e277bc2bdddf3d0e
+  SOUNDFONT_SHA256: 74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential ca-certificates gcc-multilib git make python3 python3-venv
+      - name: Toolchain and SDK cache
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/sdks
+          key: sdk-${{ runner.os }}-libdragon-${{ env.LIBDRAGON_REV }}-toolchain-${{ env.TOOLCHAIN_SHA256 }}-${{ hashFiles('plat/n64/build_sdk.py') }}
+      - name: Install pinned toolchain and SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 plat/n64/build_sdk.py toolchain --prefix "$HOME/sdks/mips64-toolchain"
+          python3 plat/n64/build_sdk.py sdk --prefix "$HOME/sdks/n64-sdk-build64" --toolchain "$HOME/sdks/mips64-toolchain"
+      - name: Check toolchain and SDK
+        run: |
+          "$HOME/sdks/mips64-toolchain/bin/mips64-elf-gcc" --version | head -1 | grep -Fx 'mips64-elf-gcc (GCC) 16.2.0'
+          make sdk-check
+      - name: Shareware archive cache
+        uses: actions/cache@v4
+        with:
+          path: ~/dl/3dduke13.zip
+          key: duke-shareware-archive-${{ env.ARCHIVE_SHA256 }}
+      - name: Verify or fetch pinned shareware
+        run: |
+          python3 -m tools.cook.duke.shareware --fetch "$HOME/dl/3dduke13.zip"
+          echo "$ARCHIVE_SHA256  $HOME/dl/3dduke13.zip" | sha256sum -c -
+      - name: Soundfont location
+        run: echo "B64_SOUNDFONT_DIR=$HOME/dl/soundfont" >> "$GITHUB_ENV"
+      - name: Soundfont cache
+        uses: actions/cache@v4
+        with:
+          path: ~/dl/soundfont/FluidR3_GM.sf2
+          key: soundfont-fluidr3-gm-${{ env.SOUNDFONT_SHA256 }}
+      - name: Verify or fetch pinned soundfont
+        run: |
+          python3 -m tools.cook.soundfont --fetch
+          echo "$SOUNDFONT_SHA256  $B64_SOUNDFONT_DIR/FluidR3_GM.sf2" | sha256sum -c -
+      - name: Cook venv cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/work/build64/venv-cook
+            !~/work/build64/venv-cook/content
+          key: venv-cook-${{ runner.os }}-ubuntu-24.04-${{ hashFiles('tools/requirements-cook.txt') }}
+      - name: Provenance check
+        run: make provcheck
+      - name: Stock ROM
+        run: python3 tools/build.py --input "$HOME/dl/3dduke13.zip" --out "$HOME/rom/build64.z64" --jobs 4
+      - name: Package ROM with original archive
+        run: |
+          name="build64-duke-shareware-${GITHUB_SHA::7}"
+          stage="$HOME/stage/$name"
+          mkdir -p "$stage" "$HOME/dist"
+          cp "$HOME/rom/build64.z64" "$stage/$name.z64"
+          cp "$HOME/dl/3dduke13.zip" "$stage/3dduke13.zip"
+          echo "$ARCHIVE_SHA256  $stage/3dduke13.zip" | sha256sum -c -
+          python3 -m tools.cook.soundfont --license "$stage/FluidR3_GM-LICENSE.txt"
+          cat > "$stage/SHAREWARE-TERMS.txt" <<EOF
+          $name.z64 is a Nintendo 64 ROM built by build64 at commit $GITHUB_SHA.
+          It contains Duke Nukem 3D shareware v1.3d (3D Realms, 1996).
+
+          The original, unmodified 3dduke13.zip is distributed without charge
+          alongside the ROM. See LICENSE.TXT in that archive for the original
+          terms, including the requirement to include the original files
+          without modification. Archive SHA-256: $ARCHIVE_SHA256
+          https://www.classicdosgames.com/files/games/apogee/3dduke13.zip
+
+          The build64 engine is MIT; the linked Duke game code is GPL-2.0-only.
+          Corresponding source and build instructions:
+          $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA
+
+          The MIDI instruments are cooked from the FluidR3_GM SoundFont (MIT).
+          See FluidR3_GM-LICENSE.txt.
+          EOF
+          cd "$stage"
+          python3 -m zipfile -c "$HOME/dist/$name.zip" "$name.z64" 3dduke13.zip SHAREWARE-TERMS.txt FluidR3_GM-LICENSE.txt
+          sha256sum "$name.z64" 3dduke13.zip SHAREWARE-TERMS.txt FluidR3_GM-LICENSE.txt > "$HOME/stage/members"
+          cd "$HOME/dist"
+          sha256sum "$name.zip" > SHA256SUMS
+          cat "$HOME/stage/members" >> SHA256SUMS
+          python3 -m zipfile -l "$name.zip"
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: duke-shareware
+          path: ~/dist/
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: duke-shareware-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: duke-shareware
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<EOF
+          Duke Nukem 3D shareware v1.3d for Nintendo 64, built at ${GITHUB_SHA}.
+          Published free of charge only as a zip with the original, unmodified
+          3dduke13.zip, its terms and source link, and the FluidR3_GM MIT licence.
+          See LICENSE.TXT in the original archive. SHA256SUMS lists hashes of
+          the release zip and its four members.
+
+          Corresponding source: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}
+          EOF
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            gh release create "$GITHUB_REF_NAME-duke-shareware" dist/* --target "$GITHUB_SHA" \
+              --title "build64 $GITHUB_REF_NAME (Duke Nukem 3D shareware)" --notes-file notes.md
+            exit 0
+          fi
+          tag=duke-shareware-latest
+          title="build64 Duke Nukem 3D shareware (latest main)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+            for asset in $(gh release view "$tag" --json assets --jq '.assets[].name'); do
+              gh release delete-asset "$tag" "$asset" --yes
+            done
+            gh release edit "$tag" --prerelease --title "$title" --notes-file notes.md
+            gh release upload "$tag" dist/*
+          else
+            gh release create "$tag" dist/* --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+          fi

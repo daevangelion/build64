@@ -28,10 +28,10 @@ static void source(int32_t sect,int ceiling,sky_t *k)
  k->ypan=ceiling ? s->ceilingypanning : s->floorypanning;
 }
 static int32_t column_tile(const sky_t *k,int column)
-{ return b64_render_animate(k->picnum+rf.map->pskyoff[column&15],rf.view.clock); }
+{ return b64_render_animate(k->picnum+R_SKY_OFF(column),rf.view.clock); }
 int r_sky_surface(int32_t sect,int ceiling,int column,rsurf_t *s)
 {
- sky_t k; int32_t span=2048>>rf.map->pskybits,middle,turn;
+ sky_t k; int32_t span=2048>>R_SKY_BITS,middle,turn;
  source(sect,ceiling,&k);
  if(!(k.stat&CSTAT_SECTOR_PARALLAX))return 0;
  /* Only columns within a quarter turn of the view axis can be on screen. */
@@ -120,15 +120,15 @@ __attribute__((noinline,cold)) static void large_sky(const rsurf_t *s,const sky_
 #endif
 void r_sky_draw(int32_t sect,int ceiling,int column,const rsurf_t *s)
 {
- sky_t k; rpoly_t poly; int32_t span=2048>>rf.map->pskybits,steps=span>64 ? span/64 : 1,i,e;
+ sky_t k; rpoly_t poly; int32_t span=2048>>R_SKY_BITS,steps=span>64 ? span/64 : 1,i,e;
  int32_t sy=tilesiz[s->picnum].y,period=r_pow2_at_least(sy),v0,width_q8=s->tile.width*256;
 #if B64_SW
- int32_t shift_q8=0,scaled=rf.map->parallaxtype==1 || rf.map->horizon_scale!=65536;
+ int32_t shift_q8=0,scaled=rf.map->parallaxtype==1 || R_SKY_SCALE!=65536;
 #endif
  source(sect,ceiling,&k);
 #if B64_SW
  if(scaled)
-  shift_q8=(int32_t)(((int64_t)(rf.horizon_q8-(rf.vp_h/2)*256)*(rf.map->horizon_scale-65536))>>16);
+  shift_q8=(int32_t)(((int64_t)(rf.horizon_q8-(rf.vp_h/2)*256)*(R_SKY_SCALE-65536))>>16);
 #endif
  /* 4.2: the horizon shows row tilesizy/2 + ypanning * P(tilesizy)/256,
   * rows repeating with period P(tilesizy): ypanning 255 on a 400-row sky
@@ -147,7 +147,14 @@ void r_sky_draw(int32_t sect,int ceiling,int column,const rsurf_t *s)
    int32_t side=(left+(right ? span<<16 : 0))>>10,row=low ? ROWS_ABOVE : -ROWS_ABOVE; /* RADIUS_Q4 * offset / 256 */
    a[AX]=(int32_t)(((int64_t)RADIUS_Q4*rf.cosine-(int64_t)side*rf.sine)>>14);
    a[AY]=(int32_t)(((int64_t)RADIUS_Q4*rf.sine+(int64_t)side*rf.cosine)>>14);
+#if B64_SW
+   /* a texel row per 1.2 of our rows; the horizon scale moves the whole
+    * strip, at depth RADIUS_Q4, by shift rows (Duke Nukem 3D, duke-view.md
+    * 6.2: the rule sw-view.md 6 measured, here on type 0) */
+   a[AZ]=row*128+(scaled ? (int32_t)((int64_t)shift_q8*RADIUS_Q4/B64_GPU_FOCAL_Y_Q8) : 0);
+#else
    a[AZ]=row*128;                                                  /* a texel row per 1.2 of our rows */
+#endif
    a[AU]=k.xpan*256*s->tile.width/tilesiz[s->picnum].x+(right ? width_q8 : 0);
    a[AV]=r_tile_v(&s->tile,sy,(v0+row)*256);
    r_view_vertex(&poly.v[e]);

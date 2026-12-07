@@ -12,24 +12,24 @@ be replaced by the cook's measurement.
 ## 1. The cart
 
 One cart, Duke Nukem 3D: Atomic Edition (D30): every file of `DUKE3D.GRP`
-the game uses, and `DUKE.RTS` from the same directory. Inputs are checked
-by SHA-256 before the cook starts (`DUKE3D.GRP`
-`5eaee377b4d4bc3d541555f216032fbe22444a20d80108923fba97e5144c2fba`,
-`DUKE.RTS` `3fbc1d9b221f2a6952825a511ed63756f8eac4f98001eb094a81f17cb0fd05e5`)
-`[data]`; the cook reads nothing else from the data directory and reads
+the game uses. The input is checked by SHA-256 before the cook starts
+(`DUKE3D.GRP`
+`5eaee377b4d4bc3d541555f216032fbe22444a20d80108923fba97e5144c2fba`)
+`[data]`; the cook reads nothing else from the data directory (no taunts on
+the carts, so not `DUKE.RTS`: Main, 2026-12-06) and reads
 each GRP entry by the directory of DD 1. Single edition: no EDITION
 resource (`eng_edition` gives 0).
 
 | Section (id) | Content | Source | Size `[EST]` |
 |---|---|---|---:|
-| TPAL (1) | 26 lookups, 6 base palette variants | 2 | 87 KB raw |
+| TPAL (1) | 26 lookups, 3 base palette variants (view ids 0, 1, 5) | 2 | 46,792 raw |
 | TABL (2) | sine and arctangent | `TABLES.DAT`, Blood's rule (DD 2.4) | 5,376 |
 | TEXL (3), TDIR (16), TMET (17) | tile set 0: tiles 0..5,124 | 3 | 14.7 MB |
 | MDIR (20), MBIT (21) | opacity masks of set 0 | as SW | 1.4 MB |
 | B64M (24) | none: Duke has no voxel models | | 0 |
 | MAPS (4), cores and records (256 + 2m, 257 + 2m) | 41 maps | 5 | 2.2 MB |
 | static lists (0x4000 + m) | the Duke rule (SpecDuke2) | 5.4 | 6.6 MB |
-| SFXT, SFXB (5, 6) | name-keyed samples, with the 10 taunts | 6 | 3.5 MB |
+| SFXT, SFXB (5, 6) | name-keyed samples (no taunts) | 6 | 3.5 MB |
 | MUSD, MUSB (7, 8) | none: no CD tracks | | 0 |
 | music: songs and instrument bank (new, D31) | the 42 MIDI songs, the General MIDI bank | 8 | 1.3 MB + bank |
 | B64G CON (new game resource) | the compiled scripts | 4 | 0.2 MB |
@@ -194,9 +194,8 @@ their lists then fail the cart's key check, as SW's mirror sectors do.
 - All encodings of DD 6.1: 8-bit unsigned (old and new block styles), the
   three 16-bit files, and `SNAKRM.VOC` with no samples (an entry of 0
   samples, or none: the game then plays nothing for that id either way).
-- **Taunts**: `DUKE.RTS` lumps 1..10 under the names `RTS01`..`RTS10` (taunt
-  n is lump n), as SW's `SW.RTS` (`n64-snd.md` 3.1). Lumps 0 and 11 are
-  markers of 0 bytes and are not cooked (DD 6.3).
+- **Taunts**: none. The carts carry no taunts (Main, 2026-12-06), so
+  `DUKE.RTS` (DD 6.3) is not read.
 - Size: 6,831,154 samples at their own rates (DD 6.1) give about 3.5 MB at
   4 bits `[EST]`.
 

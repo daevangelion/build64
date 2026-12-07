@@ -45,6 +45,9 @@ int MUSIC_StopSong();
 int MUSIC_PlaySong();
 const char *MUSIC_ErrorString();
 int MUSIC_RegisterTimbreBank();
+/* The sound layer (sounds.c, docs/specs/duke-audio.md 1.4): once per tick
+ * at the end of game_tick; it reads the simulation and writes none of it. */
+void duke_snd_tick(void);
 
 /* Input (control.h, keyboard.h, mouse.h): no PC input on build64. */
 typedef struct { int32_t dx, dy, dz, dyaw, dpitch, droll; } ControlInfo;

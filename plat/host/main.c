@@ -158,6 +158,16 @@ int main(int argc,char **argv)
   code_units_log();
   b64_rate_boot();
   if(b64_game_decl()->save_unit)log_printf("code: game save unit %s\n",b64_game_decl()->save_unit);
+  if(b64_game_decl()->play_units) {
+   const char *p=b64_game_decl()->play_units;
+   while(*p) {
+    int n=0;
+    while(*p==' ')++p;
+    while(p[n] && p[n]!=' ')++n;
+    if(n)log_printf("code: game play unit %.*s\n",n,p);
+    p+=n;
+   }
+  }
   log_flush(); sys_quit(0);
  }
  if(plant)code_plant(plant);

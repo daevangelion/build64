@@ -28,13 +28,6 @@ COMMON += $(if $(B64_TEST_RATE),-DB64_TEST_RATE=$(B64_TEST_RATE)u)
 # half-blend check (testgame.c game_draw_2d).
 COMMON += $(if $(B64_TEST_XHAIR),-DB64_TEST_XHAIR=1)
 endif
-# B64_GAME=duke before game/duke exists (no game/duke/module.mk): the
-# engine's stand-in, Duke Nukem 3D's declaration only (engine/test/dukestub.c),
-# so the engine links and boots with Duke's rate, pad table and packet. It
-# drops out by itself once the game tree lands.
-ifeq ($(B64_GAME)$(wildcard game/duke/module.mk),duke)
-B64_SOURCES += engine/test/dukestub.c
-endif
 # The build's pool table (include/b64/mem.h B64_POOLS_DEF; the size gate
 # reads B64_POOLS, test/run/scene.py picks it by B64_GAME): Shadow Warrior's
 # own rows (docs/specs/sw-sim.md 6.2), the Expansion Pak's, with the stock

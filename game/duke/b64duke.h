@@ -121,6 +121,45 @@ extern int32_t pixelaspect, widescreen;
 #define POLYMOST_RENDERMODE_POLYGL() 0
 #define POLYMOST_RENDERMODE_CLASSIC() 1
 
+/* ---- the view (b64view.c, docs/specs/duke-view.md) ----
+ * game_view_sprites hands the game's sprite pass (animatesprites) the
+ * engine's list as tsprite/spritesortcnt with room for this many entries;
+ * outside the pass tsprite is NULL and spritesortcnt 0. */
+extern int32_t duke_tsprite_capacity;
+/* The picture each sprite was last drawn with, negative: frames to wait
+ * before its shadow (duke-view.md 8, 12): view state. The actor record's
+ * dispicnum keeps the simulation's value; every simulation write of it
+ * also goes here (duke_view_dispic), so a reused slot starts afresh. */
+extern int16_t duke_view_dispicnum[MAXSPRITES];
+void duke_view_dispic(int32_t sprite, int32_t value);
+/* An explosion drawn in the pass: the drawn view's flash (5.2). */
+void duke_view_flash(void);
+/* The view's own generator (duke-view.md 8, 11.4: screen static flips, the
+ * weapons' shake), never the simulation's nor the C library's. */
+int32_t duke_view_rand(void);
+/* The third-person pull-back per player and its clock (5.3): view state
+ * that view() (game.c) moves; the simulation's resets (cameradist,
+ * cameraclock) are taken over at the next frame. */
+extern int duke_view_camdist[], duke_view_camclock[];
+/* After a load (dukesave.c): the next frame takes the simulation's
+ * visibility, flash and pull-back over as at a map start. */
+void duke_view_loaded(void);
+/* The 2D layer: rotatesprite reaches eng_rotatesprite, on this layer
+ * (ENG_2D_*), only inside game_draw_2d. */
+extern int32_t duke_2d_layer;
+/* What a frame's camera gives the engine beyond the drawn camera
+ * (duke-view.md 3.2, 5.4, 6.4): the mirror to draw (index into the map's
+ * mirror list, -1 none), the field of view (16.16, 1.0 = 90 degrees), the
+ * live sky values. Filled by game_view per player. */
+typedef struct {
+    int32_t mirror, fov_q16, sky_bits, sky_scale;
+    int16_t sky_off[8];
+} duke_view_extra_t;
+void duke_view_extra(int32_t player, duke_view_extra_t *out);
+/* The moving clouds' running offsets (6.3, view state); the cloud sectors'
+ * ceiling panning is x >> 6, y >> 6. */
+void duke_view_clouds(int32_t *x, int32_t *y);
+
 void drawrooms(int32_t x, int32_t y, int32_t z, int16_t ang, int32_t horiz, int16_t sectnum);
 void drawmasks(void);
 void drawmapview(int32_t x, int32_t y, int32_t zoom, int16_t ang);

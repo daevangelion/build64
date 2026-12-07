@@ -88,8 +88,10 @@ typedef struct {
   * vertex turned about the screen centre before the view planes,
   * side' = roll[0] side + roll[1] up + roll[2] depth,
   * up' = roll[3] side + roll[4] up + roll[5] depth (Q14, up = -AZ); the
-  * flood's columns reach 160 +- span_h (161 unrolled: one past each edge). */
- int32_t tilted, span_h, roll_c, roll_s;
+  * flood's columns reach 160 +- span_h (161 unrolled: one past each edge).
+  * roll_zoom: the field of view's horizontal scale of side before the roll,
+  * 16.16 (65536 at 90 degrees; render.c roll_setup). */
+ int32_t tilted, span_h, roll_c, roll_s, roll_zoom;
  int32_t roll[6];
  int32_t special;              /* flip or tilted: the vertex path's one test (geom.c special()) */
  /* The reach (render.c's governor, docs/design/render.md 10): the far
@@ -105,8 +107,26 @@ typedef struct {
   * half, 1 a quarter: the full view at half scale). */
  int32_t vp_h, vp_x0, vp_y0, vp_shift;
  uint32_t view_index;          /* the frame's view (the sprites hook's index) */
+#if B64_SW
+ /* The frame's sky (game_view_t.sky_*, duke-view.md 6.4): the game's live
+  * values when it gives a scale, else the map's; read through R_SKY_*. */
+ int32_t sky_bits, sky_scale, sky_mask;
+ const int16_t *sky_off;
+ /* game_view_t.mirror (duke-view.md 3.5): 0 every mirror, k >= 1 only the
+  * map's mirror link k - 1, -1 none. */
+ int32_t mirror;
+#endif
 } rframe_t;
 extern rframe_t rf;
+#if B64_SW
+#define R_SKY_BITS rf.sky_bits
+#define R_SKY_SCALE rf.sky_scale
+#define R_SKY_OFF(k) rf.sky_off[(k)&rf.sky_mask]
+#else
+#define R_SKY_BITS rf.map->pskybits
+#define R_SKY_SCALE rf.map->horizon_scale
+#define R_SKY_OFF(k) rf.map->pskyoff[(k)&15]
+#endif
 /* The blend of a translucent wall, sprite or flat, `reversed` its reversing
  * bit (walls and sprites bit 9; flats stat code 3). Blood (version 4 maps):
  * the plain level is the more transparent one (build-render.md 5.3: 1/3

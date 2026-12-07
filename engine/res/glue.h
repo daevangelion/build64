@@ -25,6 +25,12 @@ void b64_game_loading(int on);
 /* Calls start(map) (the game's game_map_start) in the code loading state,
  * the only place eng_code_units may change the game's code units. */
 void b64_game_map_start(const game_map_t *map, void (*start)(const game_map_t *));
+#if B64_SW
+/* Inside b64_game_map_start once the game's start has named its closure
+ * (and the selftest's negative controls): each of game_decl_t.play_units
+ * is a game unit and loaded, else fatal naming it and the map. */
+void b64_play_units_check(const char *map);
+#endif
 #if B64_SW && defined(B64_HOST)
 /* b64-host --plant-save-unit N: the map start's pause guard counts the
  * game's save unit as N pages (0: its own), the fit proof's control of the

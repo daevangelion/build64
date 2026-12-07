@@ -13,12 +13,16 @@
   from. Files written from this repository's specifications say so on
   their second line. `test/oracle/patches/sw/` are patches to that source
   under the same licence.
+- `game/duke/` is derived from the Duke Nukem 3D game source released by
+  3D Realms Entertainment in 2003 under the GNU General Public License
+  version 2 (`game/duke/LICENSE`). `test/oracle/patches/duke/` are reference
+  build patches; see `docs/PROVENANCE.md`.
 - The engine is not derived from Ken Silverman's Build engine or from any
   port of it. It implements the Build world model and programming
   interface from specifications (`docs/PROVENANCE.md`). "Build" is Ken
   Silverman's engine; this project is not affiliated with him.
-- No Blood or Shadow Warrior game data is in this repository. Players
-  supply their own copy; the cook tools convert it locally.
+- No original game data is in this repository. Players supply their own
+  copy; the cook tools convert it locally.
 - The published shareware ROM contains data of Blood shareware v1.11
   (Monolith Productions, 1997), redistributed free of charge under the
   shareware's terms together with its original, unmodified installer
@@ -28,6 +32,10 @@
   Warrior shareware 1.2 (3D Realms Entertainment, 1997), redistributed free
   of charge together with its original, unmodified archive `3dsw12.zip`
   and its `LICENSE.TXT` (`docs/formats/src-sw-shareware.md`).
+- The Duke Nukem 3D shareware ROM uses data from Duke Nukem 3D shareware
+  v1.3d (3D Realms Entertainment, 1996). The free release bundle retains
+  the original, unmodified `3dduke13.zip` and its `LICENSE.TXT`
+  (`docs/formats/src-duke-shareware.md`).
 - `tools/cook/blood/shareware.py` decodes PKWARE DCL streams following the
   public format description and Mark Adler's `blast.c` (zlib contrib,
   Copyright (C) 2003, 2012, 2013 Mark Adler, zlib licence).

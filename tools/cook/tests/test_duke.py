@@ -4,6 +4,7 @@ duke-data.md, duke-static.md, duke-ui.md) against synthetic inputs made
 here, and the counts the specs give against the player's data when it is
 present ($B64_WORK/data/duke)."""
 import hashlib
+import os
 import pathlib
 import struct
 import tempfile
@@ -13,7 +14,7 @@ import unittest
 import numpy as np
 
 from tools.cook import build_map, n64_map, n64_pack, n64_tiles, n64_ui, src_anm
-from tools.cook.duke import cart, check, maps, source, static, ui
+from tools.cook.duke import cart, check, maps, shareware, source, static, ui
 from tools.cook.strict import SourceError
 
 SQUARE = ((0, 0), (64, 0), (64, 64), (0, 64))
@@ -81,6 +82,41 @@ class ColoursTest(unittest.TestCase):
             source.lookup_dat(self.lookup([(1, range(256)), (1, range(256))]))
         with self.assertRaisesRegex(SourceError, "pal"):
             source.lookup_dat(self.lookup([(-3, range(256))]))
+
+
+SHAREWARE_DATA = pathlib.Path(os.environ.get("B64_DUKE_SHAREWARE_DATA", source.WORK / "data/duke-shareware"))
+
+
+class SharewareTest(unittest.TestCase):
+    def test_archive_rejects_non_pinned_bytes(self):
+        with self.assertRaisesRegex(ValueError, "3dduke13.zip"):
+            shareware.unpack(b"not the pinned archive")
+
+    @unittest.skipUnless((SHAREWARE_DATA / source.GRP).is_file(),
+                         "no Duke shareware extract")
+    def test_authentic_shareware_data(self):
+        data = source.Data(SHAREWARE_DATA)
+        self.assertTrue(data.shareware)
+        self.assertEqual(data.map_names(), [f"E1L{i}.MAP" for i in range(1, 7)])
+        self.assertEqual(len(data.names(".MID")), 7)
+        self.assertEqual(data.animations(), [])
+        tiles = data.tiles()
+        tiles.update(ui.glyph_tiles(tiles, data.colours(), shareware=True))
+        vocs, _ = cart.voc_files(data, None)
+        body, _ = ui.section(tiles, vocs, has_logo=False)
+        check.ui({n64_ui.SECTION_ID: body}, has_logo=False)
+        with self.assertRaisesRegex(SourceError, "logo row/time"):
+            check.ui({n64_ui.SECTION_ID: body})
+
+    def test_completeness_uses_edition_requirements(self):
+        sections = {n64_pack.ID_MAPS: n64_pack.map_directory([("e1l1", 256, 0)]),
+                    5: b"", 26: b"", 27: b"", 38: b"", 42: b"", 43: b"", 0x4000: b""}
+        check.completeness(sections, (b"", set()), shareware=True)
+        with self.assertRaisesRegex(SourceError, "cutscenes 39"):
+            check.completeness(sections, (b"", set()))
+        del sections[42]
+        with self.assertRaisesRegex(SourceError, "EDITION 42"):
+            check.completeness(sections, (b"", set()), shareware=True)
 
 
 class MapsTest(unittest.TestCase):
@@ -229,6 +265,8 @@ class FramesTest(unittest.TestCase):
 
 
 class FakeData:
+    shareware = False
+
     def __init__(self, files):
         self.files_ = files
 
@@ -239,7 +277,7 @@ class FakeData:
         return self.files_[name]
 
 
-def con_image(con, version=1, extra=b"BODY"):
+def con_image(con, version=cart.CON_VERSION, extra=b"BODY"):
     digests = [hashlib.sha256(con[n]).digest() for n in source.CON_FILES]
     size = cart.CON_HEADER.size + len(extra)
     return cart.CON_HEADER.pack(b"DCON", version, *digests, size) + extra
@@ -267,7 +305,7 @@ class ConAndVocTest(unittest.TestCase):
         with self.assertRaisesRegex(SourceError, "USER.CON"):
             cart.con_input(self.con_dir(con_image(other)), data)
         with self.assertRaisesRegex(SourceError, "version"):
-            cart.con_input(self.con_dir(con_image(con, 2)), data)
+            cart.con_input(self.con_dir(con_image(con, 1)), data)
         with self.assertRaisesRegex(SourceError, "header says"):
             cart.con_input(self.con_dir(con_image(con) + b"x"), data)
         with self.assertRaisesRegex(SourceError, "8.3"):
@@ -283,7 +321,7 @@ class ConAndVocTest(unittest.TestCase):
         self.assertEqual((report["dropped"], report["empty"]), (sorted(source.UNNAMED_VOCS), ["SNAKRM.VOC"]))
         vocs, report = cart.voc_files(data, {"KEEP.VOC", "SNAKRM.VOC", "GONE.VOC", "E1L1.MAP"})
         self.assertEqual((sorted(vocs), report["absent"]), (["KEEP.VOC"], ["GONE.VOC"]))
-        with self.assertRaisesRegex(SourceError, "six"):
+        with self.assertRaisesRegex(SourceError, "expected 6"):
             cart.voc_files(data, {"KEEP.VOC", "SNAKRM.VOC", "BLANK.VOC"})
 
     def test_budget_classes(self):
@@ -292,7 +330,7 @@ class ConAndVocTest(unittest.TestCase):
         with self.assertRaisesRegex(SourceError, "budget class"):
             cart.budget({"id 99": {"cart": 16}}, 64)
         self.assertEqual(cart.section_kind(43), "game resources")
-        self.assertEqual(cart.section_kind(26, (26, 27)), "music")
+        self.assertEqual((cart.section_kind(26), cart.section_kind(27)), ("music", "music"))
 
     def test_completeness(self):
         s = {n64_pack.ID_MAPS: n64_pack.map_directory([("e1l1", 256, 0)]), 0x4000: b"", 43: b"", 26: b"",
@@ -410,10 +448,9 @@ class DataTest(unittest.TestCase):
                                   "DUKETEAM.ANM": 1, "VOL41A.ANM": 46, "VOL42A.ANM": 41, "VOL43A.ANM": 41,
                                   "VOL4E1.ANM": 46, "VOL4E2.ANM": 50, "VOL4E3.ANM": 80})
 
-    def test_vocs_and_taunts(self):
+    def test_vocs(self):
         vocs, report = cart.voc_files(self.data, None)
         self.assertEqual((len(vocs), report["empty"], len(report["dropped"])), (324, ["SNAKRM.VOC"], 6))
-        self.assertEqual(sorted(self.data.taunts()), [f"RTS{n:02d}" for n in range(1, 11)])
 
     def test_ui_section(self):
         tiles = self.data.tiles()

@@ -171,19 +171,41 @@ full set is read and textures are drawn at full resolution.
 
 ### Duke Nukem 3D
 
+The one-command builder accepts the original **1.3d shareware** archive
+or a directory containing its `DUKE3D.GRP`:
+
+```bash
+python3 -m tools.cook.duke.shareware --fetch 3dduke13.zip
+python3 tools/build.py --input 3dduke13.zip --out build64-duke-shareware.z64
+```
+
+The fetch verifies the original ZIP, the nested `DN3DSW13.SHR` and the
+GRP by size and SHA-256. No DOS executables run. To extract just the GRP,
+use `python3 -m tools.cook.duke.shareware --archive 3dduke13.zip -o DIR`,
+then pass `DIR` to `--input`. The shareware ROM uses the six original
+maps (E1L1–E1L6), all seven original MIDI songs, the shareware CON scripts
+and art, and no ANM cutscenes (the original GRP has none).
+
+The `duke-shareware` workflow packages the ROM with the unchanged
+`3dduke13.zip`, the terms and source link, and the FluidR3_GM MIT licence.
+`SHA256SUMS` covers the package and each member. Pushes to the release
+repository's `main` update `duke-shareware-latest`; `v*` tags publish
+`<tag>-duke-shareware`.
+
+For your own **Atomic Edition** (GOG, version 1.5):
+
 ```bash
 python3 tools/build.py --input /path/to/duke3d --out build64-duke.z64
 ```
 
-The directory is Duke Nukem 3D: Atomic Edition's (GOG, version 1.5):
-`DUKE3D.GRP` and `DUKE.RTS` (names in any case), each checked by SHA-256
-by the cook; nothing else of it is read. First the game's CON compiler
+Both editions use only their pinned `DUKE3D.GRP` (name in any case for
+extracted input); loose files are not read. First the game's CON compiler
 runs on the host over the GRP (`make duke-con`, to `BUILD/duke-con`), then
 the cook (`tools/cook/duke/cart.py --con-dir BUILD/duke-con --lists --ui
 --complete`, to `BUILD/duke.pack`) writes the whole tile set (no
-half-resolution set: the cart is stock 4 MiB first), the 41 maps with
-their static lists, the sound effects the scripts name and the taunts, the
-11 cutscenes, the compiled scripts, the MIDI songs with their instrument
+half-resolution set: the cart is stock 4 MiB first), the maps with
+their static lists, the sound effects the scripts name (no taunts), the
+cutscenes if present, the compiled scripts, the MIDI songs with their instrument
 bank (`docs/architecture.md` D31) and the front end's UI section, and
 refuses a pack that lacks any of them. It reads the directory through
 `BUILD/duke-data`, links named as it opens them. The ROM links
@@ -316,8 +338,6 @@ no game; off in Blood's builds, which compile them out (the game's view of
 the frame, the pad tables, the 40 Hz schedule, picanm save records, gotpic
 from the renderer, blend levels and large skies, packet runs), and the pool
 table (`include/b64/pools-sw.def`, `pools-duke.def`, else `pools.def`).
-`B64_GAME=duke` without a `game/duke/module.mk` links the engine's
-stand-in (`engine/test/dukestub.c`: Duke Nukem 3D's declaration only).
 
 The cook's defaults for the data are `$B64_WORK/data/blood` (registered)
 and `$B64_WORK/data/blood-sw` (shareware); `--data` overrides them.

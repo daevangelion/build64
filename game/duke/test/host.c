@@ -8,9 +8,11 @@
  * oracle set (test/replay.c).
  * Usage: duke-host --data DIR --con FILE [--map NAME] [--ticks N] [--every N]
  *        [--skill N] [--input PACKETS]... [--hashes FILE [--trace FILE]]
- *        [--negative]
+ *        [--negative] [--god] [--save-at T1,T2,... [--save-neg KIND]]
  * More than one --input: a dukematch of that many players with the
- * oracle's settings (duke-oracle-fixtures.md 1). */
+ * oracle's settings (duke-oracle-fixtures.md 1). --god: the god switch on
+ * after the map start (the save sets' long runs, duke-save.md 7.1);
+ * --save-at: a save and load at those ticks of a replay (test/saves.c). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +30,19 @@ void duke_fight_step(long t, game_input_t *in);
 void duke_fight_measure(void);
 void duke_fight_report(void);
 void duke_undo_stop(void);
+/* test/viewcheck.c: --view, --view-poison N, --pic DIR, --pic-shift N,
+ * --view-record FILE (the checks run inside the replay). */
+extern int duke_view_each_tick, duke_view_poison, duke_pic_shift;
+extern const char *duke_pic_dir, *duke_view_record;
+void duke_snd_host_off(void);
+/* test/saves.c */
+extern const char *duke_save_points;
+extern int duke_save_neg;
+void duke_save_fresh_base(void);
+void duke_save_report(void);
+void duke_save_god(void);
+/* test/guard.c: --drop-closure, every closure empty (negative control). */
+extern int duke_host_drop_closure;
 
 typedef struct { char name[13]; uint32_t offset, size; } grp_entry_t;
 static uint8_t *grp;
@@ -36,6 +51,13 @@ static uint32_t entryCount;
 static uint8_t *conImage;
 static uint32_t conBytes;
 static uint8_t resPalette[768];
+static int32_t edition;
+void duke_shareware_check(void);
+
+int32_t eng_edition(void)
+{
+    return edition;
+}
 
 #ifndef HOST_GAME_STATE_BYTES
 #define HOST_GAME_STATE_BYTES (1024 * 1024)
@@ -74,6 +96,31 @@ void *eng_map_alloc(uint32_t bytes)
     p = mapRow + mapRowUsed;
     mapRowUsed += bytes;
     return p;
+}
+
+/* The world tables, the tile tables and the game state and map rows, byte
+ * for byte (test/viewcheck.c: unchanged by a drawn view). */
+uint64_t duke_host_state_bytes(void)
+{
+    uint64_t h = 14695981039346656037ull;
+    const uint8_t *parts[7];
+    size_t sizes[7], i;
+    int k;
+
+    parts[0] = (const uint8_t *)sector, sizes[0] = sizeof(sectortype) * (size_t)numsectors;
+    parts[1] = (const uint8_t *)wall, sizes[1] = sizeof(walltype) * (size_t)numwalls;
+    parts[2] = (const uint8_t *)sprite, sizes[2] = sizeof(spritetype) * (size_t)build_spritepool;
+    parts[3] = gameState, sizes[3] = gameStateUsed;
+    parts[4] = mapRow, sizes[4] = mapRowUsed;
+    parts[5] = (const uint8_t *)tilesiz, sizes[5] = sizeof(*tilesiz) * (size_t)numtiles;
+    parts[6] = (const uint8_t *)picanm, sizes[6] = sizeof(*picanm) * (size_t)numtiles;
+    for (k = 0; k < 7; k++)
+        for (i = 0; i < sizes[k]; i++)
+        {
+            h ^= parts[k][i];
+            h *= 1099511628211ull;
+        }
+    return h;
 }
 
 static void fail(const char *what)
@@ -291,6 +338,7 @@ static void load_map(const char *map_name, game_map_t *map)
 
 static const char *mapName;
 static game_map_t mapNow;
+static int baseSkill = 2;
 
 /* The front end's restart (b64/game.h GAME_STOP_RESTART): the same map
  * loaded again and started, no new game. */
@@ -301,11 +349,21 @@ static void restart_map(void)
     game_map_start(&mapNow);
 }
 
+/* test/saves.c: the base again, as the cart rebuilds it for a save: the
+ * map loaded again with its art, a new game, the map start. */
+void duke_host_rebuild_base(void)
+{
+    load_map(mapName, &mapNow);
+    load_art();
+    game_new(0, baseSkill - 1);
+    game_map_start(&mapNow);
+}
+
 int main(int argc, char **argv)
 {
     const char *data = NULL, *con = NULL, *map_name = "e1l1";
     const char *inputs[GAME_PLAYERS_MAX], *hashes = NULL, *trace = NULL;
-    int players = 0, skill = 2, i, restart = 0, guard_check = 0, fight = 0;
+    int players = 0, skill = 2, i, restart = 0, guard_check = 0, fight = 0, god = 0, share_check = 0, r;
     long ticks = 600, every = 40, t;
     char path[1024];
     game_map_t map;
@@ -339,11 +397,43 @@ int main(int argc, char **argv)
             restart = 1;
         else if (!strcmp(argv[i], "--guard-check"))
             guard_check = 1;
+        else if (!strcmp(argv[i], "--view"))
+            duke_view_each_tick = 1;
+        else if (!strcmp(argv[i], "--view-poison") && i + 1 < argc)
+            duke_view_each_tick = 1, duke_view_poison = (int)strtol(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--pic") && i + 1 < argc)
+            duke_pic_dir = argv[++i];
+        else if (!strcmp(argv[i], "--pic-shift") && i + 1 < argc)
+            duke_pic_shift = (int)strtol(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--view-record") && i + 1 < argc)
+            duke_view_record = argv[++i];
         else if (!strcmp(argv[i], "--fight"))
             fight = 1;
+        else if (!strcmp(argv[i], "--no-sound"))
+            duke_snd_host_off();
+        else if (!strcmp(argv[i], "--shareware"))
+            edition = 1;
+        else if (!strcmp(argv[i], "--share-check"))
+            share_check = 1;
+        else if (!strcmp(argv[i], "--god"))
+            god = 1;
+        else if (!strcmp(argv[i], "--drop-closure"))
+            duke_host_drop_closure = 1;
+        else if (!strcmp(argv[i], "--save-at") && i + 1 < argc)
+            duke_save_points = argv[++i];
+        else if (!strcmp(argv[i], "--save-neg") && i + 1 < argc)
+        {
+            i++;
+            duke_save_neg = !strcmp(argv[i], "phase") ? 1 : !strcmp(argv[i], "walls") ? 2 : !strcmp(argv[i], "free") ? 3 : 0;
+            if (!duke_save_neg)
+                fail("--save-neg phase|walls|free");
+        }
         else
             fail("usage: duke-host --data DIR --con FILE [--map NAME] [--ticks N] [--every N] [--skill N]"
-                 " [--input PACKETS]... [--hashes FILE [--trace FILE]] [--negative] [--restart] [--fight]");
+                 " [--input PACKETS]... [--hashes FILE [--trace FILE]] [--negative] [--restart] [--fight]"
+                 " [--no-sound] [--view | --view-poison N] [--pic DIR [--pic-shift N]] [--view-record FILE]"
+                 " [--god] [--save-at T1,T2,... [--save-neg phase|walls|free]] [--drop-closure]"
+                 " [--shareware [--share-check]]");
     }
     if (!data || !con)
         fail("--data DIR and --con FILE required");
@@ -375,7 +465,8 @@ int main(int argc, char **argv)
         game_new_match(&match);
     }
     else
-        game_new(0, skill);
+        game_new(0, skill - 1); // the front end's skill index: the game's less 1
+    baseSkill = skill;
     game_map_start(&map);
     printf("duke-host: %s started: %d sectors, %d walls, %ld sprites of %ld, hash %016llx\n", map.name,
         numsectors, numwalls, (long)Numsprites, (long)build_spritepool, (unsigned long long)game_state_hash());
@@ -405,7 +496,17 @@ int main(int argc, char **argv)
     {
         if (players == 0)
             fail("--hashes needs --input");
-        return duke_replay(inputs, players, hashes, trace, restart ? restart_map : NULL) ? 1 : 0;
+        if (duke_save_points)
+        {
+            if (players > 1)
+                fail("--save-at: saves are single player's");
+            duke_save_fresh_base();
+        }
+        if (god)
+            duke_save_god();
+        r = duke_replay(inputs, players, hashes, trace, restart ? restart_map : NULL);
+        duke_save_report();
+        return r ? 1 : 0;
     }
     memset(&input, 0, sizeof(input));
     if (fight)
@@ -436,6 +537,8 @@ int main(int argc, char **argv)
     }
     printf("duke-host: %ld ticks, domain faults %u, clip line peak %u\n", ticks, build_domain_faults(),
         build_clipline_peak());
+    if (share_check)
+        duke_shareware_check();
     if (fight)
         duke_fight_report();
     return 0;

@@ -77,7 +77,7 @@ void setstatusbarscale(int sc)
     sbarscale = (sc << 16) / 8;
 }
 
-void statusbarsprite(int x, int y, int z, short a, short picnum, signed char dashade,
+UNIT_CODE(view) void statusbarsprite(int x, int y, int z, short a, short picnum, signed char dashade,
     unsigned char dapalnum, unsigned char dastat, int cx1, int cy1, int cx2, int cy2)
 {
     int sx, sy, sc;
@@ -91,7 +91,7 @@ void statusbarsprite(int x, int y, int z, short a, short picnum, signed char das
     rotatesprite(sx,sy,sc,a,picnum,dashade,dapalnum,dastat,cx1,cy1,cx2,cy2);
 }
 
-void fragbarsprite(int x, int y, int z, short a, short picnum, signed char dashade,
+UNIT_CODE(view) void fragbarsprite(int x, int y, int z, short a, short picnum, signed char dashade,
     unsigned char dapalnum, unsigned char dastat, int cx1, int cy1, int cx2, int cy2)
 {
     int sx, sy, sc;
@@ -103,7 +103,7 @@ void fragbarsprite(int x, int y, int z, short a, short picnum, signed char dasha
     rotatesprite(sx,sy,sc,a,picnum,dashade,dapalnum,dastat,cx1,cy1,cx2,cy2);
 }
 
-void patchstatusbar(int x1, int y1, int x2, int y2)
+UNIT_CODE(view) void patchstatusbar(int x1, int y1, int x2, int y2)
 {
     int ty;
     int clx1,cly1,clx2,cly2,clofx,clofy;
@@ -348,7 +348,7 @@ int gametextpart(int x,int y,const char *t,signed char s,short p)
 #define MINITEXT_SBAR 0x0100
 #define MINITEXT_FBAR 0x0200
 
-int minitext(int x,int y,const char *t,unsigned char p,short sb)
+UNIT_CODE(view) int minitext(int x,int y,const char *t,unsigned char p,short sb)
 {
     short ac,dastat;
     char ch;
@@ -371,7 +371,7 @@ int minitext(int x,int y,const char *t,unsigned char p,short sb)
     return (x);
 }
 
-int minitextshade(int x,int y,const char *t,signed char s,unsigned char p,short sb)
+UNIT_CODE(view) int minitextshade(int x,int y,const char *t,signed char s,unsigned char p,short sb)
 {
     short ac,dastat;
     char ch;
@@ -450,6 +450,7 @@ void adduserquote(char *daquote)
     }
     strcpy(user_quote[0],daquote);
     buildprintf("%s\n", daquote);
+    eng_msg(daquote, 0, 0); // b64: the engine's message lines show it (duke-view.md 11.6)
     user_quote_time[0] = 180;
     pub = NUMPAGES;
 }
@@ -1265,7 +1266,7 @@ short badguy(spritetype *s)
             case ROTATEGUN:
                 return 1;
     }
-    if( actortype[s->picnum] ) return 1;
+    if( ACTORTYPE(s->picnum) ) return 1;
 
     return 0;
 }
@@ -1316,14 +1317,14 @@ short badguypic(short pn)
                 return 1;
     }
 
-    if( actortype[pn] ) return 1;
+    if( ACTORTYPE(pn) ) return 1;
 
     return 0;
 }
 
 
 
-void myos(int x, int y, short tilenum, signed char shade, char orientation)
+UNIT_CODE(view) void myos(int x, int y, short tilenum, signed char shade, char orientation)
 {
     char p;
     short a;
@@ -1336,7 +1337,7 @@ void myos(int x, int y, short tilenum, signed char shade, char orientation)
     rotatesprite(x<<16,y<<16,65536L,a,tilenum,shade,p,2|orientation,windowx1,windowy1,windowx2,windowy2);
 }
 
-void myospal(int x, int y, short tilenum, signed char shade, char orientation, char p)
+UNIT_CODE(view) void myospal(int x, int y, short tilenum, signed char shade, char orientation, char p)
 {
     short a;
 
@@ -1348,7 +1349,7 @@ void myospal(int x, int y, short tilenum, signed char shade, char orientation, c
 
 }
 
-void invennum(int x,int y,unsigned char num1,char ha,unsigned char sbits)
+UNIT_CODE(view) void invennum(int x,int y,unsigned char num1,char ha,unsigned char sbits)
 {
     char dabuf[80] = {0};
     sprintf(dabuf,"%d",num1);
@@ -1367,7 +1368,7 @@ void invennum(int x,int y,unsigned char num1,char ha,unsigned char sbits)
         statusbarsprite(x+4,y,65536L,0,THREEBYFIVE+dabuf[0]-'0',ha,0,sbits,0,0,xdim-1,ydim-1);
 }
 
-void orderweaponnum(short ind,int x,int y,int num1, int num2,char ha)
+UNIT_CODE(view) void orderweaponnum(short ind,int x,int y,int num1, int num2,char ha)
 {
     (void)num1; (void)num2;
 
@@ -1378,7 +1379,7 @@ void orderweaponnum(short ind,int x,int y,int num1, int num2,char ha)
 }
 
 
-void weaponnum(short ind,int x,int y,int num1, int num2,char ha)
+UNIT_CODE(view) void weaponnum(short ind,int x,int y,int num1, int num2,char ha)
 {
     char dabuf[80] = {0};
 
@@ -1406,7 +1407,7 @@ void weaponnum(short ind,int x,int y,int num1, int num2,char ha)
     else statusbarsprite(x+13,y,65536L,0,THREEBYFIVE+dabuf[0]-'0',ha,0,10+128,0,0,xdim-1,ydim-1);
 }
 
-void weaponnum999(char ind,int x,int y,int num1, int num2,char ha)
+UNIT_CODE(view) void weaponnum999(char ind,int x,int y,int num1, int num2,char ha)
 {
     char dabuf[80] = {0};
 
@@ -1444,7 +1445,7 @@ void weaponnum999(char ind,int x,int y,int num1, int num2,char ha)
 }
 
     //REPLACE FULLY
-void weapon_amounts(struct player_struct *p,int x,int y,int u)
+UNIT_CODE(view) void weapon_amounts(struct player_struct *p,int x,int y,int u)
 {
      int cw;
 
@@ -1561,7 +1562,7 @@ if (VOLUMEONE) {
 }
 
 
-void digitalnumber(int x,int y,int n,char s,unsigned char cs)
+UNIT_CODE(view) void digitalnumber(int x,int y,int n,char s,unsigned char cs)
 {
     short i, j, k, p, c;
     char b[10];
@@ -1603,7 +1604,7 @@ void scratchmarks(int x,int y,int n,char s,char p)
     if(ni) overwritesprite(x,y,SCRATCH+ni-1,s,p,0);
 }
   */
-void displayinventory(struct player_struct *p)
+UNIT_CODE(view) void displayinventory(struct player_struct *p)
 {
     short n, j, xoff, y;
 
@@ -1666,12 +1667,14 @@ void displayinventory(struct player_struct *p)
 
 
 
-void displayfragbar(void)
+UNIT_CODE(view) void displayfragbar(void)
 {
     short i, j;
+    int32_t layer = duke_2d_layer;
 
     j = 0;
 
+    duke_2d_layer = ENG_2D_HUD_TOP; // b64: the top rows (duke-view.md 11.7)
     for(i=connecthead;i>=0;i=connectpoint2[i])
         if(i > j) j = i;
 
@@ -1686,9 +1689,10 @@ void displayfragbar(void)
         sprintf(buf,"%d",ps[i].frag-ps[i].fraggedself);
         minitext(17+50+(73*(i&3)),2+((i&28)<<1),buf,sprite[ps[i].i].pal,2+8+16+128 + MINITEXT_FBAR);
     }
+    duke_2d_layer = layer;
 }
 
-void coolgaugetext(short snum)
+UNIT_CODE(view) void coolgaugetext(short snum)
 {
      struct player_struct *p;
      int i, j, o, ss, u;
@@ -1707,13 +1711,7 @@ void coolgaugetext(short snum)
 
      if ( ud.multimode > 1 && ud.coop != 1 )
      {
-          if (pus)
-                { displayfragbar(); }
-          else
-          {
-                for(i=connecthead;i>=0;i=connectpoint2[i])
-                     if (ps[i].frag != sbar.frag[i]) { displayfragbar(); break; }
-          }
+          displayfragbar(); // b64: drawn every frame (game_draw_2d), nothing is kept on the screen
           for(i=connecthead;i>=0;i=connectpoint2[i])
                 if (i != myconnectindex)
                      sbar.frag[i] = ps[i].frag;
@@ -1803,7 +1801,6 @@ void coolgaugetext(short snum)
           case 7: inv_percent = (p->boot_amount>>1); break;
      }
      if (inv_percent >= 0 && sbar.inv_percent != inv_percent) { sbar.inv_percent = inv_percent; u |= 8192; }
-     if (u == 0) return;
 
      //0 - update health
      //1 - update armor
@@ -1823,12 +1820,7 @@ void coolgaugetext(short snum)
      //15 - update kills
      //16 - update FREEZE_WEAPON ammo
 #define SBY (200-tilesiz[BOTTOMSTATUSBAR].y)
-     if (numpages == 127)
-     {
-          // When the frame is non-persistent, redraw all elements so that all the permanent
-          // sprites get cleanly evicted.
-          u = -1;
-     }
+     u = -1; // b64: the whole bar every frame (game_draw_2d), nothing is kept on the screen
      if (u == -1)
      {
           patchstatusbar(0,0,320,200);
@@ -1984,6 +1976,10 @@ void coords(short snum)
 }
 #endif /* DUKE_PC_FRONTEND */
 
+#ifdef DUKE_PC_FRONTEND
+/* The PC's quote lines; b64: the engine's message lines show the game's
+ * quotes (FTA, eng_msg_to) and the user quotes (adduserquote, eng_msg),
+ * duke-view.md 11.6. */
 void operatefta(void)
 {
      int i, j, k;
@@ -2039,14 +2035,21 @@ void operatefta(void)
      else
          gametext(320>>1,k,fta_quotes[ps[screenpeek].ftq],0,2+8+16+1+32);
 }
+#endif /* DUKE_PC_FRONTEND */
 
 void FTA(short q,struct player_struct *p)
 {
     if( ud.fta_on == 1)
     {
+        int shown;
+
         if( p->fta > 0 && q != 115 && q != 116 )
             if( p->ftq == 115 || p->ftq == 116 ) return;
 
+        // b64: the quote goes to the player's view as an engine message
+        // line (duke-view.md 11.6) when it is new or the last one was over;
+        // the kill quotes (115, 116) are not replaced while they show
+        shown = p->fta > 1 && p->ftq == q && q != 26;
         p->fta = 100;
 
         if( p->ftq != q || q == 26 )
@@ -2057,6 +2060,8 @@ void FTA(short q,struct player_struct *p)
             pus = NUMPAGES;
             if (p == &ps[screenpeek]) buildprintf("%s\n",fta_quotes[q]);
         }
+        if (!shown)
+            eng_msg_to((int32_t)(p - ps), fta_quotes[q], 0, q == 115 || q == 116);
     }
 }
 
@@ -2318,6 +2323,13 @@ void gameexit(const char *t)
 }
 #endif /* DUKE_PC_FRONTEND */
 
+#ifdef DUKE_PC_FRONTEND
+/* The PC renderer's frame: the moving clouds written into the sectors
+ * (b64: view state, b64view.c ViewClouds), status-bar border, the 2D
+ * overlay, the camera, the floor-over-floor rooms and mirrors. The cart's
+ * view is game_view, game_view_sprites and game_draw_2d (b64view.c,
+ * duke-view.md), which take its place without writing the world (12);
+ * view() below is theirs. */
 void moveclouds(void)
 {
     if( totalclock > cloudtotalclock || totalclock < (cloudtotalclock-7))
@@ -2337,10 +2349,6 @@ void moveclouds(void)
     }
 }
 
-#ifdef DUKE_PC_FRONTEND
-/* The PC renderer's frame: status-bar border, the 2D overlay, the camera,
- * the floor-over-floor rooms and mirrors. The cart's view is game_view and
- * game_draw_2d (b64view.c) from SpecDuke2's view spec. */
 void displayrest(int smoothratio)
 {
     int a, i, j;
@@ -2590,13 +2598,18 @@ void displayrest(int smoothratio)
     }
     if (tintf > 0 || dotint) palto(tintr,tintg,tintb,tintf|128);
 }
+#endif /* DUKE_PC_FRONTEND */
 
 
-void view(struct player_struct *pp, int *vx, int *vy,int *vz,short *vsectnum, short ang, short horiz)
+/* The third-person camera (duke-view.md 5.3). b64: the pull-back and its
+ * clock are the view's, per player (duke_view_camdist, b64view.c), not
+ * the globals the simulation resets. */
+UNIT_CODE(view) void view(struct player_struct *pp, int *vx, int *vy,int *vz,short *vsectnum, short ang, short horiz)
 {
      spritetype *sp;
      int i, nx, ny, nz, hx, hy, hitx, hity, hitz;
      short bakcstat, hitsect, hitwall, hitsprite, daang;
+     int *dist = &duke_view_camdist[pp - ps], *clock = &duke_view_camclock[pp - ps];
 
      nx = (sintable[(ang+1536)&2047]>>4);
      ny = (sintable[(ang+1024)&2047]>>4);
@@ -2636,20 +2649,21 @@ void view(struct player_struct *pp, int *vx, int *vy,int *vz,short *vsectnum, sh
          }
          if (klabs(nx) > klabs(ny)) i = divscale16(hx,nx);
                                       else i = divscale16(hy,ny);
-         if (i < cameradist) cameradist = i;
+         if (i < *dist) *dist = i;
      }
-     *vx = (*vx)+mulscale16(nx,cameradist);
-     *vy = (*vy)+mulscale16(ny,cameradist);
-     *vz = (*vz)+mulscale16(nz,cameradist);
+     *vx = (*vx)+mulscale16(nx,*dist);
+     *vy = (*vy)+mulscale16(ny,*dist);
+     *vz = (*vz)+mulscale16(nz,*dist);
 
-     cameradist = min(cameradist+((totalclock-cameraclock)<<10),65536);
-     cameraclock = totalclock;
+     *dist = min(*dist+((totalclock-*clock)<<10),65536);
+     *clock = totalclock;
 
      updatesectorz(*vx,*vy,*vz,vsectnum);
 
      sp->cstat = bakcstat;
 }
 
+#ifdef DUKE_PC_FRONTEND
     //REPLACE FULLY
 void drawbackground(void)
 {
@@ -3245,6 +3259,7 @@ short EGS(short whatsect,int s_x,int s_y,int s_z,short s_pn,signed char s_s,sign
     hittype[i].movflag = 0;
     hittype[i].tempang = 0;
     hittype[i].dispicnum = 0;
+    duke_view_dispic(i, 0); // b64: the view's copy (duke-view.md 12)
     hittype[i].floorz = hittype[s_ow].floorz;
     hittype[i].ceilingz = hittype[s_ow].ceilingz;
 
@@ -3278,6 +3293,22 @@ short EGS(short whatsect,int s_x,int s_y,int s_z,short s_pn,signed char s_s,sign
     }
 */
     return(i);
+}
+
+void duke_random_scrap(const spritetype *source, short owner)
+{
+    /* The oracle's EGS arguments drew krand from right to left (E1L1
+     * trace tick 111, fan sprite 553). Host and N64 GCC chose opposite
+     * orders, so sequence the draws before calling EGS. */
+    int zvel = -512 - (TRAND & 2047);
+    int xvel = 64 + (TRAND & 63);
+    int angle = TRAND & 2047;
+    int pic = SCRAP6 + (TRAND & 15);
+    int z = source->z - (8 << 8) - (TRAND & 8191);
+    int y = source->y + (TRAND & 255) - 128;
+    int x = source->x + (TRAND & 255) - 128;
+
+    EGS(source->sectnum, x, y, z, pic, -8, 48, 48, angle, xvel, zvel, owner, 5);
 }
 
 char wallswitchcheck(short i)

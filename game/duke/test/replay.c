@@ -18,6 +18,10 @@ typedef struct { packet_t *p; int n, at, left; } stream_t;
 
 /* Negative control: every packet one tick late (the replay must fail). */
 int duke_replay_late;
+/* test/viewcheck.c: nonzero when the views drawn after the tick failed. */
+int duke_view_frame(int players, long tick);
+/* test/saves.c: the save proof at the --save-at points (after the tick's hashes). */
+int duke_save_check(long tick);
 
 static void packet_input(const packet_t *p, game_input_t *in)
 {
@@ -352,6 +356,13 @@ int duke_replay(const char *const *inputs, int players, const char *hashes, cons
                     ps[myconnectindex].gm = gm;
             }
         }
+        /* test/viewcheck.c: each player's view drawn after the tick (--view),
+         * the picture fixtures' cameras at their ticks (--pic) */
+        if (duke_view_frame(players, tick))
+        {
+            bad++;
+            break;
+        }
         ms = duke_hash_state((int32_t)tick);
         mw = duke_hash_world();
         mg = duke_hash_game();
@@ -360,6 +371,11 @@ int duke_replay(const char *const *inputs, int players, const char *hashes, cons
             printf("duke-replay: tick %ld differs: state %s world %s game %s\n", tick, ms == hs ? "ok" : "DIFF",
                 mw == hw ? "ok" : "DIFF", mg == hg ? "ok" : "DIFF");
             report(tick, trace, players);
+            bad++;
+            break;
+        }
+        if (duke_save_check(tick))
+        {
             bad++;
             break;
         }

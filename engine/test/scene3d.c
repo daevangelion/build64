@@ -52,7 +52,10 @@ static game_view_t game_frame; /* the game's view of the frame (clock, visibilit
  * 9), so the renderer's overlap view, overrides and tile views are posed as
  * the oracle's game computed them. Lines: `pose N`, then any of
  * `over SIDE SECT X Y Z`, `moved S` (one per sector), `surf SECT CEILING
- * VIEWS PICNUM SET CLEAR`, `tile TILE X Y Z ANG_Q16 HORIZ_Q16 SECT`. */
+ * VIEWS PICNUM SET CLEAR`, `tile TILE X Y Z ANG_Q16 HORIZ_Q16 SECT`; and
+ * Duke Nukem 3D's (duke-view.md 13): `mirror K`, `fov F_Q16`, `sky BITS
+ * SCALE O0 .. O7`, `pan SECT CEILING VIEWS XPAN YPAN` (an override with
+ * GAME_SURFACE_PAN only), `palette P` (the view's base palette). */
 #include <stdio.h>
 #include <stdlib.h>
 #define GV_POSES 32
@@ -61,12 +64,13 @@ static game_view_t game_frame; /* the game's view of the frame (clock, visibilit
 static struct {
  int loaded;
  game_view_t v[GV_POSES];
+ int32_t palette[GV_POSES];
  int16_t moved[GV_POSES][GV_MOVED];
  game_surface_t surfs[GV_POSES][GV_SURFS];
 } gv;
 static void gameview_load(void)
 {
- const char *path=getenv("B64_SCENE_GAMEVIEW"); FILE *f; char line[256]; int p=-1; long a[7];
+ const char *path=getenv("B64_SCENE_GAMEVIEW"); FILE *f; char line[256]; int p=-1; long a[10];
  gv.loaded=1;
  if(!path || !*path)return;
  if(!(f=fopen(path,"r")))sys_error("scene: game view file %s",path);
@@ -86,6 +90,20 @@ static void gameview_load(void)
    s->sector=(int16_t)a[0]; s->ceiling=(uint8_t)a[1]; s->views=(uint8_t)a[2]; s->picnum=(int16_t)a[3];
    s->stat_set=(uint16_t)a[4]; s->stat_clear=(uint16_t)a[5]; v->surfs=gv.surfs[p];
   }
+  else if(sscanf(line,"pan %ld %ld %ld %ld %ld",&a[0],&a[1],&a[2],&a[3],&a[4])==5 && v->surf_count<GV_SURFS) {
+   game_surface_t *s=&gv.surfs[p][v->surf_count++];
+   s->sector=(int16_t)a[0]; s->ceiling=(uint8_t)a[1]; s->views=(uint8_t)(a[2]|GAME_SURFACE_PAN); s->picnum=-1;
+   s->xpan=(int16_t)a[3]; s->ypan=(int16_t)a[4]; v->surfs=gv.surfs[p];
+  }
+  else if(sscanf(line,"mirror %ld",&a[0])==1) v->mirror=(int32_t)a[0];
+  else if(sscanf(line,"fov %ld",&a[0])==1) v->fov_q16=(int32_t)a[0];
+  else if(sscanf(line,"sky %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld",&a[0],&a[1],&a[2],&a[3],&a[4],&a[5],&a[6],&a[7],&a[8],
+                 &a[9])==10) {
+   int k;
+   v->sky_bits=(int32_t)a[0]; v->sky_scale=(int32_t)a[1];
+   for(k=0;k<8;++k)v->sky_off[k]=(int16_t)a[2+k];
+  }
+  else if(sscanf(line,"palette %ld",&a[0])==1) gv.palette[p]=(int32_t)a[0];
 #endif
 #if B64_TILE_VIEWS
   else if(sscanf(line,"tile %ld %ld %ld %ld %ld %ld %ld",&a[0],&a[1],&a[2],&a[3],&a[4],&a[5],&a[6])==7 &&
@@ -165,7 +183,7 @@ void b64_scene_frame(const b64_route_t *route,uint32_t tick)
 #ifdef B64_HOST
  else if(!with_game) {
   if(!gv.loaded)gameview_load();
-  if(index<GV_POSES)view.game=&gv.v[index];
+  if(index<GV_POSES) { view.game=&gv.v[index]; view.palette=gv.palette[index]; }
  }
 #endif
  if(with_game) {

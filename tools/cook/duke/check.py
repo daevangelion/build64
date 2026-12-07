@@ -21,13 +21,13 @@ import zlib
 
 import numpy as np
 
-from .. import n64_cuts, n64_game, n64_lists, n64_map, n64_masks, n64_pack, n64_snd, n64_tiles, n64_ui
+from .. import n64_cuts, n64_game, n64_lists, n64_map, n64_masks, n64_midi, n64_pack, n64_snd, n64_tiles, n64_ui
 from ..strict import need
 from . import cart
 from . import maps as dmaps
 from . import static
 from . import ui as dui
-from .source import ANIMATIONS, DATA, EMPTY_TILES, VIEW_PALETTES, Data, period
+from .source import DATA, EMPTY_TILES, VIEW_PALETTES, Data, period
 
 CORE_HEADER = struct.Struct(">4s11I5i8I16h3I")
 CORE_HORIZON = struct.Struct(">I12x")
@@ -57,7 +57,7 @@ def _game(data, kind, label):
 def tiles(s, data):
     art = data.tiles()
     if n64_ui.SECTION_ID in s:
-        art.update(dui.glyph_tiles(art, data.colours()))
+        art.update(dui.glyph_tiles(art, data.colours(), shareware=data.shareware))
     count = max(art) + 1
     magic, version, n, store = n64_tiles.DIR_HEADER.unpack_from(s[n64_pack.ID_TILEDIR])
     need(magic == b"B64T" and version == n64_tiles.VERSION and n == count, "TDIR header", (magic, version, n))
@@ -139,18 +139,21 @@ def sounds(s, data, con_names):
     head, names, samples = n64_snd.read_sndn(s[n64_snd.ID_SFXT])
     got = [n for n, _ in names]
     vocs, _ = cart.voc_files(data, con_names)
-    want = sorted([*vocs, *(f"RTS{n:02d}" for n in range(1, 11))])
+    want = sorted(vocs)                     # no taunts on the carts (Main, 2026-12-06)
     need(got == want, "SNDN names", sorted(set(got) ^ set(want))[:12])
     need(all(o < len(s[n64_snd.ID_SFXB]) for o, _, _, _, _ in samples), "SFXB: a sample past the end")
 
 
 def cutscenes(s, data):
+    if not data.animation_names:
+        need(cart.ID_CUTS not in s, "this Duke edition has no cutscenes")
+        return
     cut = s[cart.ID_CUTS]
     magic, version, count, _ = n64_cuts.HEADER.unpack_from(cut)
-    need(magic == b"B64V" and version == n64_cuts.VERSION and count == len(ANIMATIONS), "B64V header",
+    need(magic == b"B64V" and version == n64_cuts.VERSION and count == len(data.animation_names), "B64V header",
          (magic, version, count))
     anims = data.animations()
-    for i, name in enumerate(ANIMATIONS):
+    for i, name in enumerate(data.animation_names):
         width, height, rate, frames, offset, size = n64_cuts.ROW.unpack_from(cut, 16 + 16 * i)
         anim = anims[i][1]
         need((frames, width in (anim.width, (anim.width + 1) // 2)) == (len(anim.frames), True) and
@@ -167,53 +170,85 @@ def resources(s, data, con_image):
         need(cart.ID_CON not in s, "CON section without its image")
     else:
         need(_game(s[cart.ID_CON], n64_game.CON, "CON") == {0: con_image}, "CON: the image, unchanged")
+    if data.shareware:
+        need(cart.ID_EDITION in s and
+             _game(s[cart.ID_EDITION], n64_game.EDITION, "EDITION") == {0: struct.pack(">I", cart.SHAREWARE_EDITION)},
+             "EDITION: expected Duke shareware")
+    else:
+        need(cart.ID_EDITION not in s, "EDITION: Atomic must omit section 42")
 
 
-def ui(s):
+def ui(s, *, has_logo=True):
     if n64_ui.SECTION_ID not in s:
         return
     data = s[n64_ui.SECTION_ID]
     head = n64_ui.HEADER.unpack_from(data)
     need(head[0] == b"B64U" and head[1] == n64_ui.VERSION_EXT and head[2] == len(data) <= n64_ui.LIMIT,
          "UI header", head[:3])
-    need(head[4] == len(dui.FONTS) and head[12] == len(n64_ui.STRINGS) + len(n64_ui.EXT_STRINGS) and
+    need(head[4] == len(dui.FONTS) and head[12] == len(n64_ui.TEXTS) + len(n64_ui.EXT_STRINGS) and
          head[13] == dui.CART, "UI: fonts, strings, cart id", head[4], head[12], head[13])
+    off = head[9] + 2 * (len(n64_ui.LAYOUT) + n64_ui.EXT_LAYOUT.index("LOGO_CUT"))
+    need(struct.unpack_from(">hh", data, off) == ((dui.LOGO_ROW, dui.LOGO_TIME) if has_logo else (-1, 0)),
+         "UI: logo row/time does not match cutscenes")
     for k, (first, _) in enumerate(dui.FONTS):
         tile, glyphs = struct.unpack_from(">HB", data, head[3] + k * (n64_ui.FONT.size + n64_ui.GLYPHS))
         need((tile, glyphs) == (first, n64_ui.GLYPHS), f"UI font {k}")
 
 
-def completeness(s, con):
+def completeness(s, con, *, shareware=False):
     """ValueError unless the sections are a shipping cart's: the CON image,
     the songs and bank, the UI, cutscenes, effects and every map's lists."""
     count = struct.unpack_from(">I", s[n64_pack.ID_MAPS], 8)[0]
     absent = [name for ident, name in ((cart.ID_CON, "CON 43"), (26, "songs 26"), (27, "bank 27"),
-                                       (n64_ui.SECTION_ID, "UI 38"), (cart.ID_CUTS, "cutscenes 39"),
+                                           (n64_ui.SECTION_ID, "UI 38"),
                                        (n64_snd.ID_SFXT, "effects 5"))
               if ident not in s]
+    if shareware:
+        if cart.ID_EDITION not in s:
+            absent.append("EDITION 42")
+    elif cart.ID_CUTS not in s:
+        absent.append("cutscenes 39")
     absent += [f"lists of map {m}" for m in range(count) if n64_lists.ident(m) not in s]
     need(con is not None and not absent, "not a complete cart", absent[:8])
 
 
-def validate(pack, data, con=None, audio=True, music=(), names=None, complete=False):
+def music(s, data):
+    """The songs (26) and bank (27): every MID of the GRP once, by name
+    (duke-cook.md 8; n64-midi.md)."""
+    need(all(i in s for i in cart.MUSIC_IDS), "the songs and bank (26, 27) are missing")
+    midd = s[n64_midi.ID_MIDD]
+    magic, _, _, _, count, buffer, _, _ = n64_midi.MIDD_HEADER.unpack_from(midd)
+    rows = [n64_midi.SONG_ENTRY.unpack_from(midd, n64_midi.MIDD_HEADER.size + n64_midi.SONG_ENTRY.size * i)
+            for i in range(count)]
+    got = sorted(r[0].rstrip(b"\0").decode("ascii") for r in rows)
+    want = sorted(n64_midi.song_name(n) for n in data.names(".MID"))
+    need(magic == b"MIDD" and got == want, "MIDD: not the GRP's songs", sorted(set(got) ^ set(want))[:8])
+    need(buffer <= n64_midi.SONG_ROW_BYTES and all(r[1] + r[2] <= len(midd) for r in rows), "MIDD: song extents")
+    need(len(s[n64_midi.ID_MIDB]) > 0, "MIDB: empty bank")
+
+
+def validate(pack, data, con=None, audio=True, names=None, complete=False):
     """ValueError unless every section of the pack is what the cook must
-    write (con: (image, names) or None; music: the song and bank ids the
-    cook wrote; names: the maps, default all; complete: a shipping cart).
+    write (con: (image, names) or None; audio: effects, songs and
+    cutscenes; names: the maps, default all; complete: a shipping cart).
     Returns {id: bytes as used}."""
     s = _sections(pack)
     tiles(s, data)
-    maps(s, data, names)
+    maps(s, data, None if complete else names)
     resources(s, data, con[0] if con else None)
-    ui(s)
+    ui(s, has_logo=audio and bool(data.animation_names))
     if audio:
         sounds(s, data, con[1] if con else None)
         cutscenes(s, data)
-        need(set(music) <= set(s), "music sections missing")
-    need(set(music) <= set(cart.MUSIC_IDS), "music sections other than 26 and 27", sorted(music))
+        music(s, data)
+    else:
+        need(not any(i in s for i in (*cart.MUSIC_IDS, cart.ID_CUTS, n64_snd.ID_SFXT, n64_snd.ID_SFXB)),
+             "audio in a pack without audio")
     if complete:
-        completeness(s, con)
+        completeness(s, con, shareware=data.shareware)
     known = {n64_pack.ID_PALETTES, n64_pack.ID_TABLES, n64_pack.ID_TEXELS, n64_pack.ID_MAPS, n64_pack.ID_TILEDIR,
              n64_pack.ID_TILEMETA, n64_masks.ID_DIR, n64_masks.ID_BITS, cart.ID_PALETTE, cart.ID_CON, cart.ID_CUTS,
+             cart.ID_EDITION,
              n64_snd.ID_SFXT, n64_snd.ID_SFXB, n64_ui.SECTION_ID, *cart.MUSIC_IDS}
     stray = [i for i in s if i not in known and not n64_pack.ID_MAP <= i]
     need(not stray, "sections the Duke cart does not have", stray)
@@ -233,8 +268,7 @@ def main(argv=None):
     con = cart.con_input(ns.con_dir, data)[:2] if ns.con_dir else None
     pack = ns.pack.read_bytes()
     s = _sections(pack)
-    music = [i for i in s if i in cart.MUSIC_IDS]
-    validate(pack, data, con, n64_snd.ID_SFXT in s, music, ns.maps.split(",") if ns.maps else None, ns.complete)
+    validate(pack, data, con, n64_snd.ID_SFXT in s, ns.maps.split(",") if ns.maps else None, ns.complete)
     print(f"{ns.pack}: {len(s)} sections valid, sha256 {hashlib.sha256(pack).hexdigest()}")
     return 0
 

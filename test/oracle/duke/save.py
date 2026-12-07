@@ -224,7 +224,7 @@ WORK = os.environ.get("B64_WORK", os.path.expanduser("~/work/build64"))
 FIX = os.path.join(WORK, "fixtures", "duke")
 ORACLE = os.environ.get("B64_ORACLE_DUKE_SAVE", ".build64-dirty/notes/SpecDuke2/save/oracle-duke")
 CODEC = os.environ.get("B64_CODEC_TEST", os.path.join(WORK, "builds", "DukeSave", "save-test", "codec-test"))
-TMP = os.path.join(WORK, "tmp", "SpecDuke2", "save")
+TMP = os.environ.get("B64_SAVE_TMP", os.path.join(WORK, "tmp", "SpecDuke2", "save"))
 
 LONG = [1500, 1501, 3000, 4500, 6000, 7500, 9000]
 # `packets`: the Duke oracle's own capture sets (fixtures/duke/input, frozen); their uninterrupted
@@ -467,7 +467,8 @@ def capture(names, dest):
 
 def verify(names):
     man = json.load(open(os.path.join(FIX, "manifest", "save.json")))
-    tmp = tempfile.mkdtemp(prefix="verify-", dir=os.path.join(WORK, "tmp", "SpecDuke2"))
+    os.makedirs(TMP, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="verify-", dir=TMP)
     try:
         capture(names, tmp)
         new = json.load(open(os.path.join(tmp, "manifest", "save.json")))

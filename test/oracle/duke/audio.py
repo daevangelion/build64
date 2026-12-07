@@ -31,7 +31,7 @@ Writes $B64_WORK/fixtures/duke/audio/audio-<command>.json (and voices.txt) and t
 manifest $B64_WORK/fixtures/duke/manifest/audio.json; prints what the spec cites.
 B64_DUKE_AUDIO_ORACLE names the oracle build in the vault (relative to $HOME; default
 .build64-dirty/notes/SpecDuke2/audio/oracle-duke); scratch is
-$B64_WORK/tmp/SpecDuke2/audio/jobs.
+$B64_WORK/tmp/SpecDuke2-audio/jobs.
 """
 import collections
 import hashlib
@@ -54,7 +54,7 @@ REF = os.path.join(WORK, "ref", "duke-game", "src")
 ORACLE = os.environ.get("B64_DUKE_AUDIO_ORACLE", ".build64-dirty/notes/SpecDuke2/audio/oracle-duke")
 # the same patches 0001-0004 without layer 0020, built privately (the shared build changes)
 BASE = os.environ.get("B64_DUKE_AUDIO_BASE", ".build64-dirty/notes/SpecDuke2/audio/oracle-base")
-TMP = os.path.join(WORK, "tmp", "SpecDuke2", "audio", "jobs")
+TMP = os.path.join(WORK, "tmp", "SpecDuke2-audio", "jobs")
 
 MUSICANDSFX, MIRROR = 5, 560
 NUM_SOUNDS = 450

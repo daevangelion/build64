@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""The Duke Nukem 3D Atomic Edition data ($B64_WORK/data/duke,
-docs/specs/duke-data.md, DD below): every game file from DUKE3D.GRP, the
-taunts from DUKE.RTS beside it, both checked by SHA-256 before anything is
-read (duke-cook.md 1). Nothing else of the directory is read.
+"""Duke Nukem 3D Atomic Edition and shareware 1.3d data. The Atomic format
+is documented in docs/specs/duke-data.md (DD below). Every game file comes from DUKE3D.GRP,
+checked by SHA-256 before anything is read (duke-cook.md 1). Nothing else
+of the directory is read: the carts carry no taunts (Main, 2026-12-06), so
+DUKE.RTS is not.
 
     tiles      TILES000.ART-TILES019.ART: tiles 0..5,119 (DD 1); tile 560
                (MIRROR) empty and the run-time tiles 5,120-5,124 empty
@@ -15,7 +16,7 @@ read (duke-cook.md 1). Nothing else of the directory is read.
                the view's base palette ids that TPAL draws: 0 base, 1
                water, 5 slime (duke-view.md 9.2, duke-cook.md 2)
     maps       the 41 MAP files, in episode and level order
-    effects    every VOC file; taunts: DUKE.RTS lumps 1..10 as RTS01..RTS10
+    effects    every VOC file
     animations the 11 ANM files in the cart's row order (duke-cook.md 7),
                each with the R - 1 frames the game shows (duke-audio.md
                7.2, N9; Main 2026-12-06)
@@ -31,14 +32,12 @@ import re
 import numpy as np
 
 from .. import WORK, build_map, src_anm, src_art, src_grp, src_pal
-from ..shadow import source as swsource
 from ..strict import need
+from . import shareware
 
 DATA = WORK / "data/duke"
 GRP = "DUKE3D.GRP"
-RTS = "DUKE.RTS"
-PINNED = {GRP: "5eaee377b4d4bc3d541555f216032fbe22444a20d80108923fba97e5144c2fba",
-          RTS: "3fbc1d9b221f2a6952825a511ed63756f8eac4f98001eb094a81f17cb0fd05e5"}
+PINNED = {GRP: "5eaee377b4d4bc3d541555f216032fbe22444a20d80108923fba97e5144c2fba"}
 LEVELS = 64              # shade levels of the cart's TPAL: level l shows row min(l, 31)
 SHADES = 32
 ART_TILES = 5120         # tiles 0..5,119 from the ART files (DD 1)
@@ -60,6 +59,8 @@ PERIODS = {"LOGO.ANM": 9, "VOL41A.ANM": 14, "VOL4E2.ANM": 14, "CINEOV2.ANM": 18,
 DEFAULT_PERIOD = 10
 # The 6 VOCs no `definesound` line names (DD 6.2), dropped (Main, 2026-12-06).
 UNNAMED_VOCS = ("BLANK.VOC", "DSCREM38.VOC", "PAIN13.VOC", "PAIN28.VOC", "PIGWRN.VOC", "PISSIN01.VOC")
+# The 1.3d GRP has the same unused files except BLANK.VOC, which is absent.
+SHAREWARE_UNNAMED_VOCS = UNNAMED_VOCS[1:]
 MAP_NAME = re.compile(r"^E(\d)L(\d+)\.MAP$")
 
 
@@ -170,24 +171,32 @@ class Data:
             self._cache[key] = make()
         return self._cache[key]
 
-    def raw(self, name):
-        """A pinned file of the data directory, checked by SHA-256."""
+    def _input(self):
+        """The GRP bytes and digest, checked against the two supported editions."""
         def make():
-            body = (self.root / name).read_bytes()
+            path = self.root / GRP
+            body = path.read_bytes()
             digest = hashlib.sha256(body).hexdigest()
-            need(digest == PINNED[name], f"{self.root / name}: sha256 {digest}, expected {PINNED[name]}")
-            return body
-        return self._once(("raw", name), make)
+            need(digest == PINNED[GRP] or
+                 (digest == shareware.GRP_SHA256 and len(body) == shareware.GRP_SIZE),
+                 f"{path}: sha256 {digest}, expected Duke Atomic or 1.3d shareware")
+            return body, digest
+        return self._once("input", make)
 
     def check(self):
-        """ValueError unless both pinned files are the expected bytes."""
-        for name in PINNED:
-            self.raw(name)
-        return {name: PINNED[name] for name in PINNED}
+        return {GRP: self._input()[1]}
+
+    @property
+    def shareware(self):
+        return self._input()[1] == shareware.GRP_SHA256
+
+    @property
+    def animation_names(self):
+        return () if self.shareware else ANIMATIONS
 
     @property
     def grp(self):
-        return self._once("grp", lambda: src_grp.Grp(self.raw(GRP), GRP))
+        return self._once("grp", lambda: src_grp.Grp(self._input()[0], GRP))
 
     def file(self, name):
         return self.grp.file(name)
@@ -215,9 +224,10 @@ class Data:
     def tiles(self):
         """{num: src_art.Tile} of tiles 0..5,124: the ART tiles, 560 and the
         run-time tiles empty (0 x 0; 560 keeps its animation word)."""
-        tiles = dict(self.tileset().tiles)
-        need(max(tiles) == ART_TILES - 1 and not set(tiles) & set(RUN_TIME_TILES), "ART tiles: expected 0..5,119",
-             max(tiles))
+        art = self.tileset()
+        art_tiles = 3328 if self.shareware else ART_TILES
+        need(art.files[-1].end == art_tiles - 1, "unexpected Duke ART range", art.files[-1].end)
+        tiles = dict(art.tiles)
         empty = np.zeros((0, 0), np.uint8)
         for num in EMPTY_TILES:
             anim = tiles[num].anim if num in tiles else src_art.picanm(0)
@@ -242,12 +252,9 @@ class Data:
         need(len(data) >= 5376, "TABLES.DAT: short")
         return data[:5376]
 
-    def taunts(self):
-        return swsource.taunts(self.raw(RTS), RTS)
-
     def animations(self):
         """[(name, src_anm.Anim of the frames the game shows)] in row order."""
-        return [(name, shown_frames(src_anm.parse(self.file(name), name), name)) for name in ANIMATIONS]
+        return [(name, shown_frames(src_anm.parse(self.file(name), name), name)) for name in self.animation_names]
 
     def con(self):
         """{name: bytes} of the three CON files."""

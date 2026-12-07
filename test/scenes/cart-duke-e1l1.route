@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+# The Duke Nukem 3D cart's E1L1 smoke (the delivery smoke's 600 ticks,
+# docs/architecture.md 10.1): the map started without the front end and
+# played from the pad for 20 s (600 ticks at 30 Hz, one game tick per
+# engine tick, docs/specs/duke-sim.md 1): walk, turn, fire walking,
+# strafe, use, in two 300-tick rounds (docs/controls.md GAME_PAD_DUKE).
+# One frame per tick (frame times comparable), the state hashed every 30
+# ticks: host = cart on the hashed ticks (trace.txt), pictures every 100.
+scene cart-duke-e1l1
+start boot
+map e1l1
+ticks 600
+seed 0
+game duke play
+render every-tick
+hash every 30
+start-shot start
+observe pools
+observe trace
+at 0 pad 0x0000 0 60
+at 90 pad 0x0000 80 0
+at 120 pad 0x2000 0 60
+at 180 pad 0x0002 0 0
+at 210 pad 0x4000 0 0
+at 212 pad 0x0000 -80 0
+at 257 pad 0x0000 10 60
+at 300 pad 0x0000 0 60
+at 390 pad 0x0000 80 0
+at 420 pad 0x2000 0 60
+at 480 pad 0x0002 0 0
+at 510 pad 0x4000 0 0
+at 512 pad 0x0000 -80 0
+at 557 pad 0x0000 10 60
+at 100 shot t100
+at 200 shot t200
+at 300 shot t300
+at 400 shot t400
+at 500 shot t500
+at 595 shot t595

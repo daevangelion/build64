@@ -30,6 +30,14 @@ level, rate).
 The SMF is stripped of what the engine does not read (aftertouch, system
 exclusive, meta events other than tempo and end of track, controllers other
 than 6, 7, 10, 11, 38, 64, 100, 101, 120, 121, 123); delta times are kept.
+With `extended` (Duke Nukem 3D's songs, sections(..., extended=True)) the
+extended controllers of docs/specs/duke-data.md 9.3 are resolved here for
+the General MIDI device: a track that 110/111 excludes keeps only its tempo
+events; on a track holding a 112 the 112s become its program changes (its
+own are dropped), likewise 113 for controller 7. The loop controllers
+116-119 are not rendered (the song repeats from its start at its end).
+Without it (Blood, Shadow Warrior) controllers 110-119 are dropped like any
+other the engine does not read.
 """
 import argparse
 import json
@@ -70,27 +78,59 @@ KEPT_CC = {6, 7, 10, 11, 38, 64, 100, 101, 120, 121, 123}
 
 # ---------------------------------------------------------------- songs
 
-def strip_smf(song):
+GM_DEVICES = (0, 127)        # duke-data.md 9.3: General MIDI is device 0, 127 every device
+
+
+def track_plays(events):
+    """duke-data.md 9.3 track selection, from the track's events in order:
+    a 110 naming General MIDI (0 or 127) includes the track; a first 110
+    naming another device excludes it unless such an include follows; a 111
+    naming General MIDI excludes it; a track with neither plays."""
+    first110, include, exclude = None, False, False
+    for e in events:
+        if e.status >> 4 != 0xB or e.status >= 0xF0:
+            continue
+        if e.data[0] == 110:
+            first110 = e.data[1] if first110 is None else first110
+            include |= e.data[1] in GM_DEVICES
+        elif e.data[0] == 111 and e.data[1] in GM_DEVICES:
+            exclude = True
+    return not exclude and (include or first110 is None)
+
+
+def strip_smf(song, extended=False):
     """The song re-written with the events the engine reads only (module
-    docstring), delta times kept, running status used."""
+    docstring), delta times kept, running status used; a track excluded by
+    110/111 (`extended`) keeps its tempo events only."""
     out = bytearray(struct.pack(">4sIHHH", b"MThd", 6, song.format, song.ntracks, song.division))
     by_track = defaultdict(list)
     for e in song.events:
         by_track[e.track].append(e)
     for t in range(song.ntracks):
         body, last, running = bytearray(), 0, 0
-        for e in sorted(by_track[t], key=lambda e: e.order):
-            kind = e.status >> 4
+        events = sorted(by_track[t], key=lambda e: e.order)
+        plays = track_plays(events) if extended else True
+        cc = {e.data[0] for e in events if e.status >> 4 == 0xB and e.status < 0xF0} if extended else set()
+        for e in events:
+            kind, status, data = e.status >> 4, e.status, e.data
             if e.status == 0xFF:
                 if e.data[0] != 0x51:
                     continue
                 ev = b"\xff\x51\x03" + e.data[1:4]
                 running = 0
-            elif e.status >= 0xF0 or kind in (0xA, 0xD) or (kind == 0xB and e.data[0] not in KEPT_CC):
-                continue
             else:
-                ev = (b"" if e.status == running else bytes([e.status])) + e.data
-                running = e.status
+                if not plays or e.status >= 0xF0 or kind in (0xA, 0xD):
+                    continue
+                if kind == 0xC and 112 in cc or kind == 0xB and data[0] == 7 and 113 in cc:
+                    continue
+                if kind == 0xB and data[0] == 112 and extended:
+                    status, data = 0xC0 | (e.status & 15), data[1:2]
+                elif kind == 0xB and data[0] == 113 and extended:
+                    data = bytes([7, data[1]])
+                elif kind == 0xB and data[0] not in KEPT_CC:
+                    continue
+                ev = (b"" if status == running else bytes([status])) + data
+                running = status
             body += _vlq(e.tick - last) + ev
             last = e.tick
         body += _vlq(song.track_end[t] - last) + b"\xff\x2f\x00"
@@ -305,8 +345,8 @@ def target_rate(region, uses, level, bend):
 # ---------------------------------------------------------------- the cook
 
 class Cook:
-    def __init__(self, font, cache=n64_snd.CACHE):
-        self.font, self.cache, self.zones = font, cache, {}
+    def __init__(self, font, cache=n64_snd.CACHE, extended=False):
+        self.font, self.cache, self.zones, self.extended = font, cache, {}, extended
         self.samples = {}       # (sample index, zone key, level index, rate) -> (frames, samples, loop, h1, h2, q8)
 
     def song_layout(self, name, song, level_index):
@@ -338,9 +378,10 @@ class Cook:
 
     def song(self, name, data):
         """(record bytes, [sample keys], load bytes, level index, report row)."""
-        song = smf.Song(data, name)
-        stripped = strip_smf(song)
-        smf.Song(stripped, name + " (stripped)")
+        # the instruments and notes are those the stripped file plays (the
+        # General MIDI tracks, 112's programs)
+        stripped = strip_smf(smf.Song(data, name), self.extended)
+        song = smf.Song(stripped, name + " (stripped)")
         for li in range(len(LEVELS)):
             plan, srcs, uses = self.song_layout(name, song, li)
             bend = BEND_MARGIN if bending_channels(song) else 0
@@ -415,9 +456,9 @@ def song_name(name):
     return n
 
 
-def build(songs, font, cache=n64_snd.CACHE):
-    """{name: SMF bytes} -> ({9: MIDD, 10: MIDB}, report)."""
-    cook = Cook(font, cache)
+def build(songs, font, cache=n64_snd.CACHE, extended=False):
+    """{name: SMF bytes} -> ({26: MIDD, 27: MIDB}, report)."""
+    cook = Cook(font, cache, extended)
     rows, names = [], sorted({song_name(n): n for n in songs}.items())
     need(len(names) == len(songs), "two songs with one directory name")
     for key, name in names:
@@ -458,14 +499,15 @@ def blood_songs(extract):
     return {e.name: archive.body(e) for e in archive.of_type("MID")}
 
 
-def sections(songs, sf2_path=None, cache=n64_snd.CACHE):
+def sections(songs, sf2_path=None, cache=n64_snd.CACHE, extended=False):
     """{26: MIDD, 27: MIDB} and the report; {} and None without songs.
     sf2_path: the soundfont (default: tools/cook/soundfont.py's, fetched
-    when absent)."""
+    when absent); extended: the songs' extended controllers (module
+    docstring; Duke Nukem 3D)."""
     if not songs:
         return {}, None
     font = sf2.SoundFont(soundfont.path(sf2_path).read_bytes(), soundfont.NAME)
-    return build(songs, font, cache)
+    return build(songs, font, cache, extended)
 
 
 def main(argv=None):

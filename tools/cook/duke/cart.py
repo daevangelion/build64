@@ -7,8 +7,8 @@ cart against 64 MiB, and write the pack.
         [--maps NAME,...] [--no-audio] [--lists] [--ui] [-o PACK] [--cache DIR]
         [--report JSON] [--jobs N] [--video-scale 1|2]
 
---data     the data directory (default $B64_WORK/data/duke): DUKE3D.GRP and
-           DUKE.RTS, both checked by SHA-256 before anything is read
+--data     the data directory (default $B64_WORK/data/duke): Atomic or
+           1.3d shareware DUKE3D.GRP, checked by SHA-256
 --con-dir  the game side's compiled CON scripts (make duke-con OUT=DIR):
            con.bin, stored unchanged as B64G type CON id 0 (section 43),
            con-names.txt, the VOC, MID and MAP file names its tables
@@ -30,21 +30,22 @@ cart against 64 MiB, and write the pack.
            5,125-5,421 (fonts, title still, cursor, figure) to the tile set
 
 Sections (n64_pack ids): TPAL 1 (26 `pal` tables built from LOOKUP.DAT,
-six base palette variants), TABL 2, TEXL 3, TDIR/TMET 16/17 of tile set 0
+three base palette variants), TABL 2, TEXL 3, TDIR/TMET 16/17 of tile set 0
 (tiles 0..5,124: 560 and the run-time tiles 5,120-5,124 empty; no
 half-resolution set, Main 2026-12-06), MDIR 20, MBIT 21, MAPS 4, map cores
 256+2m (version 5: the horizon scale; sky offsets, start sector and mirror
 links of duke/maps.py) and their records 257+2m (B64X with no records),
 with --lists the static lists 0x4000+m, with --ui the UI section 38,
 SNDN/SFXB 5/6 (name-keyed samples, n64-snd.md 3.1: the VOCs the scripts
-name and the taunts RTS01..RTS10 of DUKE.RTS), the MIDI songs and bank
-(n64_midi when it is present: sections 26 and 27, D31), cutscenes 39
+name; no taunts on the carts, Main 2026-12-06), the 42 MIDI songs and
+their instrument bank (n64_midi: sections 26 and 27, D31), cutscenes 39
 (B64V, the 11 ANM files in duke-cook.md 7's row order, each the R - 1
 frames the game shows, version 2: each row's frame period in 1/120 s;
 duke-audio.md 7.2, N9), game resources
 40 PALETTE (the six base palettes, 768 bytes of
 6-bit RGB each) and 43 CON. No voxel models (no B64M), no CD music (no
-MUSD/MUSB), no EDITION. Sections read whole behind a loading screen are
+MUSD/MUSB). Shareware has six maps, seven songs, no ANMs and EDITION 42
+(value 1); Atomic omits EDITION. Sections read whole behind a loading screen are
 stored compressed (n64_pack.compressible, and 43).
 
 Every tile is judged under the `pal` values the maps give it (lookups
@@ -53,7 +54,6 @@ also under the player colours 9..16 (duke-cook.md 3). Irregular walls are
 cooked as stored and listed in the report per map."""
 import argparse
 import hashlib
-import importlib.util
 import json
 import multiprocessing
 import os
@@ -65,14 +65,14 @@ import types
 
 import numpy as np
 
-from .. import (CONTENT, build_map, n64_cuts, n64_game, n64_lists, n64_map, n64_masks, n64_pack, n64_tiles, n64_ui,
-                tilefmt)
+from .. import (CONTENT, build_map, n64_cuts, n64_game, n64_lists, n64_map, n64_masks, n64_midi, n64_pack, n64_tiles,
+                n64_ui, tilefmt)
 from ..shadow import cart as swcart
 from ..strict import need
 from . import maps as dmaps
 from . import ui as dui
-from .source import (ANIMATIONS, CON_FILES, DATA, EMPTY_TILES, RUN_TIME_TILES, UNNAMED_VOCS, VIEW_PALETTES, Data,
-                     map_order, period)
+from .source import (CON_FILES, DATA, EMPTY_TILES, RUN_TIME_TILES, SHAREWARE_UNNAMED_VOCS, UNNAMED_VOCS,
+                     VIEW_PALETTES, Data, map_order, period)
 
 CART_BYTES = n64_pack.CART_BYTES
 RESIDENT = n64_pack.ROM_PACK_OFFSET          # resident image, code units: the pack starts at 2 MiB
@@ -81,14 +81,15 @@ DEFAULT_VISIBILITY = 512                     # DEFAULTVISIBILITY of USER.CON (du
 SPRITE_POOL = 4096
 ID_CUTS = swcart.ID_CUTS
 ID_PALETTE = swcart.ID_PALETTE
+ID_EDITION = n64_game.ID_BASE + n64_game.EDITION
+SHAREWARE_EDITION = 1
 ID_CON = n64_game.ID_BASE + n64_game.CON     # 43
-CON_MAGIC, CON_VERSION = b"DCON", 1
+CON_MAGIC, CON_VERSION = b"DCON", 2     # the version the game reads (GameDuke, 2026-12-06: the trimmed image)
 CON_HEADER = struct.Struct(">4sI32s32s32sI")   # magic, version, SHA-256 of GAME.CON, DEFS.CON, USER.CON, bytes
 CON_IMAGE, CON_NAMES, CON_SOUNDS = "con.bin", "con-names.txt", "con-sounds.txt"
 SOUND_NUMBERS = 450              # the sound table's numbers (duke-audio.md 2.1)
 EMPTY_VOCS = ("SNAKRM.VOC",)     # one sound block stating 0 bits per sample and no samples (duke-data.md 6.1)
-MIDI = f"{__package__.rsplit('.', 1)[0]}.n64_midi"
-MUSIC_IDS = (26, 27)             # songs and instrument bank (duke-cook.md 8; Main, 2026-12-06)
+MUSIC_IDS = (n64_midi.ID_MIDD, n64_midi.ID_MIDB)    # songs and instrument bank (duke-cook.md 8: 26, 27)
 PLAYER_TILES = range(1400, 1520)  # APLAYERTOP 1400 .. 1519 (duke-cook.md 3)
 PLAYER_PALS = range(9, 17)        # the player colours the game gives at map start
 
@@ -160,14 +161,15 @@ def voc_files(data, names):
     """({NAME: VOC bytes} to cook, report): the VOCs the scripts name (the
     tool's list, else every VOC but UNNAMED_VOCS), less the empty ones."""
     present = set(data.names(".VOC"))
+    unnamed = set(SHAREWARE_UNNAMED_VOCS if data.shareware else UNNAMED_VOCS)
     if names is None:
-        chosen = present - set(UNNAMED_VOCS)
-        report = {"named_by": "duke-data.md 6.2 (no CON image)", "absent": None}
+        chosen = present - unnamed
+        report = {"named_by": "edition's pinned VOC inventory (no CON image)", "absent": None}
     else:
         named = {n for n in names if n.endswith(".VOC")}
         chosen = named & present
         report = {"named_by": CON_NAMES, "absent": sorted(named - present)}
-        need(present - named == set(UNNAMED_VOCS), "VOCs no script names: expected duke-data.md 6.2's six",
+        need(present - named == unnamed, f"VOCs no script names: expected {len(unnamed)}",
              sorted(present - named))
     report["dropped"] = sorted(present - chosen)
     empty = []
@@ -185,15 +187,13 @@ def voc_files(data, names):
 # ---------------------------------------------------------------- music (D31)
 
 def songs(data, cache):
-    """({section id: bytes}, report) of the 42 songs, by the MIDI cook
-    (n64_midi.sections: sections 26 and 27) when it is present."""
+    """({26: songs, 27: bank}, report) of the GRP's songs by the MIDI cook
+    (duke-cook.md 8; the soundfont of tools/cook/soundfont.py), the songs'
+    extended controllers resolved in the stripped SMF (duke-data.md 9.3:
+    110/111 track selection, 112/113 program and volume)."""
     files = data.files(".MID")
-    if importlib.util.find_spec(MIDI) is None:
-        return {}, {"songs": len(files), "bytes": sum(len(b) for b in files.values()),
-                    "cooked": False, "note": "tools/cook/n64_midi.py absent: no song or bank section"}
-    n64_midi = importlib.import_module(MIDI)
-    parts, report = n64_midi.sections(files, cache=cache)
-    need(set(parts) <= set(MUSIC_IDS), "n64_midi: sections other than 26 and 27", sorted(parts))
+    parts, report = n64_midi.sections(files, cache=cache, extended=True)
+    need(set(parts) == set(MUSIC_IDS), "n64_midi: not sections 26 and 27", sorted(parts))
     return parts, report
 
 
@@ -206,7 +206,7 @@ def cutscenes(data, scale):
     for name, _ in decoded:
         report[name]["period"] = period(name)
     return section, {"rows": [n for n, _ in decoded], "scale": scale,
-                     "source_bytes": sum(len(data.file(n)) for n in ANIMATIONS), "animations": report}
+                     "source_bytes": sum(len(data.file(n)) for n in data.animation_names), "animations": report}
 
 
 # ---------------------------------------------------------------- the cart
@@ -216,12 +216,12 @@ def cook(data, cache, jobs=None, con_dir=None, names=None, audio=True, video_sca
     lists: with every map's static lists; ui: with the UI section and its
     tiles."""
     jobs = jobs or os.cpu_count() or 4
-    report = {"inputs": data.check(), "maps": {}}
+    report = {"inputs": data.check(), "edition": "shareware-1.3d" if data.shareware else "atomic", "maps": {}}
     colours = data.colours()
     looks = {pal: tilefmt.Lookup(colours.shade0(pal)) for pal in colours.lookups}
     tiles = data.tiles()
     if ui:
-        tiles.update(dui.glyph_tiles(tiles, colours))
+        tiles.update(dui.glyph_tiles(tiles, colours, shareware=data.shareware))
     con = None
     if con_dir is not None:
         con = con_input(con_dir, data)
@@ -254,7 +254,9 @@ def cook(data, cache, jobs=None, con_dir=None, names=None, audio=True, video_sca
         for num, pals in dui.tile_pals().items():
             usage.pals.setdefault(num, set()).update(pals)
 
-    tile_cache = pathlib.Path(cache) / f"tiles-v{n64_tiles.TEXEL_VERSION}"
+    # The generic tile key includes pal numbers, not the source palette bytes.
+    tile_kind = "shareware-tiles" if data.shareware else "tiles"
+    tile_cache = pathlib.Path(cache) / f"{tile_kind}-v{n64_tiles.TEXEL_VERSION}"
     store = n64_tiles.Store(looks, n64_tiles.ERROR_LIMIT, tile_cache, True)
     work, stars = swcart.tile_jobs(tiles, usage, colours)
     skies = swcart.large_skies(store, tiles, usage, work)
@@ -313,11 +315,14 @@ def cook(data, cache, jobs=None, con_dir=None, names=None, audio=True, video_sca
     report["irregular_walls"] = {n: r["irregular"] for n, r in report["maps"].items() if r["irregular"]}
 
     sections[ID_PALETTE] = n64_game.section(n64_game.PALETTE, dict(enumerate(colours.stored)))
+    if data.shareware:
+        sections[ID_EDITION] = n64_game.section(n64_game.EDITION, {0: struct.pack(">I", SHAREWARE_EDITION)})
     if con is not None:
         sections[ID_CON] = n64_game.section(n64_game.CON, {0: con[0]})
     vocs, report["voc_choice"] = voc_files(data, con[1] if con else None)
     if ui:
-        sections[n64_ui.SECTION_ID], report["ui"] = dui.section(tiles, vocs, con[2] if con else None)
+        sections[n64_ui.SECTION_ID], report["ui"] = dui.section(
+            tiles, vocs, con[2] if con else None, has_logo=audio and bool(data.animation_names))
     if lists:
         # the bake's pack: everything it draws, before the audio sections
         base, _, _ = build(sections, cache)
@@ -328,25 +333,27 @@ def cook(data, cache, jobs=None, con_dir=None, names=None, audio=True, video_sca
 
     if audio:
         snd_cache = pathlib.Path(cache) / "snd-codec"
-        taunts = data.taunts()
-        need(not set(taunts) & set(vocs), "taunt names collide with VOC names")
-        parts, report["effects"] = swcart.effects({**vocs, **taunts}, 4, snd_cache, min(8, jobs))
-        report["effects"]["taunts"] = sorted(taunts)
+        parts, report["effects"] = swcart.effects(vocs, 4, snd_cache, min(8, jobs))
         sections.update(parts)
         if con is not None:
             named_songs = {n for n in con[1] if n.endswith(".MID")}
-            need(named_songs <= set(data.names(".MID")), "songs the scripts name are absent",
-                 sorted(named_songs - set(data.names(".MID"))))
+            present_songs = set(data.names(".MID"))
+            report["songs_absent"] = sorted(named_songs - present_songs)
+            if data.shareware:
+                # The original 1.3d scripts also name the other episodes' music.
+                need(present_songs <= named_songs, "songs no shareware script names", sorted(present_songs - named_songs))
+            else:
+                need(not report["songs_absent"], "songs the scripts name are absent", report["songs_absent"])
         parts, report["music"] = songs(data, snd_cache)
-        report["music_ids"] = sorted(parts)
         sections.update(parts)
-        sections[ID_CUTS], report["cutscenes"] = cutscenes(data, video_scale)
+        if data.animation_names:
+            sections[ID_CUTS], report["cutscenes"] = cutscenes(data, video_scale)
     return sections, report
 
 
 KINDS = (("art (TEXL, TDIR, TMET, TPAL)", ("TEXL", "TDIR", "TMET", "TPAL")),
          ("masks (MBIT, MDIR)", ("MBIT", "MDIR")),
-         ("sound effects and taunts", ("sound effects",)),
+         ("sound effects", ("sound effects",)),
          ("music: MIDI songs and bank", ("music",)),
          ("maps (cores, records, MAPS)", ("map cores", "map records", "MAPS")),
          ("static lists", ("static lists",)),
@@ -354,20 +361,20 @@ KINDS = (("art (TEXL, TDIR, TMET, TPAL)", ("TEXL", "TDIR", "TMET", "TPAL")),
          ("game resources, UI, TABL", ("game resources", "UI", "TABL")))
 
 
-def section_kind(ident, music=()):
-    if ident in music:
+def section_kind(ident):
+    if ident in MUSIC_IDS:
         return "music"
     if ident == ID_CUTS:
         return "cutscenes"
-    if ident in (ID_PALETTE, ID_CON):
+    if ident in (ID_PALETTE, ID_CON, ID_EDITION):
         return "game resources"
     return n64_pack.section_kind(ident)
 
 
-def build(sections, lz_cache, music=()):
+def build(sections, lz_cache):
     """(pack, stored bytes per kind, file table bytes) as shadow/cart.build,
     the CON image compressed (duke-cook.md 4)."""
-    return swcart.build(sections, lz_cache, lambda i: section_kind(i, music), {ID_CON})
+    return swcart.build(sections, lz_cache, section_kind, {ID_CON})
 
 
 def budget(kinds, table):
@@ -395,16 +402,16 @@ def main(argv=None):
     ap.add_argument("--jobs", type=int)
     ap.add_argument("--video-scale", type=int, choices=(1, 2), default=1)
     ns = ap.parse_args(argv)
-    if ns.complete and not (ns.con_dir and ns.lists and ns.ui and ns.audio):
-        ap.error("--complete needs --con-dir, --lists, --ui and the audio sections")
+    if ns.complete and not (ns.con_dir and ns.lists and ns.ui and ns.audio and ns.maps is None):
+        ap.error("--complete needs --con-dir, --lists, --ui, audio and all maps (no --maps)")
     names = sorted({n for n in ns.maps.split(",") if n}, key=lambda n: map_order(n.upper() + ".MAP")) \
         if ns.maps else None
     data = Data(ns.data)
     sections, report = cook(data, ns.cache, ns.jobs, ns.con_dir, names, ns.audio, ns.video_scale, ns.lists, ns.ui)
-    pack, kinds, table = build(sections, ns.cache, report.get("music_ids", ()))
+    pack, kinds, table = build(sections, ns.cache)
     from . import check
     check.validate(pack, data, con_input(ns.con_dir, data)[:2] if ns.con_dir else None, ns.audio,
-                   report.get("music_ids", ()), names, ns.complete)
+                   names, ns.complete)
     rows, total = budget(kinds, table)
     report.update(kinds=kinds, pack_bytes=len(pack), budget=[[label, b] for label, b in rows], total=total,
                   cart_bytes=CART_BYTES, free=CART_BYTES - total)
@@ -414,9 +421,12 @@ def main(argv=None):
           f"({(CART_BYTES - total) / 2 ** 20:+.2f} free)")
     for name, walls in report["irregular_walls"].items():
         print(f"map {name}: irregular walls cooked as stored: {walls}")
-    for key in ("con", "music"):
-        if report.get(key, {}).get("cooked") is False:
-            print(f"{key}: {report[key]['note']}")
+    if report["con"].get("cooked") is False:
+        print(f"con: {report['con']['note']}")
+    if "music" in report:
+        m = report["music"]
+        print(f"music: {len(m['songs'])} songs, {m['samples']} bank samples, MIDD {m['midd']:,d} bytes, "
+              f"MIDB {m['midb']:,d} bytes, song buffer {m['buffer']:,d} of {m['song_row']:,d}")
     if ns.output:
         ns.output.parent.mkdir(parents=True, exist_ok=True)
         ns.output.write_bytes(pack)

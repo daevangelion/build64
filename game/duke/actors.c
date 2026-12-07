@@ -493,7 +493,7 @@ int movesprite(short spritenum, int xchange, int ychange, int zchange, unsigned 
         {
             if(sprite[spritenum].picnum == LIZMAN)
                 cd = 292L;
-            else if( (actortype[sprite[spritenum].picnum]&3) )
+            else if( (ACTORTYPE(sprite[spritenum].picnum)&3) )
                 cd = sprite[spritenum].clipdist<<2;
             else
                 cd = 192L;
@@ -1346,7 +1346,7 @@ void movefallers(void)
                 if( (sector[sect].floorz-s->z) < (16<<8) )
                 {
                     j = 1+(TRAND&7);
-                    for(x=0;x<j;x++) RANDOMSCRAP;
+                    for(x=0;x<j;x++) duke_random_scrap(s,i);
                     KILLIT(i);
                 }
             }
@@ -1632,7 +1632,7 @@ void movestandables(void)
                 if(T3 == 8)
                 {
                     spritesound(LASERTRIP_EXPLODE,i);
-                    for(j=0;j<5;j++) RANDOMSCRAP;
+                    for(j=0;j<5;j++) duke_random_scrap(s,i);
                     x = s->extra;
                     hitradius( i, tripbombblastradius, x>>2,x>>1,x-(x>>2),x);
 
@@ -1914,7 +1914,7 @@ void movestandables(void)
                     }
 
                     if(s->xrepeat)
-                        for(x=0;x<8;x++) RANDOMSCRAP;
+                        for(x=0;x<8;x++) duke_random_scrap(s,i);
 
                     KILLIT(i);
                 }
@@ -2223,7 +2223,7 @@ void movestandables(void)
                 {
                     spritesound(VENT_BUST,i);
                     for(j=0;j<10;j++)
-                        RANDOMSCRAP;
+                        duke_random_scrap(s,i);
 
                     if(s->lotag) spawn(i,s->lotag);
 
@@ -3091,7 +3091,7 @@ void moveactors(void)
                 if( t[0] > (26*8) )
                 {
                     sound(RPG_EXPLODE);
-                    for(j=0;j<32;j++) RANDOMSCRAP;
+                    for(j=0;j<32;j++) duke_random_scrap(s,i);
                     earthquaketime = 16;
                     KILLIT(i);
                 }
@@ -3276,7 +3276,7 @@ void moveactors(void)
                         s->extra = 0;
                     }
                     spritesound(RECO_PAIN,i);
-                    RANDOMSCRAP;
+                    duke_random_scrap(s,i);
                 }
 
                 if(t[0] == -1)
@@ -3291,7 +3291,7 @@ void moveactors(void)
                     if(j != 1 || s->z > hittype[i].floorz)
                     {
                         for(l=0;l<16;l++)
-                            RANDOMSCRAP;
+                            duke_random_scrap(s,i);
                         spritesound(LASERTRIP_EXPLODE,i);
                         spawn(i,PIGCOP);
                         ps[myconnectindex].actors_killed++;
@@ -3989,7 +3989,7 @@ void moveactors(void)
                             spawn(i,EXPLOSION2BOT);
                         spritesound(PIPEBOMB_EXPLODE,i);
                         for(x=0;x<8;x++)
-                            RANDOMSCRAP;
+                            duke_random_scrap(s,i);
                     }
 
                     if(s->yrepeat)
@@ -4190,7 +4190,7 @@ void moveactors(void)
                             break;
                     }
                     for(x=0;x<16;x++)
-                        RANDOMSCRAP;
+                        duke_random_scrap(s,i);
 
                     s->z = t[4];
                     t[4] = 0;
@@ -4201,7 +4201,7 @@ void moveactors(void)
                     IFHIT
                     {
                         for(x=0;x<32;x++)
-                            RANDOMSCRAP;
+                            duke_random_scrap(s,i);
                         if(s->extra < 0)
                             t[1] = 1;
                     }
@@ -4219,7 +4219,7 @@ void moveactors(void)
                         {
                             t[0] = 1; // static
                             s->cstat = (short)32768;
-                            for(x=0;x<5;x++) RANDOMSCRAP;
+                            for(x=0;x<5;x++) duke_random_scrap(s,i);
                             goto BOLT;
                         }
                     }
@@ -5939,7 +5939,7 @@ void moveeffectors(void)   //STATNUM 3
 
 
                 if( t[2] == 4 && s->ang != 512)
-                    for(x=0;x<7;x++) RANDOMSCRAP;
+                    for(x=0;x<7;x++) duke_random_scrap(s,i);
                 break;
 
 
@@ -6944,7 +6944,7 @@ void moveeffectors(void)   //STATNUM 3
 
             case 33:
                 if( earthquaketime > 0 && (TRAND&7) == 0 )
-                    RANDOMSCRAP;
+                    duke_random_scrap(s,i);
                 break;
             case 36:
 

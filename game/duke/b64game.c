@@ -13,6 +13,8 @@ _Static_assert(MAXSPRITES == 4096, "the sprite pool of duke-sim.md 5.2");
 /* The edition (game.c, from the PC's group scan): the registered game. */
 int gametype = GAMEGRP_GAME_DUKE;
 
+enum { DUKE_SHARE_LEVELS = 6 };
+
 static const game_map_t *mapNow;
 /* game_new or game_new_match ran: the next map start is a new game's
  * (newgame, then enterlevel(MODE_GAME)). */
@@ -21,6 +23,20 @@ static int newPending;
 static unsigned char levelMode;
 /* The settings a session (game_session) asks for. */
 static uint32_t sessionFlags;
+
+extern int lastvisinc;
+
+/* A new game's state: the state the original starts from in a new process
+ * (the oracle's runs; the base a save is made against, duke-save.md 5.1,
+ * whatever was played before). */
+static void FreshGame(void)
+{
+    duke_mem_fresh();
+    lastvisinc = 0;
+    cameradist = cameraclock = 0;
+    ud.god = 0; // a session's god switch comes after the map start (game_session)
+    ps[myconnectindex].palette = DUKE_PAL_BASE;
+}
 
 /* Inside enterlevel, in place of loadboard: the start of the bound map. */
 void duke_load_level(void)
@@ -57,11 +73,20 @@ void game_init(void)
         sys_error("duke: sprite pool %ld, the game's is %d", (long)build_spritepool, MAXSPRITES);
     build_set_variant(BUILD_VARIANT_3DR);
     build_set_spritelists(BUILD_LISTS_HEAD);
-    gametype = GAMEGRP_GAME_DUKE;
+    /* Section 42: absent means Atomic; the shareware edition word is 1. */
+    gametype = eng_edition();
+    if (gametype != GAMEGRP_GAME_DUKE && gametype != GAMEGRP_GAME_DUKESW)
+        sys_error("duke: unknown pack edition %d", gametype);
     eng_code_run("gstart", DUKE_GSTART_BOOT); // the rows, the CON image
 
     // checkcommandline's defaults
     ud.fta_on = 1;
+    // the configuration's view settings (duke-view.md 11, 5.5, 8 step 5;
+    // the oracle's screen size 8): status bar, screen tilting and shadows
+    // on; the simulation never reads them
+    ud.screen_size = 8;
+    ud.screen_tilting = 1;
+    ud.shadows = 1;
     ud.god = 0;
     ud.m_respawn_items = 0;
     ud.m_respawn_monsters = 0;
@@ -103,6 +128,10 @@ void game_session(int32_t skill, uint32_t flags)
 
 void game_new(int32_t episode, int32_t skill)
 {
+    // skill: the front end's index of game_skill_name (0..3); the game's own
+    // skill is one more (1..4, duke-save.md 5.5)
+    skill++;
+    FreshGame();
     numplayers = 1;
     ud.multimode = 1;
     connecthead = 0;
@@ -129,6 +158,7 @@ void game_new_match(const game_match_t *match)
 
     if (n < 1 || n > GAME_PLAYERS_MAX)
         sys_error("duke: match players out of range");
+    FreshGame();
     numplayers = 1;
     ud.multimode = n;
     connecthead = 0;
@@ -156,7 +186,7 @@ static int LevelSlot(const char *name)
     int i;
 
     snprintf(file, sizeof(file), "%s.map", name);
-    for (i = 0; i < 44; i++)
+    for (i = 0; i < (VOLUMEONE ? DUKE_SHARE_LEVELS : 44); i++)
         if (!strcasecmp(level_file_names[i], file))
             return i;
     return -1;
@@ -188,6 +218,16 @@ void game_map_start(const game_map_t *map)
     levelMode = g;
     if (eng_code_run("gstart", DUKE_GSTART_LEVEL))
         sys_error("duke: map %s did not start", map->name);
+    {
+        // the closure: the view's unit while the map is loaded (dukeunit.h)
+        static const char *const closure[] = {
+#define X(u) #u,
+            DUKE_CLOSURE_UNITS(X)
+#undef X
+        };
+
+        eng_code_units(closure, sizeof(closure) / sizeof(closure[0]));
+    }
     newPending = 0;
     if (sessionFlags & GAME_SESSION_GOD)
         ud.god = 1;
@@ -237,6 +277,7 @@ void game_tick(const game_input_t *in, int32_t count)
     duke_ticks++;
     totalclock = 4 * (int32_t)duke_ticks;
     ototalclock = totalclock;
+    duke_snd_tick(); // the sound layer's per-tick upkeep (sounds.c; reads the state, writes none)
 }
 
 void game_stop_info(game_stop_t *out)
@@ -246,7 +287,19 @@ void game_stop_info(game_stop_t *out)
     memset(out, 0, sizeof(*out));
     if (gm & MODE_EOL)
     {
+        /* The 1.3d CON also names unavailable maps. The final boss,
+         * missing next slot, or a sector exit wrapping from the last
+         * slot ends the episode; valid secret routes still advance. */
+        if (VOLUMEONE && (ud.eog || (unsigned)ud.level_number >= DUKE_SHARE_LEVELS ||
+            (ud.last_level == DUKE_SHARE_LEVELS && ud.level_number == 0 && !ud.from_bonus)))
+        {
+            out->reason = GAME_STOP_EPISODE_END;
+            return;
+        }
         out->reason = ud.eog ? GAME_STOP_EPISODE_END : ud.from_bonus ? GAME_STOP_EXIT_SECRET : GAME_STOP_EXIT_NORMAL;
+        // an episode's end plays its cutscene (duke-audio.md 7: the anim numbers of N9)
+        if (ud.eog)
+            out->cutscene = ud.volume_number == 1 ? 1 : ud.volume_number == 2 ? 2 : ud.volume_number == 3 ? 8 : 0;
         out->next_episode = ud.volume_number;
         out->next_level = ud.level_number;
         snprintf(out->next_map, sizeof(out->next_map), "%s", level_file_names[ud.volume_number * 11 + ud.level_number]);
@@ -260,4 +313,94 @@ void game_stop_info(game_stop_t *out)
     }
     else if (gm & MODE_RESTART)
         out->reason = GAME_STOP_RESTART;
+}
+
+/* ---- the front end's services (b64/game.h; docs/specs/duke-ui.md 4.2,
+ * 4.3, 1.6) ----
+ * Episodes and skills are the CON's (4.2). The levels of an episode are its
+ * slots with a map in the data the single player plays in order: E1L1..E1L7
+ * (E1L8 is the user map slot, E1L9..E1L11 have no maps, 4.3), E2..E4 all
+ * eleven. A level's map is its CON file name without ".map", lower case,
+ * as the pack names it. */
+static const int8_t kLevels[4] = { 7, 11, 11, 11 };
+static char levelMap[44][13];
+
+static int Slot(int32_t episode, int32_t level)
+{
+    return level >= 0 && level < game_level_count(episode) ? (int)episode * 11 + (int)level : -1;
+}
+
+int32_t game_episode_count(void) { return VOLUMEONE ? 1 : 4; }
+
+const char *game_episode_title(int32_t episode)
+{
+    return episode >= 0 && episode < game_episode_count() ? volume_names[episode] : "";
+}
+
+int32_t game_episode_flags(int32_t episode)
+{
+    (void)episode;
+    return 0;
+}
+
+int32_t game_level_count(int32_t episode)
+{
+    if (episode < 0 || episode >= game_episode_count())
+        return 0;
+    return VOLUMEONE ? DUKE_SHARE_LEVELS : kLevels[episode];
+}
+
+const char *game_level_map(int32_t episode, int32_t level)
+{
+    int s = Slot(episode, level);
+    char *dot;
+
+    if (s < 0)
+        return "";
+    if (!levelMap[s][0])
+    {
+        snprintf(levelMap[s], sizeof(levelMap[s]), "%s", level_file_names[s]);
+        if ((dot = strrchr(levelMap[s], '.')) != NULL)
+            *dot = 0;
+        Bstrlwr(levelMap[s]);
+    }
+    return levelMap[s];
+}
+
+const char *game_episode_first_map(int32_t episode)
+{
+    return game_level_map(episode, 0);
+}
+
+const char *game_level_title(int32_t episode, int32_t level)
+{
+    int s = Slot(episode, level);
+
+    return s < 0 ? "" : level_names[s];
+}
+
+int32_t game_skill_count(void) { return 4; }
+
+const char *game_skill_name(int32_t skill)
+{
+    return skill >= 0 && skill < 4 ? skill_names[skill] : "";
+}
+
+/* The level played or just ended (enterlevel's last_level, 1.6): kills and
+ * the level's enemies, secrets, the play time and par in engine ticks
+ * (30 Hz) of the original's seconds (its counts are 26 a second: ticks x
+ * 30 / 26); no par for E1L7 and the user map slot, whose times are 0:00
+ * and 99:99 (5.6's proposal). */
+void game_level_stats(game_level_stats_t *out)
+{
+    const struct player_struct *p = &ps[myconnectindex];
+    int s = ud.last_level >= 1 ? ud.volume_number * 11 + ud.last_level - 1 : -1;
+
+    memset(out, 0, sizeof(*out));
+    out->kills = p->actors_killed;
+    out->total_kills = p->max_actors_killed > p->actors_killed ? p->max_actors_killed : p->actors_killed;
+    out->secrets = p->secret_rooms;
+    out->total_secrets = p->max_secret_rooms;
+    out->time_ticks = p->player_par * 30 / 26;
+    out->par_ticks = s >= 0 && s < 44 && s != 6 && s != 7 ? partime[s] * 30 / 26 : -1;
 }

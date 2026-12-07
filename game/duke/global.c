@@ -72,33 +72,33 @@ char betaname[80];
 #ifdef DUKE_CON_COMPILER
 char level_names[44][33],level_file_names[44][128];
 #else
-// the compiled scripts' name tables: in place in the CON image (dukecon.c)
-char (*level_names)[33],(*level_file_names)[128];
+// the compiled scripts' name tables: pointers into the CON image (dukecon.c)
+char *level_names[44],*level_file_names[44];
 #endif
 int partime[44],designertime[44];
 #ifdef DUKE_CON_COMPILER
 char volume_names[4][33] = { "L.A. MELTDOWN", "LUNAR APOCALYPSE", "SHRAPNEL CITY", "" };
 char skill_names[5][33] = { "PIECE OF CAKE", "LET'S ROCK", "COME GET SOME", "DAMN I'M GOOD", "" };
 #else
-char (*volume_names)[33], (*skill_names)[33];
+char *volume_names[4], *skill_names[5];
 #endif
 
+#ifdef DUKE_PC_FRONTEND
 int soundsiz[NUM_SOUNDS];
+#endif
 
 short soundps[NUM_SOUNDS],soundpe[NUM_SOUNDS],soundvo[NUM_SOUNDS];
 unsigned char soundm[NUM_SOUNDS],soundpr[NUM_SOUNDS];
 #ifdef DUKE_CON_COMPILER
 char sounds[NUM_SOUNDS][14];
 #else
-char (*sounds)[14];
+char *sounds[NUM_SOUNDS];
 #endif
 
 short title_zoom;
 
 //fx_device device;
 
-SAMPLE Sound[ NUM_SOUNDS ];
-SOUNDOWNER SoundOwner[NUM_SOUNDS][4];
 
 unsigned char loadfromgrouponly=0,earthquaketime;
 int numplayersprites;
@@ -165,15 +165,17 @@ int typebuflen;
 #ifdef DUKE_CON_COMPILER
 char music_fn[4][11][13];
 #else
-char (*music_fn)[11][13];
+char *music_fn[4][11];
 #endif
 unsigned char music_select;
 #ifdef DUKE_CON_COMPILER
 char env_music_fn[4][13];
 #else
-char (*env_music_fn)[13];
+char *env_music_fn[4];
 #endif
+#ifdef DUKE_PC_FRONTEND
 unsigned char rtsplaying;
+#endif
 
 
 short weaponsandammosprites[15] = {

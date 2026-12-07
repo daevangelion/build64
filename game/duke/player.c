@@ -1177,7 +1177,7 @@ void shoot(short i,short atwith)
 
 
 
-void displayloogie(short snum)
+UNIT_CODE(view) void displayloogie(short snum)
 {
     int i, a, x, y, z;
 
@@ -1196,7 +1196,7 @@ void displayloogie(short snum)
     }
 }
 
-char animatefist(short gs,short snum)
+UNIT_CODE(view) char animatefist(short gs,short snum)
 {
     short looking_arc,fisti,fistpal;
     int fistzoom, fistz;
@@ -1227,7 +1227,7 @@ char animatefist(short gs,short snum)
     return 1;
 }
 
-char animateknee(short gs,short snum)
+UNIT_CODE(view) char animateknee(short gs,short snum)
 {
     short knee_y[] = {0,-8,-16,-32,-64,-84,-108,-108,-108,-72,-32,-8};
     short looking_arc, pal;
@@ -1252,7 +1252,7 @@ char animateknee(short gs,short snum)
     return 1;
 }
 
-char animateknuckles(short gs,short snum)
+UNIT_CODE(view) char animateknuckles(short gs,short snum)
 {
     short knuckle_frames[] = {0,1,2,2,3,3,3,2,2,1,0};
     short looking_arc, pal;
@@ -1277,7 +1277,7 @@ char animateknuckles(short gs,short snum)
 
 int lastvisinc;
 
-void displaymasks(short snum)
+UNIT_CODE(view) void displaymasks(short snum)
 {
     short p;
 
@@ -1301,7 +1301,7 @@ void displaymasks(short snum)
 	 }
 }
 
-char animatetip(short gs,short snum)
+UNIT_CODE(view) char animatetip(short gs,short snum)
 {
     short p,looking_arc;
     short tip_y[] = {0,-8,-16,-32,-64,-84,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-96,-72,-64,-32,-16};
@@ -1327,7 +1327,7 @@ char animatetip(short gs,short snum)
     return 1;
 }
 
-char animateaccess(short gs,short snum)
+UNIT_CODE(view) char animateaccess(short gs,short snum)
 {
     short access_y[] = {0,-8,-16,-32,-64,-84,-108,-108,-108,-108,-108,-108,-108,-108,-108,-108,-96,-72,-64,-32,-16};
     short looking_arc;
@@ -1354,7 +1354,7 @@ char animateaccess(short gs,short snum)
 
 short fistsign;
 
-void displayweapon(short snum)
+UNIT_CODE(view) void displayweapon(short snum)
 {
     int gun_pos, looking_arc, cw;
     int weapon_xoffset, i, j;
@@ -1590,7 +1590,8 @@ void displayweapon(short snum)
             if(*kb > 0)
                 gun_pos -= sintable[(*kb)<<7]>>12;
 
-            if(*kb > 0 && sprite[p->i].pal != 1) weapon_xoffset += 1-(rand()&3);
+            // b64: the weapons' shake from the view's generator (duke-view.md 11.4)
+            if(*kb > 0 && sprite[p->i].pal != 1) weapon_xoffset += 1-(duke_view_rand()&3);
 
             myospal(weapon_xoffset+168-(p->look_ang>>1),looking_arc+260-gun_pos,
                 CHAINGUN,gs,o,pal);
@@ -1604,16 +1605,16 @@ void displayweapon(short snum)
                     if(*kb > 4 && *kb < 12)
                     {
                         i = 0;
-                        if(sprite[p->i].pal != 1) i = rand()&7;
+                        if(sprite[p->i].pal != 1) i = duke_view_rand()&7;
                         myospal(i+weapon_xoffset-4+140-(p->look_ang>>1),i+looking_arc-((*kb)>>1)+208-gun_pos,
                             CHAINGUN+5+((*kb-4)/5),gs,o,pal);
-                        if(sprite[p->i].pal != 1) i = rand()&7;
+                        if(sprite[p->i].pal != 1) i = duke_view_rand()&7;
                         myospal(i+weapon_xoffset-4+184-(p->look_ang>>1),i+looking_arc-((*kb)>>1)+208-gun_pos,
                             CHAINGUN+5+((*kb-4)/5),gs,o,pal);
                     }
                     if(*kb < 8)
                     {
-                        i = rand()&7;
+                        i = duke_view_rand()&7;
                         myospal(i+weapon_xoffset-4+162-(p->look_ang>>1),i+looking_arc-((*kb)>>1)+208-gun_pos,
                             CHAINGUN+5+((*kb-2)/5),gs,o,pal);
                         myospal(weapon_xoffset+178-(p->look_ang>>1),looking_arc+233-gun_pos,
@@ -1773,8 +1774,8 @@ void displayweapon(short snum)
 
                 if(sprite[p->i].pal != 1)
                 {
-                    weapon_xoffset += rand()&3;
-                    looking_arc += rand()&3;
+                    weapon_xoffset += duke_view_rand()&3;
+                    looking_arc += duke_view_rand()&3;
                 }
                 gun_pos -= 16;
                 myospal(weapon_xoffset+210-(p->look_ang>>1),looking_arc+261-gun_pos,FREEZE+2,-32,o,pal);
@@ -1819,8 +1820,8 @@ void displayweapon(short snum)
             {
                 if(sprite[p->i].pal != 1)
                 {
-                    weapon_xoffset += rand()&3;
-                    gun_pos += (rand()&3);
+                    weapon_xoffset += duke_view_rand()&3;
+                    gun_pos += (duke_view_rand()&3);
                 }
 
                 if(cw == GROW_WEAPON)

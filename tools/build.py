@@ -29,8 +29,9 @@ PATH is one of:
     dragon/ with its TILES021..023.ART), wt Wanton Destruction (WT.GRP);
     each also needs SW.RTS and the music; default sw when the directory has
     SW.GRP, else wt. Its music needs ffmpeg.
-  - a Duke Nukem 3D Atomic Edition directory: DUKE3D.GRP and DUKE.RTS
-    (names in any case; each checked by SHA-256 by the cook).
+  - the pinned Duke Nukem 3D 1.3d shareware archive (3dduke13.zip);
+  - a Duke Nukem 3D 1.3d shareware or Atomic Edition directory holding
+    DUKE3D.GRP (any case; checked by SHA-256 by the cook).
 
 The pack is cooked exactly as test/run/ship.sh cooks it, with its maps'
 static lists (--lists, docs/formats/n64-pack.md 7): shareware, its eight
@@ -105,6 +106,7 @@ import campaign                                     # noqa: E402
 from tools.cook import WORK                         # noqa: E402
 from tools.cook import venv                         # noqa: E402
 from tools.cook.blood import shareware              # noqa: E402
+from tools.cook.duke import shareware as duke_shareware     # noqa: E402
 from tools.cook.shadow import shareware as sw_shareware     # noqa: E402
 
 # test/run/ship.sh's cook of each data set: (pack name, n64_pack arguments)
@@ -130,7 +132,7 @@ SW_TITLES = {"sw": "Shadow Warrior", "td": "Twin Dragon", "wt": "Wanton Destruct
 DUKE = "duke"                       # the Duke Nukem 3D cart (tools/cook/duke/cart.py)
 ROUTES[DUKE] = "test/scenes/cart-duke.route"
 # What the Duke cart reads (tools/cook/duke/source.py), lower case, and the names it opens them by.
-DUKE_NAMES = {"duke3d.grp": "DUKE3D.GRP", "duke.rts": "DUKE.RTS"}
+DUKE_NAMES = {duke_shareware.GRP.lower(): duke_shareware.GRP}
 WORK_ELF = WORK / "elf"
 
 
@@ -145,6 +147,10 @@ def data_set(path, game=None):
     """('shareware' | 'registered' | 'sw-shareware' | 'sw' | 'td' | 'wt' | 'duke',
     data directory or None for the installer or archive); game: --game."""
     if path.is_file():
+        if path.name.lower() == duke_shareware.ARCHIVE or path.stat().st_size == duke_shareware.SIZE:
+            if game:
+                raise SystemExit(f"build: --game picks a Shadow Warrior cart; {path} is Duke Nukem 3D data")
+            return DUKE, None
         kind = SW_SHAREWARE if path.stat().st_size == sw_shareware.SIZE else "shareware"
         if game and kind != SW_SHAREWARE:
             raise SystemExit(f"build: --game picks a Shadow Warrior cart; {path} is not Shadow Warrior data")
@@ -154,12 +160,9 @@ def data_set(path, game=None):
     if not path.is_dir():
         raise SystemExit(f"build: --input {path} is neither an installer, an archive nor a data directory")
     names = files(path)
-    if "duke3d.grp" in names:
+    if duke_shareware.GRP.lower() in names:
         if game:
             raise SystemExit(f"build: --game picks a Shadow Warrior cart; {path} is Duke Nukem 3D data")
-        missing = [n for n in DUKE_NAMES if n not in names]
-        if missing:
-            raise SystemExit(f"build: {path} cannot make the Duke Nukem 3D cart: missing {', '.join(missing)}")
         return DUKE, path
     if game or "sw.grp" in names or "wt.grp" in names:
         grp = next((p for p in path.iterdir() if p.name.lower() == "sw.grp"), None)
@@ -275,8 +278,8 @@ def main(argv=None):
         env["N64_GCCPREFIX"] = str(ns.n64_gccprefix.resolve())
     check_host_cc(build, env, ns.dry_run)
     if data is None:
-        unpacker = sw_shareware if kind == SW_SHAREWARE else shareware
-        data = build / ("sw-shareware" if kind == SW_SHAREWARE else "shareware")
+        unpacker = {DUKE: duke_shareware, SW_SHAREWARE: sw_shareware, "shareware": shareware}[kind]
+        data = build / ("duke-shareware" if kind == DUKE else kind)
         print(f"+ unpack {ns.input} -> {data}", flush=True)
         if not ns.dry_run:
             try:
@@ -308,9 +311,10 @@ def main(argv=None):
         # the game's CON compiler on the host over the GRP (duke-cook.md 4), then the cart
         con = build / "duke-con"
         step(["make", "duke-con", f"BUILD_DIR={build / 'duke-con-host'}", f"OUT={con}",
-              f"DUKE_GRP={data / DUKE_NAMES['duke3d.grp']}"], ns.dry_run, env=env)
+              f"DUKE_GRP={data / duke_shareware.GRP}"], ns.dry_run, env=env)
         cook = [ns.python or venv.python(ns.venv, ns.dry_run), "-m", "tools.cook.duke.cart", "--data", data,
-                "--con-dir", con, "--lists", "--ui", "--complete", "--jobs", ns.jobs, "-o", pack]
+                "--con-dir", con, "--lists", "--ui", "--complete", "--jobs", ns.jobs,
+                "--report", build / "duke.json", "-o", pack]
     else:
         cook = [ns.python or venv.python(ns.venv, ns.dry_run), "-m", "tools.cook.n64_pack", "--data", data, *args]
         cook += ["--game", "--tiles", "all", "--sound", "--ui", "--lists", "-o", pack]

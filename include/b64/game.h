@@ -55,6 +55,14 @@ typedef struct {
   * end's row, b64/eng.h eng_crosshair): 0 off (Blood), 1 on (Shadow
   * Warrior). A settings record written before the option takes it. */
  uint32_t crosshair;
+ /* The game's play units (docs/architecture.md 6): the game units its
+  * closure (eng_code_units) names at every map start, whatever the map and
+  * the mode, the online client's thin start included: space-separated
+  * names in resident rodata, NULL none (Blood, Shadow Warrior; Duke Nukem
+  * 3D "view"). The engine checks that each is loaded when a map start
+  * ends (fatal otherwise); b64-host --units lists them and
+  * tools/cook/codefit.py counts their pages in the online client's rows. */
+ const char *play_units;
 } game_decl_t;
 void game_declare(game_decl_t *out);
 
@@ -244,12 +252,17 @@ enum { GAME_OVER_NONE, GAME_OVER_CEILING, GAME_OVER_FLOOR };
 typedef struct {
  int16_t sector;
  uint8_t ceiling;              /* 0 floor, 1 ceiling */
- uint8_t views;                /* GAME_SURFACE_MAIN or GAME_SURFACE_ALL */
+ uint8_t views;                /* GAME_SURFACE_MAIN or GAME_SURFACE_ALL, with GAME_SURFACE_PAN */
  int16_t picnum;               /* -1: keep */
  uint16_t stat_set, stat_clear; /* drawn with (stat & ~stat_clear) | stat_set */
+ /* With GAME_SURFACE_PAN in `views`: drawn with these x and y panning
+  * (0..255), a parallaxed one's sky too (Duke Nukem 3D's moving clouds,
+  * duke-view.md 6.3). */
+ int16_t xpan, ypan;
 } game_surface_t;
 #define GAME_SURFACE_MAIN 1u    /* the frame's own view only (sw-view.md 4.2) */
 #define GAME_SURFACE_ALL  2u    /* every view of the frame (4.3) */
+#define GAME_SURFACE_PAN  4u    /* xpan, ypan given (duke-view.md 6.3) */
 /* A camera drawn into a tile (TV cameras, sw-view.md 5.4): the engine draws
  * it at 64 x 64 and shows that picture for `tile` until the tile's next
  * view. Before its first view the tile shows its own picture. */
@@ -265,7 +278,8 @@ typedef struct {
  int32_t visibility;      /* the frame's global visibility */
  int32_t clock;           /* 1/120 s, for tile animation */
  int32_t tilt;            /* roll of the 3D view in angle units (blood-view.md 1.5) */
- int32_t palette;         /* base palette (4.2): 0 normal, 1 water, 2 beast, 3 goo, 4 = 0 */
+ int32_t palette;         /* base palette (4.2): 0 normal, 1 water, 2 beast, 3 goo, 4 = 0; Duke Nukem 3D 0 normal,
+                             1 water, 5 slime (duke-view.md 9.2); the pack's TPAL maps each id 0..15 to its variant */
  uint8_t tint_r, tint_g, tint_b, tint_a; /* full-screen tint over 3D and 2D (4.4), a = 0 none */
  int32_t player;          /* the view's player (0 in single player) */
  int32_t layout;          /* GAME_LAYOUT_* of the view's viewport */
@@ -288,6 +302,23 @@ typedef struct {
  /* Tile views due this frame (5.4), at most GAME_TILE_VIEWS. */
  int32_t tile_count;
  game_tile_view_t tiles[GAME_TILE_VIEWS];
+ /* Duke Nukem 3D's view (docs/specs/duke-view.md 13); 0 = as before.
+  * mirror (3.5): 0 every visible mirror (Blood, Shadow Warrior); k >= 1
+  * only the map's mirror k - 1 (its k-th mirror link, B64_LINK_MIRROR, in
+  * link order: the cook's mirror list), when the frame's own view sees its
+  * wall from the front, with 3/4 of the frame's visibility ((v >> 1) +
+  * (v >> 2)); -1 none. A mirror not drawn is an ordinary wall (a broken
+  * one shows its new over-picture). */
+ int32_t mirror;
+ /* The horizontal field (5.4), 16.16: 0 or 65536 the engine's 90
+  * degrees; larger a wider field, the picture's columns pulled toward the
+  * centre by 65536 / fov_q16, rows unchanged (Build's viewingrange). */
+ int32_t fov_q16;
+ /* The live sky (6.4): with sky_scale 0 the map's (the pack's); else
+  * 2^sky_bits sections a turn, section k drawn from the surface's tile +
+  * sky_off[k & 7], the horizon scale sky_scale (16.16, 65536 = 1). */
+ int32_t sky_bits, sky_scale;
+ int16_t sky_off[8];
 #endif
  int32_t pass;            /* GAME_VIEW_*: set by the engine for game_view_sprites */
 } game_view_t;

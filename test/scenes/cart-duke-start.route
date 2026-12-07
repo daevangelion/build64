@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# The Duke Nukem 3D cart's front end scripted as cart-sw-start: skip the
+# intro, then title, main menu, new game, episode 1, skill, and walk E1L1
+# from the cart pack. Allow time for the skill voice and loading screen.
+scene cart-duke-start
+start boot
+map e1l1
+ticks 390
+seed 0
+game duke front
+hash every 60
+observe pools
+observe placement
+observe log "(?s)^ui: new game episode=0 skill=[0-3] map e1l1$.*^tick 60 [0-9a-f]{16}$"
+at 12 shot intro
+at 20 pad 0x1000 0 0
+at 22 pad 0x0000 0 0
+at 45 shot title
+at 60 pad 0x1000 0 0
+at 62 pad 0x0000 0 0
+at 80 shot main-menu
+at 90 pad 0x8000 0 0
+at 92 pad 0x0000 0 0
+at 110 shot episode-menu
+at 120 pad 0x8000 0 0
+at 122 pad 0x0000 0 0
+at 140 shot skill-menu
+at 150 pad 0x8000 0 0
+at 152 pad 0x0000 0 0
+at 270 shot e1l1-start
+at 275 pad 0x0000 0 60
+at 320 pad 0x0000 35 0
+at 340 pad 0x0000 0 0
+at 355 shot e1l1-walk

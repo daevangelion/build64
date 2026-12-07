@@ -359,7 +359,7 @@ def pics(vault, out):
     build = oracle_build(vault)
     dest = out or os.path.join(dd.FIX, "ui")
     man_path = os.path.join(out, "manifest.json") if out else os.path.join(dd.FIX, "manifest", "ui.json")
-    tmp_root = os.path.join(dd.WORK, "tmp", "SpecDuke2", "ui", "jobs")
+    tmp_root = os.path.join(dd.WORK, "tmp", "SpecDuke2-ui", "jobs")
     if os.path.isdir(dest):
         shutil.rmtree(dest)
     os.makedirs(dest)

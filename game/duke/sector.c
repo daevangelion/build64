@@ -1946,7 +1946,6 @@ char checkhitceiling(short sn)
 void checkhitsprite(short i,short sn)
 {
     short j, k, p;
-    spritetype *s;
 
     i &= (MAXSPRITES-1);
 
@@ -2044,8 +2043,7 @@ void checkhitsprite(short i,short sn)
                 sector[SECT].floorpicnum = FANSHADOWBROKE;
 
             spritesound(GLASS_HEAVYBREAK,i);
-            s = &sprite[i];
-            for(j=0;j<16;j++) RANDOMSCRAP;
+            for(j=0;j<16;j++) duke_random_scrap(&sprite[i],i);
 
             break;
         case WATERFOUNTAIN:
@@ -2275,8 +2273,7 @@ void checkhitsprite(short i,short sn)
         case POT3:
         case TRIPODCAMERA:
             spritesound(GLASS_HEAVYBREAK,i);
-            s = &sprite[i];
-            for(j=0;j<16;j++) RANDOMSCRAP;
+            for(j=0;j<16;j++) duke_random_scrap(&sprite[i],i);
             deletesprite(i);
             break;
         case PLAYERONWATER:
@@ -2294,7 +2291,7 @@ void checkhitsprite(short i,short sn)
 
                     if( (PN != DRONE) && (PN != ROTATEGUN) && (PN != COMMANDER) && (PN < GREENSLIME || PN > GREENSLIME+7) )
                         if(sprite[sn].picnum != FREEZEBLAST )
-                            if( actortype[PN] == 0 )
+                            if( ACTORTYPE(PN) == 0 )
                     {
                         j = spawn(sn,JIBS6);
                         if(sprite[sn].pal == 6)

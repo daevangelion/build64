@@ -42,6 +42,15 @@ UNIT_CODE(gstart) void duke_mem_boot(void)
 #undef DUKE_ALLOC
 }
 
+void duke_mem_fresh(void)
+{
+#define DUKE_ZERO(name, type, count) \
+    if ((void *)name != (void *)fta_quotes) \
+        memset(name, 0, sizeof(type) * (count));
+    DUKE_STATICS(DUKE_ZERO)
+#undef DUKE_ZERO
+}
+
 void duke_mem_map(void)
 {
     uint32_t n = (uint32_t)numsectors * sizeof(short);

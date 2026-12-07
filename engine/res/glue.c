@@ -70,6 +70,25 @@ void b64_tables_bind(void) { (void)code_run("init",INIT_OP_TABLES_BIND); }
 /* The game's declaration (game_declare) first: it is read before game_init. */
 void b64_game_boot(void) { b64_rate_boot(); (void)code_run("init",INIT_OP_GAME_BOOT); }
 void b64_game_loading(int on) { loading=on; }
+#if B64_SW
+/* game_decl_t.play_units (docs/architecture.md 6): each a game unit loaded
+ * once the game's map start has named its closure. */
+void b64_play_units_check(const char *map)
+{
+ const char *p=b64_game_decl()->play_units; char name[32];
+ if(!p)return;
+ while(*p) {
+  uint32_t n=0;
+  while(*p==' ')++p;
+  while(p[n] && p[n]!=' ')++n;
+  if(!n)break;
+  if(n>=sizeof(name))sys_error("game: play unit name of %lu characters",(unsigned long)n);
+  memcpy(name,p,n); name[n]=0; p+=n;
+  if(code_is_engine(name))sys_error("game: play unit %s is an engine unit",name);
+  if(!code_is_loaded(name))sys_error("game: play unit %s not in map %s's closure",name,map);
+ }
+}
+#endif
 void b64_game_map_start(const game_map_t *map,void (*start)(const game_map_t *))
 {
  b64_tile_stats_t before,after; uint32_t t0=sys_time_us();
@@ -77,6 +96,9 @@ void b64_game_map_start(const game_map_t *map,void (*start)(const game_map_t *))
  hint_base=before.preload_bytes; keep_base=before.keep_bytes; hint_budget=before.arena_bytes/2u; hints_ignored=0;
  code_loading_begin();
  starting=1; start(map); starting=0;
+#if B64_SW
+ b64_play_units_check(map->name);
+#endif
  code_aside_end();
  b64_render_map_units();
  code_loading_end();

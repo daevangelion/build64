@@ -31,9 +31,13 @@ The online client (docs/design/net-qw.md) starts every map thin, with no
 AI families: its rows come from the unit pages alone (b64-host --units)
 and do not depend on the map: the start net + front + mp + gstart (bake
 steps aside), the join image's decode net + front + bake + mp + save, the
-online menu net + bake + mp + front. The game's save unit never loads
-while net or split is (the engine's eng_code_run refuses it, fatal), so
-the online and match rows do not count it.
+online menu net + bake + mp + front, each with the game's play units
+(game_decl_t.play_units, `code: game play unit NAME`: the units its closure
+names at every map start, thin starts included; docs/architecture.md 6).
+A unit the game does not have (Duke Nukem 3D: no mp) counts as 0 pages.
+The game's save unit never loads while net or split is (the engine's
+eng_code_run refuses it, fatal), so the online and match rows do not
+count it.
 
 The negative control (after the proof, on the map with the largest need,
 unless --no-control; --control MAP alone runs it on MAP): the map's single
@@ -68,6 +72,7 @@ START = re.compile(r"^code: map (\S+) start used=(\d+) peak=(\d+) of (\d+) pause
 FATAL = re.compile(r"^b64 fatal: .*$", re.M)
 UNIT = re.compile(r"^code: unit (\S+) pages=(\d+)$", re.M)
 SAVE_UNIT = re.compile(r"^code: game save unit (\S+)$", re.M)
+PLAY_UNIT = re.compile(r"^code: game play unit (\S+)$", re.M)
 POOL = re.compile(r"^code: pool frames=(\d+)$", re.M)
 GAME = "blood"                      # the ROM's game (--game)
 
@@ -101,7 +106,8 @@ def map_names(rom):
 
 def unit_pages(host):
     """Every code unit's pages, as the host build has them (the cart ELF's),
-    the code pool's frames and the game's declared save unit (None)."""
+    the code pool's frames, the game's declared save unit (None) and its
+    play units ([])."""
     run = subprocess.run([str(host), "--units"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          errors="replace", timeout=60)
     pages = {m.group(1): int(m.group(2)) for m in UNIT.finditer(run.stdout)}
@@ -112,7 +118,10 @@ def unit_pages(host):
     unit = unit.group(1) if unit else None
     if unit is not None and unit not in pages:
         raise ValueError(f"{host} --units: the game's save unit {unit} is not in the unit table")
-    return pages, int(pool.group(1)), unit
+    play = [m.group(1) for m in PLAY_UNIT.finditer(run.stdout)]
+    if any(u not in pages for u in play):
+        raise ValueError(f"{host} --units: a play unit of the game is not in the unit table: {play}")
+    return pages, int(pool.group(1)), unit, play
 
 
 def pause_pages(units, mode, save_pages=0):
@@ -120,7 +129,7 @@ def pause_pages(units, mode, save_pages=0):
     single player save + the larger of front and the game's save unit
     (save_pages: that unit counted as so many pages), in a match the larger
     of front and save."""
-    pages, _, unit = units
+    pages, _, unit, _ = units
     front, save = pages["front"], pages["save"]
     if mode != "sp":
         return max(front, save)
@@ -162,14 +171,18 @@ def start_row(host, rom, name, mode, work, units, plant=0, env=None, save_plant=
 
 def online_rows(host, units=None):
     """The online client's rows (map-independent: a thin start names no AI
-    family)."""
-    pages, frames, unit = units or unit_pages(host)
-    p = pages.get
-    rows = [("online start", p("net") + p("front") + p("mp") + max(p("gstart"), p("mapload"))),
-            ("online join decode", p("net") + p("front") + p("bake") + p("mp") + p("save")),
-            ("online menu", p("net") + p("bake") + p("mp") + p("front"))]
+    family, only the game's play units); a unit the game does not have is 0."""
+    pages, frames, _, play = units or unit_pages(host)
+
+    def p(u):
+        return pages.get(u, 0)
+    own = sum(p(u) for u in play)
+    rows = [("online start", p("net") + p("front") + p("mp") + own + max(p("gstart"), p("mapload"))),
+            ("online join decode", p("net") + p("front") + p("bake") + p("mp") + own + p("save")),
+            ("online menu", p("net") + p("bake") + p("mp") + own + p("front"))]
     return [{"map": "*", "mode": mode, "need": need, "frames": frames, "ok": need <= frames,
-             "line": f"from unit pages {', '.join(f'{u} {p(u)}' for u in ('net', 'front', 'save', 'bake', 'mp', 'gstart', 'mapload'))}"}
+             "line": f"from unit pages {', '.join(f'{u} {p(u)}' for u in ('net', 'front', 'save', 'bake', 'mp', 'gstart', 'mapload'))}"
+                     + "".join(f", play {u} {p(u)}" for u in play)}
             for mode, need in rows]
 
 
@@ -215,7 +228,7 @@ def control(host, rom, name, work, units):
             print(f"codefit: control {name} {mode}: FAIL (planted {slack} {'fits' if at['ok'] else 'fails'}, "
                   f"planted {slack + 1} {'fits' if over['ok'] else 'fails'})")
             return 1, out
-    pages, _, unit = units
+    pages, _, unit, _ = units
     if unit:
         # the single player pause with save + the unit filling what the map leaves
         fill = sp["frames"] - sp["used"] - pages["save"]

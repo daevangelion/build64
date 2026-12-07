@@ -91,7 +91,7 @@ def _zoomed(tile, num, den):
     return tile.pixels[ys][:, xs]
 
 
-def title_still(tiles, colours):
+def title_still(tiles, colours, *, shareware=False):
     """DU 5.2's TITLE: tile 2493 with the three logo pieces drawn on it at
     their final zooms, centred (their top-left at the point less half the
     scaled size and the scaled picanm offsets), the title palette's colours
@@ -99,7 +99,8 @@ def title_still(tiles, colours):
     base = tiles[TITLE_PICTURE]
     need((base.width, base.height) == (320, 200), "title tile 2493 is not 320 x 200")
     picture = np.array(base.pixels)
-    for num, cx, cy, zn, zd in TITLE_PIECES:
+    # The third piece is the Atomic Edition seal, absent in 1.3d.
+    for num, cx, cy, zn, zd in (TITLE_PIECES[:2] if shareware else TITLE_PIECES):
         t = tiles[num]
         piece = _zoomed(t, zn, zd)
         h, w = piece.shape
@@ -113,7 +114,7 @@ def title_still(tiles, colours):
     return remap[picture]
 
 
-def glyph_tiles(tiles, colours):
+def glyph_tiles(tiles, colours, *, shareware=False):
     """{tile number: src_art.Tile} the cart's tile set gains (DU 5.1, 5.2).
     Every number must be free in the game's tiles."""
     out = {}
@@ -122,14 +123,15 @@ def glyph_tiles(tiles, colours):
         for c in range(33, 127):
             src = _glyph_source(font, c)
             num = first + c - 32
-            if src is None:
+            # 1.3d has no big-font hyphen; use the font's glyphless advance.
+            if src is None or (shareware and font == BIG and c == ord("-")):
                 out[num] = _blank(num, SPACE)
                 continue
             tile, advance = src
             t = tiles[tile]
             need(t.width * t.height, f"font {font}: glyph tile {tile} is empty")
             out[num] = _tile(num, t.pixels if advance is None else _width(t.pixels, advance))
-    out[TITLE_TILE] = _tile(TITLE_TILE, title_still(tiles, colours))
+    out[TITLE_TILE] = _tile(TITLE_TILE, title_still(tiles, colours, shareware=shareware))
     for k, frame in enumerate(CURSOR_FRAMES):
         t = tiles[frame]
         word = t.anim.raw & 0x00FFFF00
@@ -329,14 +331,15 @@ def sound_records(table):
     return out
 
 
-def section(tiles, vocs, table=None):
+def section(tiles, vocs, table=None, *, has_logo=True):
     """(bytes, report) of the section from the cart's tile dict with
     glyph_tiles() in it; vocs: the VOC names the cart stores; table: the
     scripts' sound table (sound_records)."""
-    strings = tuple((name, STRINGS.get(name, text)) for name, text in n64_ui.STRINGS)
+    strings = tuple((name, STRINGS.get(name, text)) for name, text in n64_ui.TEXTS)
     missing = sorted({file for _, file in SOUNDS.values()} - set(vocs))
     need(not missing, "UI sounds the cart does not store", missing)
-    ext = {"pictures": EXT_PICTURES, "styles": EXT_STYLES, "layout": EXT_LAYOUT, "strings": EXT_STRINGS,
+    layout = EXT_LAYOUT if has_logo else {**EXT_LAYOUT, "LOGO_CUT": -1, "LOGO_TIME": 0}
+    ext = {"pictures": EXT_PICTURES, "styles": EXT_STYLES, "layout": layout, "strings": EXT_STRINGS,
            "menus": MENUS, "names": names(), "sounds": sound_records(table), "lines": LINES,
            "sequences": SEQUENCES}
     body, report = n64_ui.build([tiles], PICTURES, STYLES, LAYOUT, strings, FONTS, CART, ext)

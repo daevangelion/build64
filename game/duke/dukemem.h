@@ -7,6 +7,10 @@
 
 /* game_init: the state row's tables, zeroed. */
 void duke_mem_boot(void);
+/* game_new, game_new_match: the state row's tables zeroed again but the
+ * message slots, so a new game starts from the state the original starts
+ * from in a new process (the saves' base, duke-save.md 5.1). */
+void duke_mem_fresh(void);
 /* game_map_start: the map row's tables for the bound map. */
 void duke_mem_map(void);
 /* Bytes the game took from each row (16-byte rounding included). */

@@ -809,9 +809,11 @@ on an oracle built with patches 0001-0004 and the layer
 `soundstate`, `teleport` and `voiceprobe` are described at the top of that
 file); `B64_DUKE_AUDIO_ORACLE` and `B64_DUKE_AUDIO_BASE` name the builds in
 the vault. The fixtures come from patches 0001-0004 as of the oracle branch
-commit 20fe56b plus this layer (binary SHA-256 `a0f029b5...`, layer
-`de132891...`; both in the manifest). Two complete runs gave the same
-bytes. Without a `sound` command
+commit 3968d53 plus this layer (binary SHA-256 `06754a81...`, layer
+`de132891...`; both in the manifest); the builds of 20fe56b gave the same
+fixture bytes. Two complete runs gave the same bytes. The `[oracle wall]`
+numbers of 1.3 come from the 20fe56b build and earlier. Without a `sound`
+command
 the layer changes nothing: a 900-tick E1L5 job gives the same state hashes
 with and without it `[oracle answers]`. `audio.py wall` repeats the
 feedback and ambient jobs with SDL's real-time output and keeps its results

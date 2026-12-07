@@ -19,7 +19,9 @@ void game_declare(game_decl_t *out)
     out->pad_layout = GAME_PAD_DUKE;
     out->packet_bytes = DUKE_PACKET_BYTES;
     out->tile_numbers = 0; /* the cook's tile table: 5,125 entries (duke-sim.md 3.3) */
-    out->crosshair = 1;
+    out->crosshair = 0; /* the original's option is off by default (duke-view.md 11.5) */
+    out->save_unit = "gsave"; /* dukesave.c's stream: with save, front unloaded (architecture 6) */
+    out->play_units = "view"; /* the closure of every map start (dukeunit.h, game_map_start) */
 }
 
 static int Clamp(int v, int lo, int hi)

@@ -265,6 +265,7 @@ void getglobalz(short i)
                 if( s->statnum != 4 )
                 {
                     hittype[i].dispicnum = -4; // No shadows on actors
+                    duke_view_dispic(i, -4); // b64: the view's copy (duke-view.md 12)
                     s->xvel = -256;
                     ssp(i,CLIPMASK0);
                 }
@@ -272,6 +273,7 @@ void getglobalz(short i)
             else if(sprite[lz].picnum == APLAYER && badguy(s) )
             {
                 hittype[i].dispicnum = -4; // No shadows on actors
+                duke_view_dispic(i, -4); // b64: the view's copy (duke-view.md 12)
                 s->xvel = -256;
                 ssp(i,CLIPMASK0);
             }
@@ -2376,12 +2378,10 @@ char parse(void)
         case 28:    //sizeto
             insptr++;
 
-            // JBF 20030805: As I understand it, if xrepeat becomes 0 it basically kills the
-            // sprite, which is why the "sizeto 0 41" calls in 1.3d became "sizeto 4 41" in
-            // 1.4, so instead of patching the CONs I'll surruptitiously patch the code here
-            if (!PLUTOPAK && *insptr == 0) *insptr = 4;
+            // JF's 1.3d compatibility rule uses 4 instead of zero to keep
+            // the sprite alive. The cooked script itself is read-only.
         
-            j = ((*insptr)-g_sp->xrepeat)<<1;
+            j = ((!PLUTOPAK && *insptr == 0 ? 4 : *insptr) - g_sp->xrepeat) << 1;
             g_sp->xrepeat += ksgn(j);
 
             insptr++;
@@ -2829,6 +2829,7 @@ char parse(void)
                 hittype[g_i].tempang = 0;
                 hittype[g_i].actorstayput = -1;
                 hittype[g_i].dispicnum = 0;
+                duke_view_dispic(g_i, 0); // b64: the view's copy (duke-view.md 12)
                 hittype[g_i].owner = ps[g_p].i;
 
                 resetinventory(g_p);
@@ -3196,12 +3197,11 @@ char parse(void)
             break;
 
         case 109:   //ifnosounds
-
-            for(j=1;j<NUM_SOUNDS;j++)
-                if( SoundOwner[j][0].i == g_i )
-                    break;
-
-            parseifelse( j == NUM_SOUNDS );
+            // b64: no voice is ever kept in the game (duke-audio.md 1.1, R1),
+            // so every voice owner record is zero, as in the oracle: the
+            // original's search over entries 1.. stops at entry 1 only for
+            // sprite 0
+            parseifelse( g_i != 0 );
             break;
         default:
             killit_flag = 1;

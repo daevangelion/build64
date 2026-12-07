@@ -20,6 +20,7 @@
 #include "b64/gpu.h"
 #include "game_select.h"
 #include "engine/res/maskbits.h"
+#include "engine/res/glue.h"
 #include "engine/render/rintern.h"
 #include "engine/mem/pool.h"
 #include "engine/core/sys.h"
@@ -87,10 +88,10 @@ static int operation_rejected(int operation,const char *reason)
   case 30: code_loading_begin();code_load("test");planted=b64_unit_test;code_aside(unit_engine,1);break;
   case 31: code_loading_begin();code_aside(unit_engine,1);code_aside(unit_engine,1);break;
   case 32: code_map_log("e6m5",B64_BYTES_code/4096u+1u);break;
-  case 33: { game_decl_t blood={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u}; game_input_t gi; b64_rate_set(&blood);
+  case 33: { game_decl_t blood={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u,NULL}; game_input_t gi; b64_rate_set(&blood);
    b64_route_game_input(&packet_route,0,1,&gi); break; }
   /* A pad layout past the last (GAME_PAD_DUKE + 1). */
-  case 36: { game_decl_t d={30u,GAME_PAD_DUKE+1u,10u,0u,NULL,0u}; b64_rate_set(&d); break; }
+  case 36: { game_decl_t d={30u,GAME_PAD_DUKE+1u,10u,0u,NULL,0u,NULL}; b64_rate_set(&d); break; }
   /* The tile arena lent to engine/save: never inside a frame, before boot, or returned unlent. */
   case 26: { b64_gpu_view_t v; uint32_t n; v.horizon_q8=120*256; v.clear=1; b64_gpu_frame_begin(&v); (void)b64_tiles_borrow(&n); break; }
   case 27: { uint32_t n; (void)b64_tiles_borrow(&n); break; }
@@ -108,9 +109,17 @@ static int operation_rejected(int operation,const char *reason)
   /* The game's save unit (docs/architecture.md 6) runs beside no match:
    * refused while split is loaded; without it the run goes past the guard
    * (the planted fatal after it). */
-  case 34: case 35: { game_decl_t d={30u,GAME_PAD_BLOOD,0u,0u,"tgame_a",0u}; b64_rate_set(&d);
+  case 34: case 35: { game_decl_t d={30u,GAME_PAD_BLOOD,0u,0u,"tgame_a",0u,NULL}; b64_rate_set(&d);
    if(operation==34) { code_loading_begin(); code_load("split"); code_loading_end(); }
    (void)eng_code_run("tgame_a",0); sys_error("save unit ran"); break; }
+  /* The game's play units (docs/architecture.md 6), checked as a map start
+   * ends: one the closure leaves out, an engine unit, then the control (both
+   * loaded: the check passes and the planted fatal after it is reached). */
+  case 37: case 38: case 39: {
+   game_decl_t d={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u,operation==37 ? "tgame_a  tgame_b" : operation==38 ? "test" : "tgame_a tgame_b"};
+   b64_rate_set(&d);
+   code_loading_begin(); code_closure(operation==39 ? unit_ab : unit_a,operation==39 ? 2u : 1u,0);
+   b64_play_units_check("e1m1"); sys_error("play units loaded"); break; }
 #endif
   default:
    /* One byte more than the row, for every pool that is an arena. */
@@ -409,7 +418,7 @@ int b64_selftest(void)
   static const uint8_t pb[10]={0x01,0x00,0x00,0x00,0x7f,0x80,0x00,0x00,0x01,0x00}; /* 1 0 127 -128 65536 */
   static const uint8_t zero[GAME_PACKET_MAX];
   uint8_t *runs=g+B64_ROUTE_HEADER+B64_ROUTE_GAME_BLOCK; b64_route_t v; game_input_t gi;
-  game_decl_t saved=*b64_game_decl(),sw={40u,GAME_PAD_SW,B64_ROUTE_PACKET_BYTES,6144u,NULL,1u};
+  game_decl_t saved=*b64_game_decl(),sw={40u,GAME_PAD_SW,B64_ROUTE_PACKET_BYTES,6144u,NULL,1u,NULL};
   uint32_t size=sizeof(g),k;
   memcpy(g,"B64R",4);wr(g+4,B64_ROUTE_VERSION_GAME);wr(g+8,size);wr(g+12,10);memcpy(g+32,"e1m1",5);
   memcpy(g+64,"sw",3);wr(g+80,2);wr(g+84,B64_ROUTE_GAME_PACKETS);
@@ -527,6 +536,9 @@ int b64_selftest(void)
  CHECK(operation_rejected(23,"code unit tgame_c does not fit"));
  CHECK(operation_rejected(24,"code: the closure keeps 2 frames"));
  CHECK(operation_rejected(25,"code unit tgame_a belongs to the game's closure"));
+ CHECK(operation_rejected(37,"game: play unit tgame_b not in map e1m1's closure"));
+ CHECK(operation_rejected(38,"game: play unit test is an engine unit"));
+ CHECK(operation_rejected(39,"play units loaded"));
  CHECK(operation_rejected(29,"eng_code_run: code unit test is the engine's, not a game unit"));
  CHECK(operation_rejected(34,"eng_code_run: the game's save unit tgame_a in a match or online"));
  CHECK(operation_rejected(35,"save unit ran"));
@@ -557,7 +569,7 @@ int b64_selftest(void)
    * 2.3 and 2.4: GAME_PAD_SW, a press acts on the first game tick of an
    * engine tick only; without the front end the crosshair is the declared
    * default (sw-view.md 11). Blood's declaration is the control. */
-  static const game_decl_t sw={40u,GAME_PAD_SW,10u,6144u,NULL,1u},blood={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u};
+  static const game_decl_t sw={40u,GAME_PAD_SW,10u,6144u,NULL,1u,NULL},blood={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u,NULL};
   b64_input_t p={0,0,0}; game_input_t gi; uint32_t n,k[6],sum=0;
   b64_rate_set(&sw); b64_rate_single(0); CHECK(eng_crosshair()==1);
   for(n=0;n<6;++n)k[n]=b64_rate_step();
@@ -600,8 +612,8 @@ int b64_selftest(void)
   /* docs/specs/duke-sim.md 1.1 and 2.4: Duke Nukem 3D's declaration, one
    * game tick per engine tick, and GAME_PAD_DUKE; Shadow Warrior's table
    * is the control (the same pad states give its answers). */
-  static const game_decl_t duke={30u,GAME_PAD_DUKE,10u,0u,NULL,0u},sw={40u,GAME_PAD_SW,10u,6144u,NULL,1u};
-  static const game_decl_t blood={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u};
+  static const game_decl_t duke={30u,GAME_PAD_DUKE,10u,0u,NULL,0u,NULL},sw={40u,GAME_PAD_SW,10u,6144u,NULL,1u,NULL};
+  static const game_decl_t blood={30u,GAME_PAD_BLOOD,0u,0u,NULL,0u,NULL};
   b64_input_t p={0,0,0}; game_input_t gi; uint32_t n,sum=0;
   b64_rate_set(&duke); b64_rate_restart();
   for(n=0;n<6;++n)sum+=b64_rate_step();
